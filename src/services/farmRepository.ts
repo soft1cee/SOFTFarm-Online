@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 
-export interface FarmSnapshot { version: 1; gold: number; level: number; exp: number; seeds: number; turnips: number; plots: Array<{ col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: string | null }> }
+import type { Animal, Order } from '../simulation/management';
+export interface FarmSnapshot { version: 1; gold: number; level: number; exp: number; seeds: number; turnips: number; player: { x:number; y:number }; animals: Animal[]; queue: Order[]; plots: Array<{ col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: string | null }> }
 function usernameEmail(username: string): string {
   const normalized=username.trim().toLowerCase();
   if(!/^[a-z0-9_]{3,20}$/.test(normalized))throw new Error('Username ต้องมี 3–20 ตัว ใช้ a-z, 0-9 หรือ _ เท่านั้น');
