@@ -1,2 +1,51 @@
 <!doctype html>
-<html lang="th"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#24372b"><title>SOFTFarm Online</title></head><body><div id="game"></div><section id="start-screen"><div class="start-card"><div class="start-mark">✿</div><h1>SOFTFarm <small>ONLINE</small></h1><p>ฟาร์มแสนอบอุ่น รอให้คุณกลับมา</p><button id="start-game">เริ่มเดินเล่นในฟาร์ม</button><small>เกมจะโหลดเมื่อกดเริ่ม เพื่อให้หน้าแรกเปิดได้ไวขึ้น</small></div></section><header class="hud"><div class="brand"><span>✿</span> SOFTFarm <small>ONLINE</small></div><div class="status"><span>☀️ วันที่ 1 · ฤดูใบไม้ผลิ</span><b>🪙 250</b></div></header><aside class="hint"><b>ฟาร์มแสนอบอุ่น</b><span>W A S D เดิน · Space ใช้เครื่องมือ · คลิกเลือกช่อง</span><span>คลิกขวาที่แปลงของคุณเพื่อทดลองเร่งเวลา</span></aside><div id="farm-hud"></div><section id="auth-panel"><b>☁️ บันทึกฟาร์มออนไลน์</b><input id="auth-username" type="text" placeholder="Username (3–20 ตัว)" autocomplete="username" minlength="3" maxlength="20"><input id="auth-password" type="password" placeholder="Password (อย่างน้อย 8 ตัว)" autocomplete="current-password" minlength="8"><div><button id="auth-login">เข้าสู่ระบบ</button><button id="auth-signup">สมัครสมาชิก</button></div><button id="auth-save">บันทึกฟาร์ม</button><button id="auth-load">โหลดฟาร์ม</button><button id="auth-logout">ออกจากระบบ</button><hr><b>เพื่อนและเยี่ยมชมฟาร์ม</b><div><input id="friend-username" placeholder="Username เพื่อน"><button id="friend-request">เพิ่มเพื่อน</button></div><button id="friend-refresh">ดูคำขอ/เพื่อน</button><div id="friend-list"></div><small id="auth-status">กำลังตรวจสอบสถานะ…</small></section><script type="module" src="/src/main.ts"></script></body></html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="theme-color" content="#24372b">
+    <title>SOFTFarm Online</title>
+  </head>
+  <body>
+    <div id="game"></div>
+    <section id="start-screen" aria-labelledby="login-title">
+      <div class="start-card">
+        <div class="start-mark" aria-hidden="true">✿</div>
+        <h1 id="login-title">SOFTFarm <small>ONLINE</small></h1>
+        <p>เข้าสู่ระบบเพื่อกลับไปยังฟาร์มของคุณ</p>
+        <form id="login-form">
+          <label for="gate-username">ชื่อผู้ใช้</label>
+          <input id="gate-username" type="text" placeholder="Username (3–20 ตัว)" autocomplete="username" minlength="3" maxlength="20" required>
+          <label for="gate-password">รหัสผ่าน</label>
+          <input id="gate-password" type="password" placeholder="Password (อย่างน้อย 8 ตัว)" autocomplete="current-password" minlength="8" required>
+          <button id="login-submit" type="submit">เข้าสู่ระบบและเข้าเกม</button>
+        </form>
+        <button id="signup-submit" type="button" class="signup-button">สมัครสมาชิกใหม่</button>
+        <p id="login-status" role="status" aria-live="polite">กำลังตรวจสอบบัญชี…</p>
+      </div>
+    </section>
+    <main id="admin-dashboard" hidden aria-labelledby="admin-title">
+      <header class="admin-header"><div><span>⚙️</span><div><h1 id="admin-title">SOFTFarm · Admin</h1><small>ศูนย์จัดการเกม</small></div></div><button id="admin-logout" type="button">ออกจากระบบ</button></header>
+      <section class="admin-card"><div class="admin-section-title"><div><h2>🌱 ค่าพืชและเศรษฐกิจ</h2><p>ตั้งค่าเมล็ดและผลผลิตแยก Lv.1–5 รวมถึงราคาเครื่องมือ ระบบเกมจะรับค่าใหม่ทันที</p></div><button id="admin-refresh" type="button">↻ โหลดค่าใหม่</button></div><h3 class="admin-subtitle">เมล็ดและผลผลิต</h3><div id="admin-crops" class="admin-crops"></div><h3 class="admin-subtitle">เครื่องมือ</h3><div id="admin-tools" class="admin-crops"></div><p id="admin-status" role="status" aria-live="polite"></p></section>
+      <section class="admin-card"><h2>🪙 ปรับเงินผู้เล่น</h2><p>ระบุ username และจำนวนเหรียญ จำนวนบวกจะเพิ่ม จำนวนลบจะหัก (ยอดต่ำสุด 0)</p><form id="admin-money-form"><label>Username<input id="admin-player" required minlength="3" maxlength="20" autocomplete="off" placeholder="ชื่อผู้เล่น"></label><label>จำนวนเหรียญ (+ เพิ่ม / − ลด)<input id="admin-delta" type="number" step="1" required placeholder="เช่น 500 หรือ -100"></label><button type="submit">ใช้รายการ</button></form><p id="admin-player-balance"></p></section>
+    </main>
+    <header class="hud">
+      <div class="brand"><span>✿</span> SOFTFarm <small>ONLINE</small></div>
+      <div class="status"><span>☀️ วันที่ 1 · ฤดูใบไม้ผลิ</span><b id="header-level">Lv.1 · 🪙 250</b><div id="resource-counters" aria-label="จำนวนไอเทม"></div></div>
+    </header>
+    <aside class="hint"><b>ฟาร์มแสนอบอุ่น</b><span>W A S D เดิน · Space ใช้เครื่องมือ · คลิกเลือกช่อง</span><span>ปลูกแล้วรดน้ำหนึ่งครั้งเพื่อเริ่มนับเวลา</span></aside>
+    <div id="farm-hud"></div>
+    <nav id="farm-actions" aria-label="เมนูฟาร์ม">
+      <button type="button" data-action="shop"><span>🛒</span><small>ร้านค้า</small></button>
+      <button type="button" data-action="market"><span>🪙</span><small>ตลาด</small></button>
+      <button type="button" data-action="account"><span>☁️</span><small>บัญชี</small></button>
+    </nav>
+    <div id="account-modal" class="modal-backdrop" hidden><section class="account-card" role="dialog" aria-modal="true" aria-labelledby="account-title"><header><div><h2 id="account-title">บัญชีฟาร์ม</h2><p>จัดการการบันทึกและเพื่อนของคุณ</p></div><button id="account-close" type="button" aria-label="ปิด">✕</button></header><div class="account-layout">
+      <section><h3>☁️ ข้อมูลฟาร์ม</h3><p>ใช้บัญชีเดียวกันเพื่อเล่นต่อจากอุปกรณ์อื่น</p><div class="account-actions"><button id="auth-save">บันทึกฟาร์ม</button><button id="auth-load">โหลดฟาร์ม</button><button id="auth-logout" class="danger">ออกจากระบบ</button></div><small id="auth-status">เข้าสู่ระบบแล้ว</small></section>
+      <section><h3>🤝 เพื่อน</h3><p>เพิ่มเพื่อนและดูสถานะฟาร์มของเพื่อน</p><div class="friend-form"><input id="friend-username" placeholder="Username เพื่อน"><button id="friend-request">เพิ่มเพื่อน</button></div><button id="friend-refresh">ดูคำขอและเพื่อน</button><div id="friend-list"></div></section>
+    </div></section></div>
+    <section id="shop-panel" hidden aria-live="polite"><header><b id="shop-title">ร้านค้าฟาร์ม</b><button id="shop-close" type="button" aria-label="ปิดร้านค้า">✕</button></header><div id="shop-content"></div></section>
+    <aside id="crop-tooltip" aria-live="polite" hidden></aside>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

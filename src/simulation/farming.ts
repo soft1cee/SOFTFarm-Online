@@ -1,41 +1,107 @@
 export type Tool = 'hoe' | 'seed' | 'water' | 'harvest';
 export type CropStage = 'seed' | 'sprout' | 'growing' | 'ready';
-export interface CropDefinition { id: string; name: string; seedItemId: string; harvestItemId: string; growthMs: number; harvestQuantity: number }
-export interface Plot { col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: string | null }
-export interface Inventory { seeds: number; turnips: number }
-export const TURNIP: CropDefinition = { id: 'turnip', name: 'หัวผักกาด', seedItemId: 'turnip-seed', harvestItemId: 'turnip', growthMs: 90_000, harvestQuantity: 2 };
+export type CropId = 'turnip' | 'carrot' | 'potato' | 'tomato' | 'pumpkin';
+export type HoeId = 'stone' | 'iron' | 'diamond';
+export interface CropDefinition { id: CropId; name: string; baseGrowthMs: number; baseSeedPrice: number; baseSellPrice: number }
+export interface SeedVariant { id: string; cropId: CropId; level: number; growthMs: number; harvestQuantity: number; seedPrice: number; sellPrice: number }
+export interface CropRuntimeConfig { seedPrice: number; sellPrice: number; growthMinutes: number; yieldMultiplier: number }
+export type CropRuntimeCatalog = Record<CropId, CropRuntimeConfig>;
+export interface CropLevelConfig { seedPrice: number; sellPrice: number; growthMinutes: number; yieldMultiplier: number }
+export type CropLevelCatalog = Record<string, CropLevelConfig>;
+export interface Plot { col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: CropId | null; cropLevel: number | null }
+export interface Inventory { seeds: Record<string, number>; harvest: Record<string, number> }
+export const CROPS: CropDefinition[] = [
+  { id: 'turnip', name: 'หัวผักกาด', baseGrowthMs: 90_000, baseSeedPrice: 10, baseSellPrice: 18 },
+  { id: 'carrot', name: 'แครอท', baseGrowthMs: 120_000, baseSeedPrice: 18, baseSellPrice: 30 },
+  { id: 'potato', name: 'มันฝรั่ง', baseGrowthMs: 180_000, baseSeedPrice: 28, baseSellPrice: 48 },
+  { id: 'tomato', name: 'มะเขือเทศ', baseGrowthMs: 240_000, baseSeedPrice: 42, baseSellPrice: 72 },
+  { id: 'pumpkin', name: 'ฟักทอง', baseGrowthMs: 360_000, baseSeedPrice: 65, baseSellPrice: 110 },
+];
+export const SEEDS: SeedVariant[] = CROPS.flatMap(crop => [1,2,3,4,5].map(level => ({
+  id: `${crop.id}-lv${level}`, cropId: crop.id, level,
+  growthMs: Math.round(crop.baseGrowthMs * (1 - (level - 1) * .12)),
+  harvestQuantity: level + 1,
+  seedPrice: crop.baseSeedPrice * level * level,
+  sellPrice: crop.baseSellPrice * level,
+})));
+export const DEFAULT_CROP_CATALOG: CropRuntimeCatalog = Object.fromEntries(CROPS.map(crop => [crop.id, {
+  seedPrice: crop.baseSeedPrice, sellPrice: crop.baseSellPrice, growthMinutes: crop.baseGrowthMs / 60_000, yieldMultiplier: 1,
+}])) as CropRuntimeCatalog;
+export const HOES: Record<HoeId, { name: string; capacity: number; price: number }> = {
+  stone: { name: 'จอบหิน', capacity: 25, price: 0 },
+  iron: { name: 'จอบเหล็ก', capacity: 100, price: 350 },
+  diamond: { name: 'จอบเพชร', capacity: 500, price: 1500 },
+};
+export const seedVariant = (cropId: CropId, level: number, catalog: CropRuntimeCatalog = DEFAULT_CROP_CATALOG, levels: CropLevelCatalog = {}): SeedVariant => {
+  const crop = CROPS.find(item => item.id === cropId)!;
+  const config = catalog[cropId] ?? DEFAULT_CROP_CATALOG[cropId];
+  const levelConfig=levels[`${cropId}-lv${level}`];
+  return { id: `${cropId}-lv${level}`, cropId, level,
+    growthMs: Math.round((levelConfig?.growthMinutes ?? config.growthMinutes * (1 - (level - 1) * .12)) * 60_000),
+    harvestQuantity: Math.max(1, Math.round(levelConfig?.yieldMultiplier ?? (level + 1) * config.yieldMultiplier)),
+    seedPrice: Math.max(0, Math.round(levelConfig?.seedPrice ?? config.seedPrice * level * level)),
+    sellPrice: Math.max(0, Math.round(levelConfig?.sellPrice ?? config.sellPrice * level)),
+  };
+};
+export const cropName = (cropId: CropId): string => CROPS.find(c => c.id === cropId)!.name;
+
 export class FarmingState {
   readonly plots = new Map<string, Plot>();
-  readonly inventory: Inventory = { seeds: 6, turnips: 0 };
+  readonly inventory: Inventory = { seeds: { 'turnip-lv1': 6 }, harvest: {} };
   activeTool: Tool = 'hoe';
+  selectedSeedId = 'turnip-lv1';
+  hoeId: HoeId = 'stone';
+  hoeUses = HOES.stone.capacity;
+  hoeInventory: HoeId[] = ['stone'];
+  hoeCharges: Record<HoeId, number> = { stone: HOES.stone.capacity, iron: 0, diamond: 0 };
   message = 'เลือกจอบ แล้วกด Space บนช่องดิน';
+  catalog: CropRuntimeCatalog = structuredClone(DEFAULT_CROP_CATALOG);
+  levelCatalog: CropLevelCatalog = {};
+  seedVariant(cropId: CropId, level: number): SeedVariant { return seedVariant(cropId, level, this.catalog, this.levelCatalog); }
+  seedVariants(cropId?: CropId): SeedVariant[] { return CROPS.filter(crop => !cropId || crop.id === cropId).flatMap(crop => [1,2,3,4,5].map(level => this.seedVariant(crop.id, level))); }
   private key(col: number, row: number): string { return `${col},${row}`; }
   get(col: number, row: number): Plot | undefined { return this.plots.get(this.key(col, row)); }
+  seedCount(id: string): number { return this.inventory.seeds[id] ?? 0; }
+  productCount(id: string): number { return this.inventory.harvest[id] ?? 0; }
+  equipHoe(id: HoeId): boolean {
+    if (!this.hoeInventory.includes(id)) return false;
+    this.hoeId = id; this.hoeUses = this.hoeCharges[id]; return true;
+  }
   stage(plot: Plot, now: number): CropStage | null {
-    if (plot.plantedAt === null) return null;
-    const elapsed = now - plot.plantedAt;
-    if (elapsed >= TURNIP.growthMs) return 'ready';
-    if (elapsed >= TURNIP.growthMs * .55) return 'growing';
-    if (elapsed >= TURNIP.growthMs * .2) return 'sprout';
+    if (plot.plantedAt === null || plot.wateredAt === null || !plot.cropId || !plot.cropLevel) return plot.plantedAt === null ? null : 'seed';
+    const elapsed = now - plot.wateredAt, duration = this.seedVariant(plot.cropId, plot.cropLevel).growthMs;
+    if (elapsed >= duration) return 'ready';
+    if (elapsed >= duration * .55) return 'growing';
+    if (elapsed >= duration * .2) return 'sprout';
     return 'seed';
   }
   use(col: number, row: number, now: number): void {
     const key = this.key(col, row); let plot = this.plots.get(key);
     if (this.activeTool === 'hoe') {
-      if (plot?.tilled) { this.message = 'ช่องนี้พรวนแล้ว · เลือกเมล็ดเพื่อปลูก'; return; }
-      plot = { col, row, tilled: true, wateredAt: null, plantedAt: null, cropId: null }; this.plots.set(key, plot); this.message = 'พรวนดินแล้ว · เลือกเมล็ดเพื่อปลูก'; return;
+      if (plot?.tilled) { this.message = 'ช่องนี้พรวนแล้ว'; return; }
+      if (this.hoeUses < 1) { this.message = `${HOES[this.hoeId].name}หมดจำนวนครั้งใช้แล้ว`; return; }
+      this.hoeUses--; plot = { col, row, tilled: true, wateredAt: null, plantedAt: null, cropId: null, cropLevel: null };
+      this.hoeCharges[this.hoeId] = this.hoeUses;
+      this.plots.set(key, plot); this.message = `พรวนดินแล้ว · ${this.hoeUses}/${HOES[this.hoeId].capacity} ครั้ง`; return;
     }
-    if (!plot?.tilled) { this.message = 'ใช้จอบพรวนดินก่อนนะ'; return; }
+    if (!plot?.tilled) { this.message = 'ใช้จอบพรวนดินก่อน'; return; }
     if (this.activeTool === 'seed') {
-      if (plot.plantedAt !== null) { this.message = 'ช่องนี้มีเมล็ดอยู่แล้ว'; return; }
-      if (!this.inventory.seeds) { this.message = 'เมล็ดหมดแล้ว'; return; }
-      this.inventory.seeds--; plot.plantedAt = now; plot.cropId = TURNIP.id; this.message = 'ปลูกหัวผักกาดแล้ว · ใช้บัวรดน้ำ'; return;
+      if (plot.plantedAt !== null) { this.message = 'ช่องนี้มีพืชอยู่แล้ว'; return; }
+      if (!this.seedCount(this.selectedSeedId)) { this.message = 'เมล็ดชนิดนี้หมดแล้ว · ซื้อเพิ่มในร้านค้า'; return; }
+      const seed = this.seedVariants().find(s => s.id === this.selectedSeedId)!;
+      this.inventory.seeds[seed.id]!--;
+      plot.plantedAt = now; plot.wateredAt = null; plot.cropId = seed.cropId; plot.cropLevel = seed.level;
+      this.message = `ปลูก${cropName(seed.cropId)} Lv.${seed.level} แล้ว · รดน้ำหนึ่งครั้งเพื่อเริ่มนับเวลา`; return;
     }
     if (this.activeTool === 'water') {
       if (plot.plantedAt === null) { this.message = 'ปลูกเมล็ดก่อนรดน้ำ'; return; }
-      plot.wateredAt = now; plot.plantedAt = Math.max(0, plot.plantedAt - 30_000); this.message = 'รดน้ำแล้ว · เวลาเติบโตลดลง 30 วินาที'; return;
+      if (plot.wateredAt !== null) { this.message = 'รดน้ำแล้ว · รอเวลาเติบโต'; return; }
+      plot.wateredAt = now; this.message = 'รดน้ำแล้ว · เริ่มนับเวลาถอยหลัง'; return;
     }
-    if (this.stage(plot, now) !== 'ready') { this.message = 'ยังไม่พร้อมเก็บเกี่ยว · ทดลองคลิกขวาที่แปลงเพื่อเร่งเวลาในต้นแบบ'; return; }
-    this.inventory.turnips += TURNIP.harvestQuantity; plot.plantedAt = null; plot.wateredAt = null; plot.cropId = null; this.message = `เก็บเกี่ยวแล้ว +${TURNIP.harvestQuantity} หัวผักกาด`;
+    if (this.stage(plot, now) !== 'ready' || !plot.cropId || !plot.cropLevel) { this.message = 'พืชยังไม่พร้อมเก็บเกี่ยว'; return; }
+    const seed = this.seedVariant(plot.cropId, plot.cropLevel), productId = seed.id;
+    this.inventory.harvest[productId] = this.productCount(productId) + seed.harvestQuantity;
+    this.plots.delete(key);
+    this.message = `เก็บเกี่ยว${cropName(seed.cropId)} Lv.${seed.level} +${seed.harvestQuantity}`;
   }
 }

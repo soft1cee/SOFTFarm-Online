@@ -1,13 +1,65 @@
 import { supabase } from './supabase';
 
 import type { Animal, Order } from '../simulation/management';
-export interface FarmSnapshot { version: 1; gold: number; level: number; exp: number; seeds: number; turnips: number; player: { x:number; y:number }; animals: Animal[]; queue: Order[]; plots: Array<{ col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: string | null }> }
+import { CROPS, DEFAULT_CROP_CATALOG, HOES, type CropId, type CropLevelCatalog, type CropRuntimeCatalog, type HoeId, type Tool } from '../simulation/farming';
+export interface CropSettingRow { crop_id: CropId; seed_price: number; sell_price: number; growth_minutes: number; yield_multiplier: number }
+export interface CropLevelSettingRow { crop_id: CropId; level: number; seed_price: number; sell_price: number; growth_minutes: number; yield_multiplier: number }
+export interface HoeSettingRow { hoe_id: HoeId; price: number }
+export interface FarmSnapshot { version: 1; gold: number; level: number; exp: number; seeds: number; turnips: number; seedInventory?: Record<string,number>; harvestInventory?: Record<string,number>; selectedSeedId?: string; activeTool?: Tool; hoeId?: 'stone'|'iron'|'diamond'; hoeUses?: number; hoeInventory?: Array<'stone'|'iron'|'diamond'>; hoeCharges?: Partial<Record<'stone'|'iron'|'diamond',number>>; player: { x:number; y:number }; animals: Animal[]; queue: Order[]; plots: Array<{ col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: string | null; cropLevel?: number|null }> }
 function usernameEmail(username: string): string {
   const normalized=username.trim().toLowerCase();
   if(!/^[a-z0-9_]{3,20}$/.test(normalized))throw new Error('Username ต้องมี 3–20 ตัว ใช้ a-z, 0-9 หรือ _ เท่านั้น');
   return `${normalized}@accounts.softfarm.invalid`;
 }
 export class FarmRepository {
+  async isCurrentUserAdmin():Promise<boolean>{
+    if(!supabase)throw new Error('Supabase is not configured.');
+    const {data:{user},error:authError}=await supabase.auth.getUser();if(authError)throw authError;if(!user)return false;
+    const {data,error}=await supabase.from('profiles').select('is_admin').eq('id',user.id).maybeSingle();if(error)throw error;return data?.is_admin===true;
+  }
+  async cropCatalog():Promise<CropRuntimeCatalog>{
+    if(!supabase)throw new Error('Supabase is not configured.');
+    const {data,error}=await supabase.from('crop_settings').select('crop_id,seed_price,sell_price,growth_minutes,yield_multiplier');if(error)throw error;
+    const catalog=structuredClone(DEFAULT_CROP_CATALOG);
+    for(const row of (data??[]) as CropSettingRow[])if(row.crop_id in catalog)catalog[row.crop_id]={seedPrice:Number(row.seed_price),sellPrice:Number(row.sell_price),growthMinutes:Number(row.growth_minutes),yieldMultiplier:Number(row.yield_multiplier)};
+    return catalog;
+  }
+  async updateCropSetting(cropId:CropId,setting:{seedPrice:number;sellPrice:number;growthMinutes:number;yieldMultiplier:number}):Promise<void>{
+    if(!supabase)throw new Error('Supabase is not configured.');
+    const values=[setting.seedPrice,setting.sellPrice,setting.growthMinutes,setting.yieldMultiplier];if(values.some(value=>!Number.isFinite(value)||value<0)||setting.growthMinutes<=0||setting.yieldMultiplier<=0)throw new Error('กรุณากรอกค่าตัวเลขที่ถูกต้อง');
+    const {error}=await supabase.from('crop_settings').upsert({crop_id:cropId,seed_price:setting.seedPrice,sell_price:setting.sellPrice,growth_minutes:setting.growthMinutes,yield_multiplier:setting.yieldMultiplier,updated_at:new Date().toISOString()},{onConflict:'crop_id'});if(error)throw error;
+  }
+  async cropLevelCatalog():Promise<CropLevelCatalog>{
+    if(!supabase)throw new Error('Supabase is not configured.');
+    const {data,error}=await supabase.from('crop_level_settings').select('crop_id,level,seed_price,sell_price,growth_minutes,yield_multiplier');if(error)throw error;
+    const catalog:CropLevelCatalog={};
+    for(const row of (data??[]) as CropLevelSettingRow[])if(CROPS.some(crop=>crop.id===row.crop_id)&&row.level>=1&&row.level<=5)catalog[`${row.crop_id}-lv${row.level}`]={seedPrice:Number(row.seed_price),sellPrice:Number(row.sell_price),growthMinutes:Number(row.growth_minutes),yieldMultiplier:Number(row.yield_multiplier)};
+    return catalog;
+  }
+  async updateCropLevelSetting(cropId:CropId,level:number,setting:{seedPrice:number;sellPrice:number;growthMinutes:number;yieldMultiplier:number}):Promise<void>{
+    if(!supabase)throw new Error('Supabase is not configured.');
+    const values=[setting.seedPrice,setting.sellPrice,setting.growthMinutes,setting.yieldMultiplier];if(!Number.isInteger(level)||level<1||level>5||values.some(value=>!Number.isFinite(value)||value<0)||setting.growthMinutes<=0||setting.yieldMultiplier<=0)throw new Error('กรุณากรอกค่าตัวเลขที่ถูกต้อง');
+    const {error}=await supabase.from('crop_level_settings').upsert({crop_id:cropId,level,seed_price:setting.seedPrice,sell_price:setting.sellPrice,growth_minutes:setting.growthMinutes,yield_multiplier:setting.yieldMultiplier,updated_at:new Date().toISOString()},{onConflict:'crop_id,level'});if(error)throw error;
+  }
+  async hoePrices():Promise<Record<HoeId,number>>{
+    if(!supabase)throw new Error('Supabase is not configured.');
+    const {data,error}=await supabase.from('hoe_settings').select('hoe_id,price');if(error)throw error;
+    const prices:Record<HoeId,number>={stone:HOES.stone.price,iron:HOES.iron.price,diamond:HOES.diamond.price};
+    for(const row of (data??[]) as HoeSettingRow[])if(row.hoe_id in HOES)prices[row.hoe_id]=Number(row.price);
+    return prices;
+  }
+  async updateHoePrice(hoeId:HoeId,price:number):Promise<void>{
+    if(!supabase)throw new Error('Supabase is not configured.');if(!Number.isSafeInteger(price)||price<0)throw new Error('ราคาต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป');
+    const {error}=await supabase.from('hoe_settings').upsert({hoe_id:hoeId,price,updated_at:new Date().toISOString()},{onConflict:'hoe_id'});if(error)throw error;
+  }
+  async adjustPlayerGold(username:string,delta:number):Promise<number>{
+    if(!supabase)throw new Error('Supabase is not configured.');if(!Number.isSafeInteger(delta)||delta===0)throw new Error('ระบุจำนวนเหรียญเป็นจำนวนเต็มที่ไม่ใช่ศูนย์');
+    const {data,error}=await supabase.rpc('admin_adjust_player_gold',{target_username:username.trim().toLowerCase(),gold_delta:delta});if(error)throw error;return Number(data);
+  }
+  async playerGold(username:string):Promise<number|null>{
+    if(!supabase)throw new Error('Supabase is not configured.');const profile=await this.findUser(username);if(!profile)return null;
+    const {data,error}=await supabase.from('farms').select('snapshot').eq('owner_id',profile.id).maybeSingle();if(error)throw error;return data?Number((data.snapshot as Partial<FarmSnapshot>).gold??0):0;
+  }
   async findUser(username:string):Promise<{id:string;username:string}|null>{
     if(!supabase)throw new Error('Supabase is not configured.');const name=usernameEmail(username).split('@')[0]!;
     const {data,error}=await supabase.from('profiles').select('id,username').eq('username',name).maybeSingle();if(error)throw error;return data;

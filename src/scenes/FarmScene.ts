@@ -1,50 +1,77 @@
 import Phaser from 'phaser';
-import { tileToWorld } from '../world/isometric';
+import { MAP_COLUMNS, MAP_HEIGHT, MAP_ROWS, MAP_WIDTH, TILE_SIZE, tileToWorld, worldToTile } from '../world/topDown';
 import { move, type Rect } from '../simulation/movement';
-import { FarmingState, type Tool } from '../simulation/farming';
-import { worldToTile } from '../world/isometric';
+import { CROPS, HOES, SEEDS, FarmingState, cropName, type CropStage, type Tool } from '../simulation/farming';
 import { FarmManagement } from '../simulation/management';
 import { FarmRepository, type FarmSnapshot } from '../services/farmRepository';
 import { supabase } from '../services/supabase';
 
 export class FarmScene extends Phaser.Scene {
-  private player!: Phaser.GameObjects.Container;
+  private player!: Phaser.GameObjects.Sprite;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
   private blockers: Rect[] = [];
   private position = { x: 0, y: 0 };
   private direction = 'south';
   private farm = new FarmingState();
+  private hoePrices:Record<'stone'|'iron'|'diamond',number>={stone:HOES.stone.price,iron:HOES.iron.price,diamond:HOES.diamond.price};
   private plotViews = new Map<string, Phaser.GameObjects.Container>();
+  private plotStages = new Map<string, CropStage | null>();
+  private nextCropRefresh = 0;
+  private nextHudRefresh = 0;
+  private activePanel: 'shop'|'market'|null = null;
+  private shopTab: 'seeds'|'tools' = 'seeds';
+  private shopCrop: 'turnip'|'carrot'|'potato'|'tomato'|'pumpkin' = 'turnip';
+  private hoveredPlot: { col: number; row: number } | null = null;
+  private saveTimer?: number;
+  private saveInFlight = false;
+  private saveDirty = false;
+  private catalogChannel?: ReturnType<NonNullable<typeof supabase>['channel']>;
+  private farmChannel?: ReturnType<NonNullable<typeof supabase>['channel']>;
   private farmHud!: HTMLElement;
   private management = new FarmManagement();
   private repository = new FarmRepository();
   private authStatus!: HTMLElement;
   constructor() { super('farm'); }
 
+  preload(): void {
+    this.load.spritesheet('farmer', '/assets/characters/farmer.png', { frameWidth: 32, frameHeight: 48 });
+  }
+
   create(): void {
-    this.cameras.main.setBackgroundColor('#8dbd78');
+    this.cameras.main.setBackgroundColor('#25452e');
     this.drawGround(); this.drawDecor(); this.drawHouse(); this.createPlayer();
     this.farmHud = document.querySelector('#farm-hud')!;
     this.authStatus=document.querySelector('#auth-status')!;
     this.bindAuthUi();
+    this.bindAccountModal();
+    this.bindRealtime();
     this.refreshHud();
     this.input.keyboard!.on('keydown-SPACE', () => this.useTool());
     this.input.keyboard!.on('keydown-ONE', () => this.selectTool('hoe'));
     this.input.keyboard!.on('keydown-TWO', () => this.selectTool('seed'));
     this.input.keyboard!.on('keydown-THREE', () => this.selectTool('water'));
     this.input.keyboard!.on('keydown-FOUR', () => this.selectTool('harvest'));
-    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => { if (pointer.rightButtonDown()) this.advanceCrop(); else this.useTool(pointer); });
+    this.input.mouse?.disableContextMenu();
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => { if (!pointer.rightButtonDown()) this.useTool(pointer); });
+    this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => this.updateHoveredCrop(pointer));
     this.keys = this.input.keyboard!.addKeys({ up: 'W', down: 'S', left: 'A', right: 'D', up2: 'UP', down2: 'DOWN', left2: 'LEFT', right2: 'RIGHT' }) as Record<string, Phaser.Input.Keyboard.Key>;
-    this.cameras.main.startFollow(this.player, true, .08, .08);
-    this.cameras.main.setBounds(-500, -350, 1000, 700); this.cameras.main.setZoom(2);
-    this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => this.cameras.main.setZoom(Phaser.Math.Clamp(this.cameras.main.zoom - dy * .001, 1.2, 3)));
+    this.cameras.main.setBounds(0,0,MAP_WIDTH,MAP_HEIGHT);
+    this.resizeCamera(this.scale.gameSize);
+    this.cameras.main.startFollow(this.player,true,.08,.08);
+    this.scale.on('resize',this.resizeCamera,this);
+    this.input.on('wheel',(_p:unknown,_o:unknown,_dx:number,dy:number)=>this.cameras.main.setZoom(Phaser.Math.Clamp(this.cameras.main.zoom-dy*.001,this.minimumZoom(),1.8)));
+    this.scheduleAutoSave();
   }
 
+  private resizeCamera(size:Phaser.Structs.Size):void {
+    const camera=this.cameras.main,minimum=Math.min(size.width/MAP_WIDTH,size.height/MAP_HEIGHT);
+    camera.setZoom(Phaser.Math.Clamp(camera.zoom||minimum,minimum,1.8));
+    camera.centerOn(Phaser.Math.Clamp(camera.midPoint.x,0,MAP_WIDTH),Phaser.Math.Clamp(camera.midPoint.y,0,MAP_HEIGHT));
+  }
+  private minimumZoom():number{return Math.min(this.scale.gameSize.width/MAP_WIDTH,this.scale.gameSize.height/MAP_HEIGHT);}
+
   private bindAuthUi():void {
-    const username=document.querySelector<HTMLInputElement>('#auth-username')!,password=document.querySelector<HTMLInputElement>('#auth-password')!;
     const run=async(action:()=>Promise<void>)=>{this.authStatus.textContent='กำลังทำรายการ…';try{await action();}catch(error){this.authStatus.textContent=error instanceof Error?error.message:'เกิดข้อผิดพลาด';}};
-    document.querySelector('#auth-login')!.addEventListener('click',()=>void run(async()=>{await this.repository.signIn(username.value,password.value);this.authStatus.textContent=`เข้าสู่ระบบแล้ว: ${username.value}`;}));
-    document.querySelector('#auth-signup')!.addEventListener('click',()=>void run(async()=>{await this.repository.signUp(username.value,password.value);this.authStatus.textContent='สมัคร username แล้ว · หาก Auth บังคับยืนยันอีเมล บัญชีจะรอการตั้งค่าเพิ่มเติม';}));
     document.querySelector('#auth-logout')!.addEventListener('click',()=>void run(async()=>{await this.repository.signOut();this.authStatus.textContent='ออกจากระบบแล้ว';}));
     document.querySelector('#auth-save')!.addEventListener('click',()=>void run(async()=>{await this.repository.save(this.snapshot());this.authStatus.textContent='บันทึกฟาร์มบน Supabase แล้ว';}));
     document.querySelector('#auth-load')!.addEventListener('click',()=>void run(async()=>{const snapshot=await this.repository.load();if(!snapshot){this.authStatus.textContent='ยังไม่มีข้อมูลฟาร์มบนบัญชีนี้';return;}this.restore(snapshot);this.authStatus.textContent='โหลดฟาร์มจาก Supabase แล้ว';}));
@@ -52,83 +79,266 @@ export class FarmScene extends Phaser.Scene {
     document.querySelector('#friend-refresh')!.addEventListener('click',()=>void run(async()=>{await this.refreshFriends();}));
     if(!supabase){this.authStatus.textContent='ยังไม่ได้ตั้งค่า Supabase';return;}
     void supabase.auth.getSession().then(({data})=>{this.authStatus.textContent=data.session?'เข้าสู่ระบบแล้ว':'เข้าสู่ระบบเพื่อใช้ Cloud Save';});
-    supabase.auth.onAuthStateChange((_event,session)=>{this.authStatus.textContent=session?'เข้าสู่ระบบแล้ว':'เข้าสู่ระบบเพื่อใช้ Cloud Save';});
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{this.authStatus.textContent=session?'เข้าสู่ระบบแล้ว':'ออกจากระบบแล้ว';});
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>subscription.unsubscribe());
   }
+  private bindAccountModal():void{
+    const modal=document.querySelector<HTMLElement>('#account-modal')!;
+    document.querySelector<HTMLButtonElement>('#account-close')!.onclick=()=>{modal.hidden=true;};
+    modal.addEventListener('click',event=>{if(event.target===modal)modal.hidden=true;});
+    this.input.keyboard?.on('keydown-ESC',()=>{if(!modal.hidden)modal.hidden=true;});
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>modal.hidden=true);
+  }
+  private bindRealtime():void{
+    if(!supabase)return;
+    const applyCatalog=()=>void Promise.all([this.repository.cropCatalog(),this.repository.cropLevelCatalog(),this.repository.hoePrices()]).then(([catalog,levelCatalog,hoePrices])=>{this.farm.catalog=catalog;this.farm.levelCatalog=levelCatalog;this.hoePrices=hoePrices;this.refreshHud();for(const plot of this.farm.plots.values())if(plot.plantedAt!==null)this.drawPlot(plot.col,plot.row);if(this.activePanel==='shop')this.openPanel('shop');if(this.activePanel==='market')this.openPanel('market');}).catch(error=>console.error('Could not apply live crop settings.',error));
+    applyCatalog();
+    this.catalogChannel=supabase.channel('softfarm-crop-settings').on('postgres_changes',{event:'*',schema:'public',table:'crop_settings'},applyCatalog).on('postgres_changes',{event:'*',schema:'public',table:'crop_level_settings'},applyCatalog).on('postgres_changes',{event:'*',schema:'public',table:'hoe_settings'},applyCatalog).subscribe();
+    void supabase.auth.getUser().then(({data})=>{
+      if(!data.user||!supabase)return;const ownerId=data.user.id;
+      this.farmChannel=supabase.channel(`softfarm-${ownerId}`).on('postgres_changes',{event:'UPDATE',schema:'public',table:'farms',filter:`owner_id=eq.${ownerId}`},payload=>{
+        const snapshot=(payload.new as {snapshot?:FarmSnapshot}).snapshot;if(!snapshot)return;
+        try{this.restore(snapshot);this.authStatus.textContent='ได้รับข้อมูลฟาร์มล่าสุดจากบัญชีแล้ว';}catch(error){console.error('Could not apply live farm snapshot.',error);}
+      }).subscribe();
+    });
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{if(this.catalogChannel)void supabase?.removeChannel(this.catalogChannel);if(this.farmChannel)void supabase?.removeChannel(this.farmChannel);if(this.saveTimer!==undefined)window.clearTimeout(this.saveTimer);void this.flushAutoSave();});
+  }
+  private scheduleAutoSave():void{
+    if(!supabase)return;
+    this.saveDirty=true;
+    // Preserve the first pending save deadline during movement so the latest
+    // position is written every ~800ms instead of waiting until the player stops.
+    if(this.saveTimer!==undefined)return;
+    this.saveTimer=window.setTimeout(()=>{this.saveTimer=undefined;void this.flushAutoSave();},800);
+  }
+  private async flushAutoSave():Promise<void>{
+    if(!supabase||!this.saveDirty||this.saveInFlight)return;
+    this.saveInFlight=true;this.saveDirty=false;
+    try{await this.repository.save(this.snapshot());if(this.authStatus)this.authStatus.textContent='บันทึกอัตโนมัติแล้ว';}
+    catch(error){this.saveDirty=true;if(this.authStatus)this.authStatus.textContent=error instanceof Error?`บันทึกอัตโนมัติไม่สำเร็จ · ${error.message}`:'บันทึกอัตโนมัติไม่สำเร็จ';}
+    finally{this.saveInFlight=false;if(this.saveDirty&&this.saveTimer===undefined)this.saveTimer=window.setTimeout(()=>{this.saveTimer=undefined;void this.flushAutoSave();},1500);}
+  }
+  private openAccountPanel():void{const modal=document.querySelector<HTMLElement>('#account-modal')!;modal.hidden=false;document.querySelector<HTMLButtonElement>('#account-close')!.focus();void this.refreshFriends();}
   private async refreshFriends():Promise<void>{
     const list=document.querySelector<HTMLElement>('#friend-list')!,requests=await this.repository.pendingRequests(),friends=await this.repository.friends();list.replaceChildren();
     for(const request of requests){const row=document.createElement('div'),label=document.createElement('span'),button=document.createElement('button');label.textContent=`คำขอจาก ${request.username} `;button.textContent='รับ';button.onclick=()=>void this.repository.acceptFriend(request.id).then(()=>this.refreshFriends()).catch(error=>{this.authStatus.textContent=error instanceof Error?error.message:'เกิดข้อผิดพลาด';});row.append(label,button);list.append(row);}
     for(const friend of friends){const row=document.createElement('div'),label=document.createElement('span'),button=document.createElement('button');label.textContent=`${friend.username} `;button.textContent='เยี่ยมชม';button.onclick=()=>void this.repository.visitFarm(friend.id).then(snapshot=>{this.authStatus.textContent=snapshot?`${friend.username}: Lv.${snapshot.level}, ${snapshot.plots.length} แปลง`:'เพื่อนยังไม่มีฟาร์มบันทึก';}).catch(error=>{this.authStatus.textContent=error instanceof Error?error.message:'เกิดข้อผิดพลาด';});row.append(label,button);list.append(row);}
     if(!requests.length&&!friends.length)list.textContent='ยังไม่มีคำขอหรือเพื่อน';
   }
-  private snapshot():FarmSnapshot {return {version:1,gold:this.management.gold,level:this.management.level,exp:this.management.exp,seeds:this.farm.inventory.seeds,turnips:this.farm.inventory.turnips,player:{...this.position},animals:this.management.animals.map(a=>({...a})),queue:this.management.queue.map(o=>({...o})),plots:[...this.farm.plots.values()].map(plot=>({...plot}))};}
+  private snapshot():FarmSnapshot {return {version:1,gold:this.management.gold,level:this.management.level,exp:this.management.exp,seeds:this.farm.seedCount('turnip-lv1'),turnips:this.farm.productCount('turnip-lv1'),seedInventory:{...this.farm.inventory.seeds},harvestInventory:{...this.farm.inventory.harvest},selectedSeedId:this.farm.selectedSeedId,activeTool:this.farm.activeTool,hoeId:this.farm.hoeId,hoeUses:this.farm.hoeUses,hoeInventory:[...this.farm.hoeInventory],hoeCharges:{...this.farm.hoeCharges},player:{...this.position},animals:this.management.animals.map(a=>({...a})),queue:this.management.queue.map(o=>({...o})),plots:[...this.farm.plots.values()].map(plot=>({...plot}))};}
   private restore(snapshot:FarmSnapshot):void {
-    if(snapshot.version!==1||!Number.isFinite(snapshot.gold)||!Number.isInteger(snapshot.seeds)||!Number.isInteger(snapshot.turnips)||!Array.isArray(snapshot.plots)||!snapshot.player||!Array.isArray(snapshot.animals)||!Array.isArray(snapshot.queue))throw new Error('Farm save data is invalid.');
-    this.management.gold=Math.max(0,snapshot.gold);this.management.level=Math.max(1,snapshot.level);this.management.exp=Math.max(0,snapshot.exp);this.management.animals.splice(0,this.management.animals.length,...snapshot.animals.filter(a=>['chicken','cow'].includes(a.kind)&&Number.isFinite(a.id)));this.management.queue.splice(0,this.management.queue.length,...snapshot.queue.filter(o=>o.item==='bread'&&Number.isFinite(o.startedAt)&&Number.isFinite(o.durationMs)));this.farm.inventory.seeds=Math.max(0,snapshot.seeds);this.farm.inventory.turnips=Math.max(0,snapshot.turnips);this.farm.plots.clear();this.position={x:snapshot.player.x,y:snapshot.player.y};this.player.setPosition(this.position.x,this.position.y);
-    for(const plot of snapshot.plots){if(!Number.isInteger(plot.col)||!Number.isInteger(plot.row)||typeof plot.tilled!=='boolean')continue;this.farm.plots.set(`${plot.col},${plot.row}`,{...plot});this.drawPlot(plot.col,plot.row);}this.refreshHud();
+    if(snapshot.version!==1||!Number.isFinite(snapshot.gold)||!Number.isFinite(snapshot.level)||!Number.isFinite(snapshot.exp)||!Number.isInteger(snapshot.seeds)||!Number.isInteger(snapshot.turnips)||!Array.isArray(snapshot.plots)||!snapshot.player||!Number.isFinite(snapshot.player.x)||!Number.isFinite(snapshot.player.y)||!Array.isArray(snapshot.animals)||!Array.isArray(snapshot.queue))throw new Error('Farm save data is invalid.');
+    this.management.gold=Math.max(0,snapshot.gold);this.management.level=Math.max(1,snapshot.level);this.management.exp=Math.max(0,snapshot.exp);this.management.animals.splice(0,this.management.animals.length,...snapshot.animals.filter(a=>['chicken','cow'].includes(a.kind)&&Number.isFinite(a.id)));this.management.queue.splice(0,this.management.queue.length,...snapshot.queue.filter(o=>o.item==='bread'&&Number.isFinite(o.startedAt)&&Number.isFinite(o.durationMs)));this.farm.inventory.seeds={...(snapshot.seedInventory??{'turnip-lv1':Math.max(0,snapshot.seeds)})};this.farm.inventory.harvest={...(snapshot.harvestInventory??{'turnip-lv1':Math.max(0,snapshot.turnips)})};if(snapshot.selectedSeedId&&SEEDS.some(seed=>seed.id===snapshot.selectedSeedId))this.farm.selectedSeedId=snapshot.selectedSeedId;if(snapshot.activeTool&&['hoe','seed','water','harvest'].includes(snapshot.activeTool))this.farm.activeTool=snapshot.activeTool;this.farm.hoeId=snapshot.hoeId??'stone';this.farm.hoeUses=Math.max(0,Math.min(HOES[this.farm.hoeId].capacity,snapshot.hoeUses??HOES[this.farm.hoeId].capacity));this.farm.hoeInventory=[...new Set((snapshot.hoeInventory??[this.farm.hoeId]).filter(id=>id in HOES))];if(!this.farm.hoeInventory.includes(this.farm.hoeId))this.farm.hoeInventory.push(this.farm.hoeId);this.farm.hoeCharges={stone:0,iron:0,diamond:0,...snapshot.hoeCharges};if(!snapshot.hoeCharges)this.farm.hoeCharges[this.farm.hoeId]=this.farm.hoeUses;this.farm.hoeCharges[this.farm.hoeId]=this.farm.hoeUses;this.farm.plots.clear();for(const view of this.plotViews.values())view.destroy();this.plotViews.clear();this.plotStages.clear();this.position={x:Phaser.Math.Clamp(snapshot.player.x,2*TILE_SIZE+12,MAP_WIDTH-2*TILE_SIZE-12),y:Phaser.Math.Clamp(snapshot.player.y,2*TILE_SIZE+12,MAP_HEIGHT-2*TILE_SIZE-12)};this.player.setPosition(this.position.x,this.position.y);
+    for(const plot of snapshot.plots){if(!Number.isInteger(plot.col)||!Number.isInteger(plot.row)||!this.isCropTile(plot.col,plot.row)||typeof plot.tilled!=='boolean'||(plot.plantedAt!==null&&!Number.isFinite(plot.plantedAt)))continue;const cropId=plot.cropId==='carrot'||plot.cropId==='potato'||plot.cropId==='tomato'||plot.cropId==='pumpkin'?plot.cropId:'turnip';this.farm.plots.set(`${plot.col},${plot.row}`,{...plot,cropId:plot.cropId?cropId:null,cropLevel:plot.plantedAt===null?null:plot.cropLevel??1});this.drawPlot(plot.col,plot.row);}this.refreshHud();
   }
 
-  private selectTool(tool: Tool): void { this.farm.activeTool = tool; this.refreshHud(); }
+  private selectTool(tool: Tool): void { this.farm.activeTool = tool; this.refreshHud(); this.scheduleAutoSave(); }
   private refreshHud(): void {
-    this.farmHud.innerHTML = `<div class="tools">${(['hoe','seed','water','harvest'] as Tool[]).map((tool,i)=>`<button class="tool ${this.farm.activeTool===tool?'active':''}" data-tool="${tool}"><span>${['⛏️','🌱','💧','🧺'][i]}</span><small>${['จอบ','เมล็ด','บัวรดน้ำ','เก็บเกี่ยว'][i]} · ${i+1}</small></button>`).join('')}</div><div class="manage"><button data-action="chicken">🐔 ซื้อไก่ · 100</button><button data-action="cow">🐮 ซื้อวัว · 180</button><button data-action="feed">🌾 ให้อาหาร</button><button data-action="collect">🥚 เก็บผลผลิต</button><button data-action="bread">🍞 ทำขนมปัง</button><button data-action="sell">🪙 ขายผลผลิต</button></div><div class="farm-info"><span>${this.management.message==='ซื้อสัตว์หรือเริ่มผลิตขนมปัง'?this.farm.message:this.management.message}</span><b>Lv.${this.management.level} · 🪙 ${this.management.gold} · 🌱 ${this.farm.inventory.seeds} · 🥬 ${this.farm.inventory.turnips}</b></div>`;
+    const selected=this.farm.seedVariants().find(seed=>seed.id===this.farm.selectedSeedId)??this.farm.seedVariants()[0]!;
+    const seedTotal=Object.values(this.farm.inventory.seeds).reduce((total,count)=>total+count,0),productTotal=Object.values(this.farm.inventory.harvest).reduce((total,count)=>total+count,0);
+    document.querySelector<HTMLElement>('#header-level')!.textContent=`Lv.${this.management.level} · 🪙 ${this.management.gold}`;
+    document.querySelector<HTMLElement>('#resource-counters')!.innerHTML=`<span class="resource-chip" title="เมล็ดทั้งหมด">🌱 ${seedTotal}</span><span class="resource-chip" title="ผลผลิตทั้งหมด">🧺 ${productTotal}</span>`;
+    this.farmHud.innerHTML = `<div class="tools">${(['hoe','seed','water','harvest'] as Tool[]).map((tool,i)=>`<div class="tool-slot"><button class="tool ${this.farm.activeTool===tool?'active':''}" data-tool="${tool}" aria-label="${tool==='hoe'?`${HOES[this.farm.hoeId].name} ช่อง ${i+1}`:tool==='seed'?`${cropName(selected.cropId)} Lv.${selected.level} ช่อง ${i+1}`:['','','บัวรดน้ำ','เก็บเกี่ยว'][i]}"><span>${['⛏️','🌱','💧','🧺'][i]}</span><small>${tool==='hoe'?HOES[this.farm.hoeId].name:tool==='seed'?`${cropName(selected.cropId)} Lv.${selected.level}`:['','', 'รดน้ำ','เก็บเกี่ยว'][i]} <kbd>${i+1}</kbd></small></button>${tool==='hoe'&&this.farm.hoeInventory.length>1?`<div class="tool-dropdown" role="menu" aria-label="เลือกจอบ">${this.farm.hoeInventory.map(id=>`<button type="button" role="menuitem" data-select-hoe="${id}" class="${this.farm.hoeId===id?'selected':''}">${HOES[id].name}<small>เหลือ ${this.farm.hoeCharges[id]} ครั้ง</small></button>`).join('')}</div>`:''}${tool==='seed'&&Object.entries(this.farm.inventory.seeds).some(([,count])=>count>0)?`<div class="tool-dropdown" role="menu" aria-label="เลือกเมล็ด">${this.farm.seedVariants().filter(seed=>this.farm.seedCount(seed.id)>0).map(seed=>`<button type="button" role="menuitem" data-select-seed="${seed.id}" class="${this.farm.selectedSeedId===seed.id?'selected':''}">${cropName(seed.cropId)} Lv.${seed.level}<small>มี ${this.farm.seedCount(seed.id)}</small></button>`).join('')}</div>`:''}</div>`).join('')}</div><div class="farm-info"><span>${this.farm.message==='เลือกจอบ แล้วกด Space บนช่องดิน'?this.management.message:this.farm.message}</span><span id="crop-countdown"></span></div>`;
     this.farmHud.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(button=>button.onclick=()=>this.selectTool(button.dataset.tool as Tool));
-    this.farmHud.querySelectorAll<HTMLButtonElement>('[data-action]').forEach(button=>button.onclick=()=>{const inv=this.farm.inventory;switch(button.dataset.action){case'chicken':this.management.buyAnimal('chicken',inv,Date.now());break;case'cow':this.management.buyAnimal('cow',inv,Date.now());break;case'feed':this.management.feed(inv);break;case'collect':this.management.collect(Date.now(),inv);break;case'bread':this.management.startBread(inv);break;case'sell':this.management.sellTurnips(inv);break;}this.refreshHud();});
+    this.farmHud.querySelectorAll<HTMLButtonElement>('[data-select-hoe]').forEach(button=>button.onclick=()=>{const id=button.dataset.selectHoe as 'stone'|'iron'|'diamond';this.farm.equipHoe(id);this.farm.message=`เลือก${HOES[id].name}แล้ว`;this.refreshHud();this.scheduleAutoSave();});
+    this.farmHud.querySelectorAll<HTMLButtonElement>('[data-select-seed]').forEach(button=>button.onclick=()=>{this.farm.selectedSeedId=button.dataset.selectSeed!;this.farm.activeTool='seed';this.farm.message=`เลือกเมล็ด ${button.dataset.selectSeed} แล้ว`;this.refreshHud();this.scheduleAutoSave();});
+    document.querySelectorAll<HTMLButtonElement>('#farm-actions [data-action]').forEach(button=>button.onclick=()=>{const inv=this.farm.inventory;switch(button.dataset.action){case'shop':this.openPanel('shop');return;case'market':this.openPanel('market');return;case'account':this.openAccountPanel();return;case'chicken':this.management.buyAnimal('chicken',inv,Date.now());break;case'cow':this.management.buyAnimal('cow',inv,Date.now());break;case'feed':this.management.feed(inv);break;case'collect':this.management.collect(Date.now(),inv);break;case'bread':this.management.startBread(inv);break;}this.farm.message=this.management.message;this.refreshHud();this.scheduleAutoSave();});
+    this.updateCountdown(Date.now());
+  }
+  private updateCountdown(now:number):void{
+    const label=document.querySelector<HTMLElement>('#crop-countdown');if(!label)return;
+    const growing=[...this.farm.plots.values()].filter(plot=>plot.plantedAt!==null);
+    if(!growing.length){label.textContent='ไม่มีพืชกำลังโต';return;}
+    if(growing.some(plot=>plot.wateredAt===null)){label.textContent='มีพืชรดน้ำเพื่อเริ่มเวลา';return;}
+    const remaining=Math.min(...growing.map(plot=>Math.max(0,this.farm.seedVariant(plot.cropId!,plot.cropLevel!).growthMs-(now-plot.wateredAt!))));
+    label.textContent=remaining===0?'พร้อมเก็บเกี่ยว':`โตใน ${Math.ceil(remaining/1000)} วิ`;
+  }
+  private openPanel(mode:'shop'|'market', shopTab:'seeds'|'tools'=this.shopTab, shopCrop:'turnip'|'carrot'|'potato'|'tomato'|'pumpkin'=this.shopCrop):void{
+    this.activePanel=mode;const panel=document.querySelector<HTMLElement>('#shop-panel')!,title=document.querySelector<HTMLElement>('#shop-title')!,content=document.querySelector<HTMLElement>('#shop-content')!;
+    this.shopTab=shopTab;panel.hidden=false;title.textContent=mode==='shop'?'ร้านค้าฟาร์ม':'ตลาดรับซื้อผลผลิต';
+    if(mode==='shop'){
+      const tabs=`<nav class="shop-tabs" aria-label="หมวดร้านค้า"><button type="button" data-shop-tab="seeds" class="${shopTab==='seeds'?'active':''}">🌱 เมล็ดพันธุ์</button><button type="button" data-shop-tab="tools" class="${shopTab==='tools'?'active':''}">🛠️ เครื่องมือ</button></nav>`;
+      const listing=shopTab==='seeds'?`<p class="shop-lead">เลือกซื้อเมล็ดที่ต้องการ · ซื้อแล้วชี้ช่องเมล็ดด้านล่างเพื่อเลือกปลูก</p><nav class="crop-tabs" aria-label="เลือกชนิดพืช">${CROPS.map(crop=>`<button type="button" data-shop-crop="${crop.id}" class="${shopCrop===crop.id?'active':''}">${crop.name}</button>`).join('')}</nav>${(()=>{const crop=CROPS.find(item=>item.id===shopCrop)??CROPS[0]!;return `<article class="shop-crop"><header><span class="crop-badge">${crop.name.slice(0,1)}</span><div><b>${crop.name}</b><small>ซื้อเมล็ดแล้วจะเพิ่มเข้ากระเป๋า โดยไม่เปลี่ยนช่องที่เลือก</small></div></header><div class="seed-levels">${this.farm.seedVariants(crop.id).map(seed=>`<div class="seed-level"><b>Lv.${seed.level}</b><small>⏱ ${Math.ceil(seed.growthMs/1000)} วิ</small><small>ผลผลิต ×${seed.harvestQuantity}</small><small>มี ${this.farm.seedCount(seed.id)}</small><button type="button" data-buy-seed="${seed.id}">ซื้อ<br>🪙${seed.seedPrice}</button></div>`).join('')}</div></article>`;})()}`:`<p class="shop-lead">จอบที่ซื้อแล้วเก็บไว้ในช่องจอบ สามารถสลับชนิดได้โดยชี้ที่ช่องจอบด้านล่าง</p><div class="hoe-shop-grid">${(['stone','iron','diamond'] as const).map(id=>`<article class="hoe-card ${this.farm.hoeId===id?'equipped':''}"><span>${id==='stone'?'🪨':id==='iron'?'🔩':'💎'}</span><div><b>${HOES[id].name}</b><small>พรวนได้ ${HOES[id].capacity} ช่อง · เหลือ ${this.farm.hoeCharges[id]} ครั้ง</small></div><button type="button" data-buy-hoe="${id}">${this.farm.hoeInventory.includes(id)?'เลือกใช้':'ซื้อ'} · 🪙${this.hoePrices[id]}</button></article>`).join('')}</div>`;
+      content.innerHTML=`${tabs}<div class="shop-balance">เงินของคุณ <b>🪙 ${this.management.gold}</b></div>${listing}`;
+      content.querySelectorAll<HTMLButtonElement>('[data-shop-tab]').forEach(button=>button.onclick=()=>this.openPanel('shop',button.dataset.shopTab as 'seeds'|'tools'));
+      content.querySelectorAll<HTMLButtonElement>('[data-shop-crop]').forEach(button=>button.onclick=()=>this.openPanel('shop','seeds',button.dataset.shopCrop as typeof this.shopCrop));
+      content.querySelectorAll<HTMLButtonElement>('[data-buy-seed]').forEach(button=>button.onclick=()=>{const seed=this.farm.seedVariants().find(item=>item.id===button.dataset.buySeed)!;this.management.buySeed(this.farm.inventory,seed);this.farm.message=this.management.message;this.refreshHud();this.scheduleAutoSave();this.openPanel('shop','seeds',shopCrop);});
+      content.querySelectorAll<HTMLButtonElement>('[data-buy-hoe]').forEach(button=>button.onclick=()=>{const id=button.dataset.buyHoe as 'stone'|'iron'|'diamond';this.management.buyHoe(this.farm,id,this.hoePrices[id]);this.farm.message=this.management.message;this.refreshHud();this.scheduleAutoSave();this.openPanel('shop','tools',shopCrop);});
+    }else{
+      const available=this.farm.seedVariants().filter(seed=>this.farm.productCount(seed.id)>0);
+      content.innerHTML=`<div class="market-note">ตลาดซื้อผลผลิตตามระดับ · ราคาต่อชิ้น</div>${available.length?`<div class="market-list">${available.map(seed=>`<article><span>🥕</span><div><b>${cropName(seed.cropId)} · Lv.${seed.level}</b><small>มี ${this.farm.productCount(seed.id)} ชิ้น · 🪙${seed.sellPrice}/ชิ้น</small></div><button type="button" data-sell-product="${seed.id}">ขายทั้งหมด <small>+🪙${this.farm.productCount(seed.id)*seed.sellPrice}</small></button></article>`).join('')}</div>`:'<div class="empty-market">🧺 ยังไม่มีผลผลิต<br><small>เก็บเกี่ยวพืชแล้วนำมาขายได้ที่นี่</small></div>'}<p class="future-market">🐔 ผลผลิตสัตว์จะเปิดรับซื้อในอนาคต</p>`;
+      content.querySelectorAll<HTMLButtonElement>('[data-sell-product]').forEach(button=>button.onclick=()=>{this.management.sellProducts(this.farm.inventory,button.dataset.sellProduct,this.farm.seedVariants());this.farm.message=this.management.message;this.refreshHud();this.scheduleAutoSave();this.openPanel('market');});
+    }
+    document.querySelector<HTMLButtonElement>('#shop-close')!.onclick=()=>{panel.hidden=true;this.activePanel=null;};
   }
   private useTool(pointer?: Phaser.Input.Pointer): void {
     const at = pointer ? this.cameras.main.getWorldPoint(pointer.x,pointer.y) : this.position;
-    const tile = worldToTile(at.x,at.y); this.farm.use(tile.x,tile.y,Date.now()); this.drawPlot(tile.x,tile.y); this.refreshHud();
+    const tile = worldToTile(at.x,at.y);
+    if(!this.isCropTile(tile.x,tile.y)){this.farm.message='ใช้เครื่องมือปลูกได้เฉพาะในเขตแปลงผัก';this.refreshHud();return;}
+    const before=this.farm.get(tile.x,tile.y),wasUnwatered=before?.plantedAt!==null&&before?.wateredAt===null&&this.farm.activeTool==='water';
+    this.farm.use(tile.x,tile.y,Date.now());
+    if(wasUnwatered&&before?.wateredAt!==null)this.playWateringFx(tile.x,tile.y);
+    this.drawPlot(tile.x,tile.y); this.refreshHud(); this.updateHoveredCrop(pointer);this.scheduleAutoSave();
   }
-  private advanceCrop(): void {
-    const tile=worldToTile(this.position.x,this.position.y),plot=this.farm.get(tile.x,tile.y);
-    if(plot?.plantedAt!==null&&plot?.plantedAt!==undefined){plot.plantedAt-=90_000;this.drawPlot(tile.x,tile.y);this.farm.message='เวลาทดลองเดินหน้าแล้ว';this.refreshHud();}
+
+  private updateHoveredCrop(pointer: Phaser.Input.Pointer | undefined): void {
+    const tooltip=document.querySelector<HTMLElement>('#crop-tooltip');if(!tooltip)return;
+    if(!pointer){this.renderCropTooltip(Date.now());return;}
+    const world=this.cameras.main.getWorldPoint(pointer.x,pointer.y),tile=worldToTile(world.x,world.y),plot=this.farm.get(tile.x,tile.y);
+    this.hoveredPlot=plot?.plantedAt!==null&&plot?.plantedAt!==undefined?{col:tile.x,row:tile.y}:null;
+    if(!this.hoveredPlot){tooltip.hidden=true;return;}
+    const rect=this.game.canvas.getBoundingClientRect(),x=rect.left+pointer.x+16,y=rect.top+pointer.y+16;
+    tooltip.hidden=false;tooltip.style.left=`${Math.min(x,window.innerWidth-tooltip.offsetWidth-10)}px`;tooltip.style.top=`${Math.min(y,window.innerHeight-tooltip.offsetHeight-10)}px`;
+    this.renderCropTooltip(Date.now());
+  }
+
+  private renderCropTooltip(now:number):void {
+    if(!this.hoveredPlot)return;
+    const tooltip=document.querySelector<HTMLElement>('#crop-tooltip'),plot=this.farm.get(this.hoveredPlot.col,this.hoveredPlot.row);if(!tooltip||!plot?.cropId||!plot.cropLevel||plot.plantedAt===null){if(tooltip)tooltip.hidden=true;this.hoveredPlot=null;return;}
+    const seed=this.farm.seedVariant(plot.cropId,plot.cropLevel),stage=this.farm.stage(plot,now);let progress='ยังไม่รดน้ำ';
+    if(plot.wateredAt!==null){const remaining=Math.max(0,seed.growthMs-(now-plot.wateredAt));progress=remaining===0?'พร้อมเก็บเกี่ยว':`โตใน ${this.formatDuration(remaining)}`;}
+    tooltip.innerHTML=`<b>🌱 ${cropName(plot.cropId)} · Lv.${plot.cropLevel}</b><span>${stage==='ready'?'พร้อมเก็บเกี่ยว':`กำลังเติบโต · ${progress}`}</span>`;
+  }
+
+  private formatDuration(ms:number):string {const total=Math.ceil(ms/1000),minutes=Math.floor(total/60),seconds=total%60;return minutes?`${minutes}:${String(seconds).padStart(2,'0')}`:`${seconds} วิ`;}
+
+  private playWateringFx(col:number,row:number):void {
+    const p=tileToWorld(col,row),depth=p.y+8,ring=this.add.graphics().lineStyle(2,0x9ee9ff,.95).strokeCircle(0,0,6).setPosition(p.x,p.y+3).setDepth(depth);
+    this.tweens.add({targets:ring,scale:3.4,alpha:0,duration:520,ease:'Cubic.Out',onComplete:()=>ring.destroy()});
+    const drop=this.add.text(p.x,p.y-3,'💧',{fontSize:'15px'}).setOrigin(.5).setDepth(depth+1);
+    this.tweens.add({targets:drop,y:p.y-24,alpha:0,duration:680,ease:'Sine.Out',onComplete:()=>drop.destroy()});
+    for(let i=0;i<5;i++){const angle=(Math.PI*2*i)/5,radius=7+((i%2)*3),splash=this.add.circle(p.x,p.y,2.5,0x8bdfff,.95).setDepth(depth+1);this.tweens.add({targets:splash,x:p.x+Math.cos(angle)*radius,y:p.y+Math.sin(angle)*radius-3,alpha:0,scale:.4,duration:380,ease:'Quad.Out',delay:i*18,onComplete:()=>splash.destroy()});}
+  }
+
+  private isCropTile(col:number,row:number):boolean {
+    return col>=4&&col<=16&&row>=10&&row<=20&&col!==10&&row!==13&&row!==17;
   }
   private drawPlot(col:number,row:number):void {
-    const key=`${col},${row}`,plot=this.farm.get(col,row);if(!plot)return;
-    this.plotViews.get(key)?.destroy();const p=tileToWorld(col,row),container=this.add.container(p.x,p.y+12).setDepth(p.y+200);
-    container.add(this.add.ellipse(0,0,42,21,0x684b39).setStrokeStyle(2,0x956744));
-    if(plot.plantedAt!==null){const stage=this.farm.stage(plot,Date.now()),height=stage==='ready'?21:stage==='growing'?14:stage==='sprout'?9:4;container.add(this.add.rectangle(0,-height/2,5,height,0x53834b));container.add(this.add.circle(-4,-height,5,stage==='ready'?0xe7d77e:0x67a553));if(stage==='ready')container.add(this.add.circle(4,-height,5,0xe7d77e));}
-    this.plotViews.set(key,container);
+    const key=`${col},${row}`,plot=this.farm.get(col,row);this.plotViews.get(key)?.destroy();this.plotViews.delete(key);this.plotStages.delete(key);if(!plot)return;
+    const p=tileToWorld(col,row),container=this.add.container(p.x,p.y).setDepth(p.y+1),soil=this.add.graphics();
+    soil.fillStyle(0x77513a).fillRect(-14,-14,28,28).lineStyle(2,0xb88752).strokeRect(-14,-14,28,28);
+    for(let i=0;i<5;i++)soil.fillStyle(i%2?0x5f402f:0x93613e).fillRect(-11+i*5,-10+(i%2)*5,3,2);
+    container.add(soil);
+    if(plot.plantedAt!==null){const stage=this.farm.stage(plot,Date.now()),height=stage==='ready'?12:stage==='growing'?9:stage==='sprout'?6:3,plant=this.add.graphics();plant.fillStyle(0x3f6c39).fillRect(-2,2,4,8);plant.fillStyle(stage==='ready'?0x86ae43:0x4a9b4e).fillRect(-7,-height,6,5).fillRect(1,-height-3,6,5);plant.fillStyle(0xadd05c).fillRect(-6,-height,2,2).fillRect(2,-height-3,2,2);if(stage==='ready')plant.fillStyle(0xe0bd52).fillRect(-8,-height-3,4,4).fillRect(4,-height-6,4,4);container.add(plant);}
+    this.plotViews.set(key,container);this.plotStages.set(key,plot.plantedAt===null?null:this.farm.stage(plot,Date.now()));
   }
-  private syncPlots():void{for(const plot of this.farm.plots.values())this.drawPlot(plot.col,plot.row);}
-
-  private drawGround(): void {
-    const g = this.add.graphics();
-    for (let row = 0; row < 20; row++) for (let col = 0; col < 20; col++) {
-      const p = tileToWorld(col, row), tint = (row * 17 + col * 31) % 9;
-      const path=(row===13&&col>2&&col<18)||(col===5&&row>6&&row<16);
-      g.fillStyle(path?(tint%2?0xb98a54:0xc69a60):tint < 2 ? 0x9acb7e : tint < 5 ? 0x91c477 : 0x87bc6e, 1);
-      g.fillPoints([{ x: p.x, y: p.y }, { x: p.x + 32, y: p.y + 16 }, { x: p.x, y: p.y + 32 }, { x: p.x - 32, y: p.y + 16 }], true);
-      g.lineStyle(1, path?0x9e7147:0x76a962,.75);g.beginPath();g.moveTo(p.x-32,p.y+16);g.lineTo(p.x,p.y+32);g.lineTo(p.x+32,p.y+16);g.strokePath();
-      if(!path){const seed=(row*43+col*71)%997;for(let bit=0;bit<4;bit++){const ox=((seed*(bit+3)*13)%45)-22,oy=((seed+bit*19)%13)+8;g.fillStyle(bit%2?0x6eaa61:0xb1d77b,.9);g.fillRect(p.x+ox,p.y+oy,2,2);}if(tint===1){g.fillStyle(0xf7e7a0);g.fillRect(p.x-8,p.y+14,3,3);g.fillStyle(0xf4f0df);g.fillRect(p.x-5,p.y+12,2,2);}}
+  private drawGround():void{
+    const g=this.add.graphics();
+    const hash=(x:number,y:number,n:number)=>Math.abs(Math.sin(x*127.1+y*311.7+n*74.7)*43758.5453)%1;
+    const path=(x:number,y:number)=>(y>=7&&y<=8&&x>=2&&x<=MAP_COLUMNS-3)||(x>=23&&x<=24&&y>=8&&y<=30)||(x>=18&&x<=19&&y>=9&&y<=22)||(x>=28&&x<=29&&y>=9&&y<=22)||(y>=29&&y<=30&&x>=2&&x<=MAP_COLUMNS-3)||((y===13||y===17)&&x>=4&&x<=16)||(x===10&&y>=10&&y<=20);
+    const pasture=(x:number,y:number)=>x>=31&&x<=43&&y>=10&&y<=20;
+    for(let row=0;row<MAP_ROWS;row++)for(let col=0;col<MAP_COLUMNS;col++){
+      const x=col*TILE_SIZE,y=row*TILE_SIZE,n=hash(col,row,1),isPath=path(col,row),isBed=this.isCropTile(col,row),isPasture=pasture(col,row);
+      let color=isPasture?(n<.5?0x72a94b:0x79b14e):(n<.28?0x78b64d:n<.62?0x7db951:n<.83?0x81bc54:0x85bf57);
+      if(isPath)color=n<.5?0xc79859:0xd2a666;
+      if(isBed)color=n<.5?0x87573a:0x95613f;
+      g.fillStyle(color).fillRect(x,y,TILE_SIZE,TILE_SIZE);
+      if(isPath){for(let i=0;i<8;i++){const px=x+2+Math.floor(hash(col,row,i+3)*27),py=y+2+Math.floor(hash(col,row,i+15)*27);g.fillStyle(i%3?0xb7824b:0xe4c180).fillRect(px,py,2,2);}}
+      else if(isBed){g.fillStyle(0x5d3d2d).fillRect(x+3,y+7,26,2).fillRect(x+3,y+17,26,2).fillRect(x+3,y+27,26,2);}
+      else{for(let i=0;i<5;i++){const px=x+2+Math.floor(hash(col,row,i+4)*28),py=y+2+Math.floor(hash(col,row,i+20)*28);g.fillStyle(i%2?0x9bd568:0x5c9c43).fillRect(px,py,i%3===0?3:2,2);}if(n>.87){g.fillStyle(0xf4df79).fillRect(x+8,y+18,3,3).fillStyle(0xfff1d4).fillRect(x+12,y+16,2,2);}}
     }
-    // Stepping stones and a small pixel-edged pond make the farm read as a lived-in place.
-    for(let i=0;i<8;i++){const x=94+i*7,y=92+i*4;g.fillStyle(0x000000,.16);g.fillRect(x+2,y+3,10,6);g.fillStyle(i%2?0xd8c28b:0xe6d5a5);g.fillRect(x,y,10,5);g.fillStyle(0xf5e7bd);g.fillRect(x+1,y,5,1);}
-    g.fillStyle(0x6c984e);g.fillRect(186,129,82,56);g.fillStyle(0xd6b66d);g.fillRect(190,133,74,48);g.fillStyle(0x4b9db1);g.fillRect(195,137,64,39);g.fillStyle(0x70c4c7);g.fillRect(200,141,19,8);g.fillRect(229,158,20,7);g.fillStyle(0x367f91);g.fillRect(223,137,2,39);g.fillRect(195,154,64,2);
+    g.fillStyle(0x203b29,.52).fillRect(0,0,MAP_WIDTH,2*TILE_SIZE).fillRect(0,30*TILE_SIZE,MAP_WIDTH,2*TILE_SIZE).fillRect(0,0,2*TILE_SIZE,MAP_HEIGHT).fillRect((MAP_COLUMNS-2)*TILE_SIZE,0,2*TILE_SIZE,MAP_HEIGHT);
   }
 
-  private drawDecor(): void {
-    const trees = [[-170,-72],[-220,-18],[185,-95],[230,-20],[-255,90],[270,75],[185,155],[-165,190]];
-    for (const [x,y] of trees) { this.tree(x!, y!); this.blockers.push({ x: x! - 8, y: y! + 9, width: 16, height: 15 }); }
-    for (let i=0;i<9;i++) { const x=-120+i*29, y=105+(i%2)*7; this.add.ellipse(x,y+8,24,9,0x000000,.13); this.add.rectangle(x,y,7,21,0xc78d53).setStrokeStyle(1,0x986342); this.add.circle(x,y-7,10,0xe1a45b); this.add.circle(x-7,y-9,6,0xf0bf70); }
+  private drawDecor():void{
+    this.drawPond();
+    for(let col=3;col<MAP_COLUMNS-3;col+=2){this.bush(col*TILE_SIZE+16,3*TILE_SIZE+19);this.bush(col*TILE_SIZE+16,28*TILE_SIZE+18);}
+    for(let row=5;row<28;row+=3){this.bush(3*TILE_SIZE+17,row*TILE_SIZE+18);this.bush((MAP_COLUMNS-4)*TILE_SIZE+17,row*TILE_SIZE+18);}
+    const forest:[number,number][]=[[2,3],[5,2],[9,2],[14,3],[18,2],[29,2],[34,3],[40,2],[45,4],[53,3],[2,8],[2,13],[2,18],[2,24],[4,29],[9,30],[16,30],[30,30],[38,30],[45,27],[45,21],[45,15],[45,9],[53,8],[53,13],[53,18],[53,24],[46,30],[51,29],[53,28],[17,5],[31,5],[6,25],[17,25],[31,25],[40,25]];
+    for(const [col,row] of forest){const p=tileToWorld(col,row);this.tree(p.x,p.y);this.blockers.push({x:p.x-12,y:p.y-6,width:24,height:26});}
+    for(const [col,row] of [[36,5],[39,5],[42,5],[36,6],[41,6]]){const p=tileToWorld(col,row);this.tree(p.x,p.y,true);this.blockers.push({x:p.x-12,y:p.y-6,width:24,height:26});}
+    this.drawGardenFence();this.drawAnimalPen();
+    for(const [col,row] of [[6,6],[8,6],[13,6],[34,6],[36,6],[42,6],[20,24],[23,25],[5,26],[17,26]]){const p=tileToWorld(col,row);this.flower(p.x,p.y);}
   }
-  private tree(x: number,y: number): void {
-    this.add.ellipse(x,y+20,46,15,0x31543c,.28); this.add.rectangle(x,y+9,14,28,0x96623f).setStrokeStyle(2,0x684936);this.add.rectangle(x-3,y+5,4,22,0xb77b49);
-    this.add.circle(x,y-12,25,0x356b43).setStrokeStyle(2,0x28523a); this.add.circle(x-14,y-8,16,0x4e8b53); this.add.circle(x+13,y-17,17,0x579456); this.add.circle(x-5,y-24,14,0x72ac61);this.add.circle(x-12,y-15,4,0x92c86a);this.add.circle(x+9,y-22,4,0x9bd073);
+  private tree(x:number,y:number,fruit=false):void{
+    const c=this.add.container(x,y).setDepth(y+18),g=this.add.graphics();
+    g.fillStyle(0x253c2a,.35).fillEllipse(0,10,62,22);g.fillStyle(0x70432e).fillRect(-6,-2,12,24).fillStyle(0xa56d3d).fillRect(-2,-4,4,22);
+    const silhouette=[{x:-16,y:-51},{x:15,y:-51},{x:15,y:-46},{x:23,y:-46},{x:23,y:-40},{x:29,y:-40},{x:29,y:-31},{x:33,y:-31},{x:33,y:-16},{x:26,y:-16},{x:26,y:-9},{x:18,y:-9},{x:18,y:-4},{x:-19,y:-4},{x:-19,y:-9},{x:-27,y:-9},{x:-27,y:-16},{x:-33,y:-16},{x:-33,y:-31},{x:-29,y:-31},{x:-29,y:-40},{x:-23,y:-40},{x:-23,y:-46},{x:-16,y:-46}];
+    g.fillStyle(0x204a35).fillPoints(silhouette,true);
+    const inner=silhouette.map(point=>({x:point.x*.82,y:-5+(point.y+5)*.82}));g.fillStyle(0x337741).fillPoints(inner,true);
+    g.fillStyle(0x4b9649).fillRect(-17,-36,12,7).fillRect(4,-43,13,7).fillRect(11,-24,12,6).fillRect(-20,-19,11,7).fillRect(-5,-28,12,8).fillRect(-6,-46,7,4);
+    g.fillStyle(0x84c653).fillRect(-14,-34,5,3).fillRect(7,-41,5,3).fillRect(14,-22,4,3).fillRect(-17,-17,4,3).fillRect(-2,-26,5,3);
+    if(fruit)g.fillStyle(0xd84c3e).fillRect(-19,-21,6,6).fillRect(13,-35,6,6).fillRect(1,-13,6,6).fillStyle(0xf6d36a).fillRect(-17,-20,2,2).fillRect(15,-34,2,2).fillRect(3,-12,2,2);
+    c.add(g);
   }
-  private drawHouse(): void {
-    const x=0,y=-87; this.add.ellipse(x,y+42,112,27,0x31543c,.2);
-    this.add.rectangle(x,y+14,86,52,0xe8d09a).setStrokeStyle(2,0x806343); this.add.rectangle(x,y-17,96,24,0xb95f4a).setStrokeStyle(2,0x86453c);
-    this.add.triangle(x,y-37,x-49,y-4,x+49,y-4,x,y-37,0xc56b50).setStrokeStyle(2,0x86453c);
-    this.add.rectangle(x+17,y+23,15,33,0x825744).setStrokeStyle(2,0x633f32); this.add.rectangle(x-21,y+10,18,15,0x91c9d0).setStrokeStyle(2,0x806343);
-    this.blockers.push({x:x-34,y:y+20,width:68,height:25});
+  private bush(x:number,y:number):void{
+    const c=this.add.container(x,y).setDepth(y+10),g=this.add.graphics();
+    g.fillStyle(0x263f2b,.34).fillEllipse(0,7,52,14);
+    g.fillStyle(0x28613b).fillRect(-14,-17,28,5).fillRect(-21,-12,42,6).fillRect(-25,-6,50,9).fillRect(-19,3,38,5);
+    g.fillStyle(0x367943).fillRect(-11,-15,22,5).fillRect(-18,-10,36,6).fillRect(-21,-4,42,8).fillRect(-15,4,30,3);
+    g.fillStyle(0x519648).fillRect(-15,-7,11,6).fillRect(3,-12,12,7).fillRect(-3,0,13,5);
+    g.fillStyle(0x8bc957).fillRect(-11,-6,4,3).fillRect(6,-10,4,3).fillRect(1,1,3,2);
+    c.add(g);
   }
-  private createPlayer(): void {
-    this.player=this.add.container(0,70); const shadow=this.add.ellipse(0,15,20,9,0x29442e,.3), legs=this.add.rectangle(0,8,12,15,0x514e68), body=this.add.rectangle(0,-5,19,20,0xe47c54).setStrokeStyle(2,0x8f5343), head=this.add.circle(0,-20,12,0xf1c49a).setStrokeStyle(2,0xb17c66), hat=this.add.rectangle(0,-30,22,7,0x6a965a).setStrokeStyle(1,0x436844); this.player.add([shadow,legs,body,head,hat]); this.position={x:0,y:70};
+  private drawHouse():void{
+    this.building(20,3,7,4,0xb9573d,0xe3c486,false);
+    this.blockers.push({x:20*TILE_SIZE,y:3*TILE_SIZE+12,width:7*TILE_SIZE,height:3*TILE_SIZE+20});
+  }
+  private building(col:number,row:number,w:number,h:number,roof:number,wall:number,barn:boolean):void{
+    const c=this.add.container(col*TILE_SIZE,row*TILE_SIZE).setDepth((row+h)*TILE_SIZE),g=this.add.graphics();
+    g.fillStyle(0x213b2b,.35).fillRect(5,h*TILE_SIZE-3,w*TILE_SIZE,h===4?13:11).fillStyle(0x5b392c).fillRect(8,22,w*TILE_SIZE-16,h*TILE_SIZE-28).fillStyle(wall).fillRect(13,27,w*TILE_SIZE-26,h*TILE_SIZE-35);
+    g.fillStyle(0x472d29).fillRect(0,0,w*TILE_SIZE,45).fillStyle(roof).fillRect(3,2,w*TILE_SIZE-6,38);
+    for(let ry=0;ry<4;ry++)for(let rx=0;rx<w*2;rx++){const sx=6+rx*14-(ry%2)*7,sy=5+ry*9;g.fillStyle((rx+ry)%3===0?0x7f4435:(rx+ry)%2?0x9d4d39:0xb65b40).fillRect(sx,sy,11,6).fillStyle(0xd17a4d).fillRect(sx+1,sy,5,2);}
+    g.fillStyle(0x52372e).fillRect(w*TILE_SIZE/2-9,h*TILE_SIZE-35,18,33).fillStyle(0x79523a).fillRect(w*TILE_SIZE/2-6,h*TILE_SIZE-31,12,29);
+    for(const wx of [25,w*TILE_SIZE-40])g.fillStyle(0x543b30).fillRect(wx,46,19,19).fillStyle(0x65a9ad).fillRect(wx+3,49,13,13).fillStyle(0xb6d987).fillRect(wx+4,50,4,4).fillStyle(0x694b37).fillRect(wx+8,49,2,13).fillRect(wx+3,55,13,2);
+    g.fillStyle(0xe3c17b).fillRect(5,h*TILE_SIZE-8,w*TILE_SIZE-10,5).fillStyle(0xf0d698).fillRect(10,h*TILE_SIZE-8,w*TILE_SIZE-20,2);
+    if(!barn){g.fillStyle(0x594034).fillRect(w*TILE_SIZE-51,-8,19,25).fillStyle(0xa56146).fillRect(w*TILE_SIZE-48,-5,13,19).fillStyle(0x5e3a30).fillRect(w*TILE_SIZE/2-16,h*TILE_SIZE-3,32,9).fillStyle(0xe4c88a).fillRect(w*TILE_SIZE/2-20,h*TILE_SIZE+4,40,5);g.fillStyle(0x743e32).fillRect(w*TILE_SIZE/2-2,h*TILE_SIZE-29,4,4);}
+    if(barn){g.fillStyle(0x412d28).fillRect(w*TILE_SIZE/2-27,46,54,38).fillStyle(0xc78b52).fillRect(w*TILE_SIZE/2-23,49,46,32).lineStyle(3,0x6a3b2d).lineBetween(w*TILE_SIZE/2-21,51,w*TILE_SIZE/2+21,79).lineBetween(w*TILE_SIZE/2+21,51,w*TILE_SIZE/2-21,79);}c.add(g);
+  }
+  private drawFence(x1:number,y1:number,x2:number,y2:number):void{
+    const dx=Math.sign(x2-x1),dy=Math.sign(y2-y1),steps=Math.max(Math.abs(x2-x1),Math.abs(y2-y1));
+    for(let i=0;i<=steps;i++){
+      const x=(x1+i*dx)*TILE_SIZE,y=(y1+i*dy)*TILE_SIZE;
+      const g=this.add.graphics().setDepth(y+16);
+      if(dx!==0){g.fillStyle(0x69432e).fillRect(x+3,y+3,6,27).fillStyle(0xd0a061).fillRect(x+2,y+4,4,24).fillStyle(0x9c673e).fillRect(x,y+7,32,5).fillRect(x,y+20,32,5).fillStyle(0xe1b675).fillRect(x+8,y+7,19,2);}
+      else{g.fillStyle(0x69432e).fillRect(x+3,y+3,26,6).fillStyle(0xd0a061).fillRect(x+4,y+2,24,4).fillStyle(0x9c673e).fillRect(x+7,y,5,32).fillRect(x+20,y,5,32).fillStyle(0xe1b675).fillRect(x+7,y+8,2,18);}
+    }
+  }
+  private drawGardenFence():void{
+    this.drawFence(3,9,17,9);this.drawFence(3,21,17,21);
+    this.drawFence(3,9,3,21);this.drawFence(17,9,17,13);this.drawFence(17,16,17,21);
+    this.blockers.push({x:3*TILE_SIZE,y:9*TILE_SIZE,width:14*TILE_SIZE,height:7},{x:3*TILE_SIZE,y:21*TILE_SIZE,width:14*TILE_SIZE,height:7},{x:3*TILE_SIZE,y:9*TILE_SIZE,width:7,height:12*TILE_SIZE},{x:17*TILE_SIZE,y:9*TILE_SIZE,width:7,height:5*TILE_SIZE},{x:17*TILE_SIZE,y:16*TILE_SIZE,width:7,height:5*TILE_SIZE});
+  }
+  private drawAnimalPen():void{
+    this.building(31,10,6,4,0x8d4336,0x81583b,true);
+    this.drawFence(30,9,44,9);this.drawFence(30,21,44,21);
+    this.drawFence(30,9,30,13);this.drawFence(30,16,30,21);this.drawFence(44,9,44,21);
+    this.blockers.push({x:31*TILE_SIZE,y:10*TILE_SIZE+12,width:6*TILE_SIZE,height:3*TILE_SIZE+20},{x:30*TILE_SIZE,y:9*TILE_SIZE,width:14*TILE_SIZE,height:7},{x:30*TILE_SIZE,y:21*TILE_SIZE,width:14*TILE_SIZE,height:7},{x:30*TILE_SIZE,y:9*TILE_SIZE,width:7,height:5*TILE_SIZE},{x:30*TILE_SIZE,y:16*TILE_SIZE,width:7,height:5*TILE_SIZE},{x:44*TILE_SIZE,y:9*TILE_SIZE,width:7,height:12*TILE_SIZE});
+    this.blockers.push({x:39*TILE_SIZE,y:17*TILE_SIZE,width:42,height:18});
+    const trough=this.add.graphics().setDepth(17*TILE_SIZE+18);trough.fillStyle(0x543c2b).fillRect(39*TILE_SIZE,17*TILE_SIZE,42,18).fillStyle(0x9a7040).fillRect(39*TILE_SIZE+3,17*TILE_SIZE+3,36,11).fillStyle(0xd5b65d).fillRect(39*TILE_SIZE+7,17*TILE_SIZE+6,28,5);
+  }
+  private drawPond():void{
+    this.blockers.push({x:216,y:22*TILE_SIZE-8,width:304,height:208});
+    const c=this.add.container(11*TILE_SIZE+16,25*TILE_SIZE).setDepth(25*TILE_SIZE-2),g=this.add.graphics();
+    g.fillStyle(0x3a5736).fillEllipse(0,8,295,205).fillStyle(0x84613d).fillEllipse(0,1,286,194).fillStyle(0xd2ae6e).fillEllipse(0,-2,268,178).fillStyle(0x348792).fillEllipse(0,-5,246,157).fillStyle(0x469fa4).fillEllipse(-4,-12,180,103).fillStyle(0x66b7ad).fillEllipse(-55,-36,56,13).fillEllipse(47,31,42,10).fillStyle(0x2e747d).fillEllipse(38,-9,32,9).fillEllipse(-2,34,25,7);
+    for(const [x,y] of [[-107,-25],[99,23],[-45,53],[77,-44]])g.fillStyle(0x9bd274).fillRect(x,y,10,3).fillStyle(0x568b48).fillRect(x+3,y-4,4,6);
+    c.add(g);
+  }
+  private flower(x:number,y:number):void{const g=this.add.graphics();g.fillStyle(0x3c753f).fillRect(x-1,y-2,2,7).fillStyle(0xf2d36b).fillRect(x-3,y-5,3,3).fillRect(x+1,y-5,3,3).fillRect(x-1,y-7,3,3).fillStyle(0xf5f0d5).fillRect(x,y-5,2,2);}
+  private createPlayer():void{
+    this.position=tileToWorld(23,8);
+    this.player=this.add.sprite(this.position.x,this.position.y,'farmer',0).setOrigin(.5,1).setScale(1.5).setDepth(this.position.y);
   }
   update(_time: number, delta: number): void {
-    if(this.management.collectBread(Date.now()))this.refreshHud();
+    if(_time>=this.nextHudRefresh){this.nextHudRefresh=_time+500;this.updateCountdown(Date.now());this.updateHoveredCrop(undefined);}
+    if(_time>=this.nextCropRefresh){
+      this.nextCropRefresh=_time+250;
+      for(const plot of this.farm.plots.values()){
+        const key=`${plot.col},${plot.row}`,stage=plot.plantedAt===null?null:this.farm.stage(plot,Date.now());
+        if(this.plotStages.get(key)!==stage)this.drawPlot(plot.col,plot.row);
+      }
+    }
     const input={x:Number(this.keys.right.isDown||this.keys.right2.isDown)-Number(this.keys.left.isDown||this.keys.left2.isDown),y:Number(this.keys.down.isDown||this.keys.down2.isDown)-Number(this.keys.up.isDown||this.keys.up2.isDown)};
-    this.position=move(this.position,input,105,Math.min(delta,40)/1000,this.blockers); this.player.setPosition(this.position.x,this.position.y);
-    if(input.x||input.y){this.direction=input.x<0?'west':input.x>0?'east':input.y<0?'north':'south';this.player.setScale(1,.98+Math.sin(_time*.012)*.02);} else this.player.setScale(1,1);
-    this.player.setDepth(this.position.y+200);
+    const previousTile=worldToTile(this.position.x,this.position.y);
+    this.position=move(this.position,input,105,Math.min(delta,40)/1000,this.blockers);
+    this.position.x=Phaser.Math.Clamp(this.position.x,2*TILE_SIZE+12,MAP_WIDTH-2*TILE_SIZE-12);
+    this.position.y=Phaser.Math.Clamp(this.position.y,2*TILE_SIZE+12,MAP_HEIGHT-2*TILE_SIZE-12);
+    this.player.setPosition(this.position.x,this.position.y);
+    if(input.x||input.y)this.direction=input.x<0?'west':input.x>0?'east':input.y<0?'north':'south';
+    const facingRow:Record<string,number>={south:0,west:2,east:1,north:3};
+    const frame=input.x||input.y?1+Math.floor(_time/160)%2:0;
+    this.player.setFrame(facingRow[this.direction]*3+frame);
+    this.player.setDepth(this.position.y);
+    if(input.x||input.y){const currentTile=worldToTile(this.position.x,this.position.y);if(currentTile.x!==previousTile.x||currentTile.y!==previousTile.y)this.scheduleAutoSave();}
   }
 }

@@ -1,8 +1,173 @@
 import './style.css';
+import { CROPS, type CropId, type CropLevelCatalog } from './simulation/farming';
 
-const startButton=document.querySelector<HTMLButtonElement>('#start-game')!;
-startButton.addEventListener('click',async()=>{
-  startButton.disabled=true;startButton.textContent='กำลังเตรียมฟาร์ม…';
-  try{const {startGame}=await import('./startGame');startGame();document.querySelector('#start-screen')?.remove();}
-  catch(error){startButton.disabled=false;startButton.textContent='ลองโหลดเกมอีกครั้ง';console.error('Unable to load SOFTFarm',error);}
+const authService = import('./services/farmRepository').then(async ({ FarmRepository }) => {
+  const { supabase } = await import('./services/supabase');
+  return { repository: new FarmRepository(), supabase };
 });
+
+const gate = document.querySelector<HTMLElement>('#start-screen')!;
+const form = document.querySelector<HTMLFormElement>('#login-form')!;
+const username = document.querySelector<HTMLInputElement>('#gate-username')!;
+const password = document.querySelector<HTMLInputElement>('#gate-password')!;
+const loginButton = document.querySelector<HTMLButtonElement>('#login-submit')!;
+const signupButton = document.querySelector<HTMLButtonElement>('#signup-submit')!;
+const gateStatus = document.querySelector<HTMLElement>('#login-status')!;
+const gameRoot = document.querySelector<HTMLElement>('#game')!;
+const adminRoot=document.querySelector<HTMLElement>('#admin-dashboard')!;
+const adminStatus=document.querySelector<HTMLElement>('#admin-status')!;
+
+let runtime: typeof import('./startGame') | null = null;
+let enteringGame = false;
+let gameReady = false;
+let adminReady = false;
+let routingAuth = false;
+
+async function enterGame(): Promise<void> {
+  if (enteringGame || gameReady || adminReady) return;
+  enteringGame = true;
+  gateStatus.textContent = 'กำลังเปิดฟาร์ม…';
+  loginButton.disabled = true;
+  signupButton.disabled = true;
+  gate.classList.add('is-leaving');
+  try {
+    runtime ??= await import('./startGame');
+    runtime.startGame();
+    gameRoot.classList.remove('game-fade-in');
+    void gameRoot.offsetWidth;
+    gameRoot.classList.add('game-fade-in');
+    document.body.classList.add('game-ready');
+    gameReady = true;
+    window.setTimeout(() => { gate.hidden = true; gate.classList.remove('is-leaving'); }, 520);
+  } catch (error) {
+    enteringGame = false;
+    gate.classList.remove('is-leaving');
+    loginButton.disabled = false;
+    signupButton.disabled = false;
+    gateStatus.textContent = error instanceof Error ? error.message : 'เปิดเกมไม่สำเร็จ ลองอีกครั้ง';
+  }
+}
+
+async function showDashboard():Promise<void>{
+  adminReady=true;gate.hidden=true;gameRoot.hidden=true;adminRoot.hidden=false;document.body.classList.add('dashboard-ready');
+  adminRoot.classList.remove('dashboard-enter');void adminRoot.offsetWidth;adminRoot.classList.add('dashboard-enter');
+  await refreshAdminData();
+}
+
+async function routeSignedInUser():Promise<void>{
+  if(routingAuth||gameReady||enteringGame||adminReady)return;routingAuth=true;
+  try{const {repository}=await authService;if(await repository.isCurrentUserAdmin())await showDashboard();else await enterGame();}
+  catch(error){gateStatus.textContent=error instanceof Error?error.message:'ตรวจสอบสิทธิ์บัญชีไม่สำเร็จ';loginButton.disabled=false;signupButton.disabled=false;}
+  finally{routingAuth=false;}
+}
+
+async function authenticate(mode: 'login' | 'signup'): Promise<void> {
+  loginButton.disabled = true;
+  signupButton.disabled = true;
+  try {
+    const { repository, supabase } = await authService;
+    if (!supabase) throw new Error('ยังไม่ได้ตั้งค่า Supabase สำหรับ Login');
+    gateStatus.textContent = mode === 'login' ? 'กำลังตรวจสอบบัญชี…' : 'กำลังสร้างบัญชี…';
+    if (mode === 'signup') await repository.signUp(username.value, password.value);
+    await repository.signIn(username.value, password.value);
+    await routeSignedInUser();
+  } catch (error) {
+    gateStatus.textContent = error instanceof Error ? error.message : 'เข้าสู่ระบบไม่สำเร็จ';
+    loginButton.disabled = false;
+    signupButton.disabled = false;
+  }
+}
+
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  void authenticate('login');
+});
+signupButton.addEventListener('click', () => void authenticate('signup'));
+
+function returnToLogin(): void {
+  if(gameReady)runtime?.stopGame();
+  if(!gameReady&&!adminReady)return;
+  gameReady = false;
+  adminReady=false;
+  enteringGame = false;
+  document.body.classList.remove('game-ready');
+  document.body.classList.remove('dashboard-ready');
+  adminRoot.hidden=true;adminRoot.classList.remove('dashboard-enter');gameRoot.hidden=false;
+  gameRoot.classList.remove('game-fade-in');
+  gate.hidden = false;
+  gate.classList.remove('is-leaving');
+  document.querySelector<HTMLElement>('#shop-panel')?.setAttribute('hidden', '');
+  password.value = '';
+  loginButton.disabled = false;
+  signupButton.disabled = false;
+  gateStatus.textContent = 'ออกจากระบบแล้ว · เข้าสู่ระบบเพื่อกลับไปยังฟาร์ม';
+  username.focus();
+}
+
+void authService.then(({ supabase }) => {
+  if (!supabase) {
+    gateStatus.textContent = 'ตั้งค่า Supabase ก่อนจึงจะเข้าสู่เกมได้';
+    loginButton.disabled = true;
+    signupButton.disabled = true;
+    return;
+  }
+  supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'SIGNED_OUT') returnToLogin();
+    else if (session && !gameReady && !enteringGame && !adminReady) void routeSignedInUser();
+  });
+  void supabase.auth.getSession().then(({ data, error }) => {
+    if (error) gateStatus.textContent = 'ตรวจสอบ Session ไม่สำเร็จ · ลอง Login อีกครั้ง';
+    else if (data.session) void routeSignedInUser();
+    else if (!enteringGame) gateStatus.textContent = 'เข้าสู่ระบบเพื่อเริ่มเล่นฟาร์ม';
+  }).catch(() => {
+    if (!enteringGame) gateStatus.textContent = 'ตรวจสอบ Session ไม่สำเร็จ · เข้าสู่ระบบเพื่อเริ่มเล่น';
+  });
+  window.setTimeout(() => {
+    if (!gameReady && !enteringGame && gateStatus.textContent === 'กำลังตรวจสอบบัญชี…') {
+      gateStatus.textContent = 'ยังตรวจสอบ Session ไม่เสร็จ · คุณสามารถลองเข้าสู่ระบบได้';
+    }
+  }, 6000);
+}).catch(error => {
+  gateStatus.textContent = error instanceof Error ? error.message : 'โหลดระบบ Login ไม่สำเร็จ';
+  loginButton.disabled = true;
+  signupButton.disabled = true;
+});
+
+const cropHost=document.querySelector<HTMLElement>('#admin-crops')!;
+const toolHost=document.querySelector<HTMLElement>('#admin-tools')!;
+function renderCropRows(catalog:CropLevelCatalog):void{
+  cropHost.replaceChildren();
+  for(const crop of CROPS)for(let level=1;level<=5;level++){const id=`${crop.id}-lv${level}`,value=catalog[id],row=document.createElement('form');row.className='admin-crop-row';row.dataset.crop=crop.id;row.dataset.level=String(level);
+    const name=document.createElement('strong');name.textContent=`${crop.name} · Lv.${level}`;row.append(name);
+    for(const [key,label,number] of [['seedPrice','ราคาเมล็ด',value?.seedPrice??crop.baseSeedPrice*level*level],['sellPrice','ราคาขาย',value?.sellPrice??crop.baseSellPrice*level],['growthMinutes','เวลา (นาที)',value?.growthMinutes??crop.baseGrowthMs/60000*(1-(level-1)*.12)],['yieldMultiplier','ผลผลิต (ชิ้น)',value?.yieldMultiplier??level+1]] as const){const field=document.createElement('label'),input=document.createElement('input');field.textContent=label;input.type='number';input.min=key==='growthMinutes'||key==='yieldMultiplier'?'0.01':'0';input.step=key==='growthMinutes'||key==='yieldMultiplier'?'0.1':'1';input.value=String(number);input.dataset.setting=key;input.required=true;field.append(input);row.append(field);}
+    const save=document.createElement('button');save.type='submit';save.textContent='บันทึก';row.append(save);row.onsubmit=event=>{event.preventDefault();void saveCropSetting(row,crop.id,level);};cropHost.append(row);
+  }
+}
+function renderHoeRows(prices:Record<'stone'|'iron'|'diamond',number>):void{
+  toolHost.replaceChildren();
+  for(const [id,name] of [['stone','จอบหิน'],['iron','จอบเหล็ก'],['diamond','จอบเพชร']] as const){const row=document.createElement('form');row.className='admin-crop-row';const label=document.createElement('strong');label.textContent=name;const field=document.createElement('label'),input=document.createElement('input');field.textContent='ราคาซื้อ';input.type='number';input.min='0';input.step='1';input.required=true;input.value=String(prices[id]);input.dataset.price='true';field.append(input);const save=document.createElement('button');save.type='submit';save.textContent='บันทึก';row.append(label,field,save);row.onsubmit=event=>{event.preventDefault();void saveHoePrice(row,id);};toolHost.append(row);}
+}
+async function refreshAdminData():Promise<void>{
+  try{const {repository}=await authService;if(!await repository.isCurrentUserAdmin())throw new Error('บัญชีนี้ไม่มีสิทธิ์ผู้ดูแล');const [cropSettings,hoePrices]=await Promise.all([repository.cropLevelCatalog(),repository.hoePrices()]);renderCropRows(cropSettings);renderHoeRows(hoePrices);adminStatus.textContent='เชื่อมต่อแล้ว · แก้ราคา เวลา และผลผลิตของเมล็ด/ผลผลิตทุก Lv. รวมถึงราคาเครื่องมือได้ ผู้เล่นออนไลน์จะรับค่าใหม่ทันที';}
+  catch(error){adminStatus.textContent=error instanceof Error?error.message:'โหลดข้อมูลผู้ดูแลไม่สำเร็จ';}
+}
+async function saveHoePrice(row:HTMLFormElement,hoeId:'stone'|'iron'|'diamond'):Promise<void>{
+  const button=row.querySelector<HTMLButtonElement>('button[type=submit]')!,price=Number(row.querySelector<HTMLInputElement>('[data-price]')!.value);button.disabled=true;
+  try{const {repository}=await authService;await repository.updateHoePrice(hoeId,price);adminStatus.textContent='บันทึกราคาเครื่องมือแล้ว · ผู้เล่นที่ออนไลน์ได้รับค่าใหม่ทันที';}
+  catch(error){adminStatus.textContent=error instanceof Error?error.message:'บันทึกราคาเครื่องมือไม่สำเร็จ';}
+  finally{button.disabled=false;}
+}
+async function saveCropSetting(row:HTMLFormElement,cropId:CropId,level:number):Promise<void>{
+  const button=row.querySelector<HTMLButtonElement>('button[type=submit]')!,input=(key:string)=>Number(row.querySelector<HTMLInputElement>(`[data-setting="${key}"]`)!.value);
+  button.disabled=true;adminStatus.textContent=`กำลังบันทึก ${CROPS.find(crop=>crop.id===cropId)!.name} Lv.${level}…`;
+  try{const {repository}=await authService;await repository.updateCropLevelSetting(cropId,level,{seedPrice:input('seedPrice'),sellPrice:input('sellPrice'),growthMinutes:input('growthMinutes'),yieldMultiplier:input('yieldMultiplier')});adminStatus.textContent='บันทึกแล้ว · ผู้เล่นที่ออนไลน์ได้รับค่าใหม่ทันที';}
+  catch(error){adminStatus.textContent=error instanceof Error?error.message:'บันทึกไม่สำเร็จ';}
+  finally{button.disabled=false;}
+}
+document.querySelector<HTMLButtonElement>('#admin-refresh')!.onclick=()=>void refreshAdminData();
+document.querySelector<HTMLButtonElement>('#admin-logout')!.onclick=async()=>{try{const {repository}=await authService;await repository.signOut();}catch(error){adminStatus.textContent=error instanceof Error?error.message:'ออกจากระบบไม่สำเร็จ';}};
+document.querySelector<HTMLFormElement>('#admin-money-form')!.onsubmit=async event=>{
+  event.preventDefault();const usernameInput=document.querySelector<HTMLInputElement>('#admin-player')!,deltaInput=document.querySelector<HTMLInputElement>('#admin-delta')!,result=document.querySelector<HTMLElement>('#admin-player-balance')!,button=document.querySelector<HTMLButtonElement>('#admin-money-form button')!;
+  button.disabled=true;try{const {repository}=await authService,newBalance=await repository.adjustPlayerGold(usernameInput.value,Number(deltaInput.value));result.textContent=`ยอดเงินของ ${usernameInput.value.trim()}: 🪙 ${newBalance}`;deltaInput.value='';}
+  catch(error){result.textContent=error instanceof Error?error.message:'ปรับเงินไม่สำเร็จ';}finally{button.disabled=false;}
+};
