@@ -94,10 +94,15 @@ export class FarmScene extends Phaser.Scene {
     const g = this.add.graphics();
     for (let row = 0; row < 20; row++) for (let col = 0; col < 20; col++) {
       const p = tileToWorld(col, row), tint = (row * 17 + col * 31) % 9;
-      g.fillStyle(tint < 2 ? 0x9acb7e : tint < 5 ? 0x91c477 : 0x87bc6e, 1);
+      const path=(row===13&&col>2&&col<18)||(col===5&&row>6&&row<16);
+      g.fillStyle(path?(tint%2?0xb98a54:0xc69a60):tint < 2 ? 0x9acb7e : tint < 5 ? 0x91c477 : 0x87bc6e, 1);
       g.fillPoints([{ x: p.x, y: p.y }, { x: p.x + 32, y: p.y + 16 }, { x: p.x, y: p.y + 32 }, { x: p.x - 32, y: p.y + 16 }], true);
-      if (tint === 1) { g.fillStyle(0xf7e7a0); g.fillCircle(p.x - 8, p.y + 14, 1.5); g.fillStyle(0xf4f0df); g.fillCircle(p.x - 6, p.y + 13, 1); }
+      g.lineStyle(1, path?0x9e7147:0x76a962,.75);g.beginPath();g.moveTo(p.x-32,p.y+16);g.lineTo(p.x,p.y+32);g.lineTo(p.x+32,p.y+16);g.strokePath();
+      if(!path){const seed=(row*43+col*71)%997;for(let bit=0;bit<4;bit++){const ox=((seed*(bit+3)*13)%45)-22,oy=((seed+bit*19)%13)+8;g.fillStyle(bit%2?0x6eaa61:0xb1d77b,.9);g.fillRect(p.x+ox,p.y+oy,2,2);}if(tint===1){g.fillStyle(0xf7e7a0);g.fillRect(p.x-8,p.y+14,3,3);g.fillStyle(0xf4f0df);g.fillRect(p.x-5,p.y+12,2,2);}}
     }
+    // Stepping stones and a small pixel-edged pond make the farm read as a lived-in place.
+    for(let i=0;i<8;i++){const x=94+i*7,y=92+i*4;g.fillStyle(0x000000,.16);g.fillRect(x+2,y+3,10,6);g.fillStyle(i%2?0xd8c28b:0xe6d5a5);g.fillRect(x,y,10,5);g.fillStyle(0xf5e7bd);g.fillRect(x+1,y,5,1);}
+    g.fillStyle(0x6c984e);g.fillRect(186,129,82,56);g.fillStyle(0xd6b66d);g.fillRect(190,133,74,48);g.fillStyle(0x4b9db1);g.fillRect(195,137,64,39);g.fillStyle(0x70c4c7);g.fillRect(200,141,19,8);g.fillRect(229,158,20,7);g.fillStyle(0x367f91);g.fillRect(223,137,2,39);g.fillRect(195,154,64,2);
   }
 
   private drawDecor(): void {
@@ -106,8 +111,8 @@ export class FarmScene extends Phaser.Scene {
     for (let i=0;i<9;i++) { const x=-120+i*29, y=105+(i%2)*7; this.add.ellipse(x,y+8,24,9,0x000000,.13); this.add.rectangle(x,y,7,21,0xc78d53).setStrokeStyle(1,0x986342); this.add.circle(x,y-7,10,0xe1a45b); this.add.circle(x-7,y-9,6,0xf0bf70); }
   }
   private tree(x: number,y: number): void {
-    this.add.ellipse(x,y+20,42,14,0x31543c,.2); this.add.rectangle(x,y+9,13,27,0x96623f).setStrokeStyle(1,0x684936);
-    this.add.circle(x,y-12,24,0x407a4d).setStrokeStyle(2,0x336340); this.add.circle(x-14,y-8,15,0x4e8b53); this.add.circle(x+13,y-17,16,0x579456); this.add.circle(x-5,y-24,13,0x6ca75f);
+    this.add.ellipse(x,y+20,46,15,0x31543c,.28); this.add.rectangle(x,y+9,14,28,0x96623f).setStrokeStyle(2,0x684936);this.add.rectangle(x-3,y+5,4,22,0xb77b49);
+    this.add.circle(x,y-12,25,0x356b43).setStrokeStyle(2,0x28523a); this.add.circle(x-14,y-8,16,0x4e8b53); this.add.circle(x+13,y-17,17,0x579456); this.add.circle(x-5,y-24,14,0x72ac61);this.add.circle(x-12,y-15,4,0x92c86a);this.add.circle(x+9,y-22,4,0x9bd073);
   }
   private drawHouse(): void {
     const x=0,y=-87; this.add.ellipse(x,y+42,112,27,0x31543c,.2);
