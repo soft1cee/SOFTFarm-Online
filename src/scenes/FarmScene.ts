@@ -1,6 +1,8 @@
 import Phaser from 'phaser';
 import { tileToWorld } from '../world/isometric';
 import { move, type Rect } from '../simulation/movement';
+import { FarmingState, type Tool } from '../simulation/farming';
+import { worldToTile } from '../world/isometric';
 
 export class FarmScene extends Phaser.Scene {
   private player!: Phaser.GameObjects.Container;
@@ -8,16 +10,49 @@ export class FarmScene extends Phaser.Scene {
   private blockers: Rect[] = [];
   private position = { x: 0, y: 0 };
   private direction = 'south';
+  private farm = new FarmingState();
+  private plotViews = new Map<string, Phaser.GameObjects.Container>();
+  private farmHud!: HTMLElement;
   constructor() { super('farm'); }
 
   create(): void {
     this.cameras.main.setBackgroundColor('#8dbd78');
     this.drawGround(); this.drawDecor(); this.drawHouse(); this.createPlayer();
+    this.farmHud = document.querySelector('#farm-hud')!;
+    this.refreshHud();
+    this.input.keyboard!.on('keydown-SPACE', () => this.useTool());
+    this.input.keyboard!.on('keydown-ONE', () => this.selectTool('hoe'));
+    this.input.keyboard!.on('keydown-TWO', () => this.selectTool('seed'));
+    this.input.keyboard!.on('keydown-THREE', () => this.selectTool('water'));
+    this.input.keyboard!.on('keydown-FOUR', () => this.selectTool('harvest'));
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => { if (pointer.rightButtonDown()) this.advanceCrop(); else this.useTool(pointer); });
     this.keys = this.input.keyboard!.addKeys({ up: 'W', down: 'S', left: 'A', right: 'D', up2: 'UP', down2: 'DOWN', left2: 'LEFT', right2: 'RIGHT' }) as Record<string, Phaser.Input.Keyboard.Key>;
     this.cameras.main.startFollow(this.player, true, .08, .08);
     this.cameras.main.setBounds(-500, -350, 1000, 700); this.cameras.main.setZoom(2);
     this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => this.cameras.main.setZoom(Phaser.Math.Clamp(this.cameras.main.zoom - dy * .001, 1.2, 3)));
   }
+
+  private selectTool(tool: Tool): void { this.farm.activeTool = tool; this.refreshHud(); }
+  private refreshHud(): void {
+    this.farmHud.innerHTML = `<div class="tools">${(['hoe','seed','water','harvest'] as Tool[]).map((tool,i)=>`<button class="tool ${this.farm.activeTool===tool?'active':''}" data-tool="${tool}"><span>${['⛏️','🌱','💧','🧺'][i]}</span><small>${['จอบ','เมล็ด','บัวรดน้ำ','เก็บเกี่ยว'][i]} · ${i+1}</small></button>`).join('')}</div><div class="farm-info"><span>${this.farm.message}</span><b>🌱 ${this.farm.inventory.seeds}　🥬 ${this.farm.inventory.turnips}</b></div>`;
+    this.farmHud.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(button=>button.onclick=()=>this.selectTool(button.dataset.tool as Tool));
+  }
+  private useTool(pointer?: Phaser.Input.Pointer): void {
+    const at = pointer ? this.cameras.main.getWorldPoint(pointer.x,pointer.y) : this.position;
+    const tile = worldToTile(at.x,at.y); this.farm.use(tile.x,tile.y,Date.now()); this.drawPlot(tile.x,tile.y); this.refreshHud();
+  }
+  private advanceCrop(): void {
+    const tile=worldToTile(this.position.x,this.position.y),plot=this.farm.get(tile.x,tile.y);
+    if(plot?.plantedAt!==null&&plot?.plantedAt!==undefined){plot.plantedAt-=90_000;this.drawPlot(tile.x,tile.y);this.farm.message='เวลาทดลองเดินหน้าแล้ว';this.refreshHud();}
+  }
+  private drawPlot(col:number,row:number):void {
+    const key=`${col},${row}`,plot=this.farm.get(col,row);if(!plot)return;
+    this.plotViews.get(key)?.destroy();const p=tileToWorld(col,row),container=this.add.container(p.x,p.y+12).setDepth(p.y+200);
+    container.add(this.add.ellipse(0,0,42,21,0x684b39).setStrokeStyle(2,0x956744));
+    if(plot.plantedAt!==null){const stage=this.farm.stage(plot,Date.now()),height=stage==='ready'?21:stage==='growing'?14:stage==='sprout'?9:4;container.add(this.add.rectangle(0,-height/2,5,height,0x53834b));container.add(this.add.circle(-4,-height,5,stage==='ready'?0xe7d77e:0x67a553));if(stage==='ready')container.add(this.add.circle(4,-height,5,0xe7d77e));}
+    this.plotViews.set(key,container);
+  }
+  private syncPlots():void{for(const plot of this.farm.plots.values())this.drawPlot(plot.col,plot.row);}
 
   private drawGround(): void {
     const g = this.add.graphics();
