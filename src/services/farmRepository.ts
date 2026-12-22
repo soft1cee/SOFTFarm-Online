@@ -1,14 +1,20 @@
 import { supabase } from './supabase';
 
 export interface FarmSnapshot { version: 1; gold: number; level: number; exp: number; seeds: number; turnips: number; plots: Array<{ col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: string | null }> }
+function usernameEmail(username: string): string {
+  const normalized=username.trim().toLowerCase();
+  if(!/^[a-z0-9_]{3,20}$/.test(normalized))throw new Error('Username ต้องมี 3–20 ตัว ใช้ a-z, 0-9 หรือ _ เท่านั้น');
+  return `${normalized}@accounts.softfarm.invalid`;
+}
 export class FarmRepository {
-  async signUp(email: string, password: string): Promise<void> {
+  async signUp(username: string, password: string): Promise<void> {
     if (!supabase) throw new Error('Supabase is not configured.');
-    const { error } = await supabase.auth.signUp({ email, password }); if (error) throw error;
+    if(password.length<8)throw new Error('รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร');
+    const { error } = await supabase.auth.signUp({ email:usernameEmail(username), password }); if (error) throw error;
   }
-  async signIn(email: string, password: string): Promise<void> {
+  async signIn(username: string, password: string): Promise<void> {
     if (!supabase) throw new Error('Supabase is not configured.');
-    const { error } = await supabase.auth.signInWithPassword({ email, password }); if (error) throw error;
+    const { error } = await supabase.auth.signInWithPassword({ email:usernameEmail(username), password }); if (error) throw error;
   }
   async signOut(): Promise<void> { if (!supabase) throw new Error('Supabase is not configured.'); const { error } = await supabase.auth.signOut(); if (error) throw error; }
   async save(snapshot: FarmSnapshot): Promise<void> {

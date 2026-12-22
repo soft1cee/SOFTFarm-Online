@@ -41,16 +41,16 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private bindAuthUi():void {
-    const email=document.querySelector<HTMLInputElement>('#auth-email')!,password=document.querySelector<HTMLInputElement>('#auth-password')!;
+    const username=document.querySelector<HTMLInputElement>('#auth-username')!,password=document.querySelector<HTMLInputElement>('#auth-password')!;
     const run=async(action:()=>Promise<void>)=>{this.authStatus.textContent='กำลังทำรายการ…';try{await action();}catch(error){this.authStatus.textContent=error instanceof Error?error.message:'เกิดข้อผิดพลาด';}};
-    document.querySelector('#auth-login')!.addEventListener('click',()=>void run(async()=>{await this.repository.signIn(email.value,password.value);this.authStatus.textContent=`เข้าสู่ระบบแล้ว: ${email.value}`;}));
-    document.querySelector('#auth-signup')!.addEventListener('click',()=>void run(async()=>{await this.repository.signUp(email.value,password.value);this.authStatus.textContent='สมัครแล้ว · ตรวจอีเมลเพื่อยืนยันบัญชี หากเปิดยืนยันอีเมลไว้';}));
+    document.querySelector('#auth-login')!.addEventListener('click',()=>void run(async()=>{await this.repository.signIn(username.value,password.value);this.authStatus.textContent=`เข้าสู่ระบบแล้ว: ${username.value}`;}));
+    document.querySelector('#auth-signup')!.addEventListener('click',()=>void run(async()=>{await this.repository.signUp(username.value,password.value);this.authStatus.textContent='สมัคร username แล้ว · หาก Auth บังคับยืนยันอีเมล บัญชีจะรอการตั้งค่าเพิ่มเติม';}));
     document.querySelector('#auth-logout')!.addEventListener('click',()=>void run(async()=>{await this.repository.signOut();this.authStatus.textContent='ออกจากระบบแล้ว';}));
     document.querySelector('#auth-save')!.addEventListener('click',()=>void run(async()=>{await this.repository.save(this.snapshot());this.authStatus.textContent='บันทึกฟาร์มบน Supabase แล้ว';}));
     document.querySelector('#auth-load')!.addEventListener('click',()=>void run(async()=>{const snapshot=await this.repository.load();if(!snapshot){this.authStatus.textContent='ยังไม่มีข้อมูลฟาร์มบนบัญชีนี้';return;}this.restore(snapshot);this.authStatus.textContent='โหลดฟาร์มจาก Supabase แล้ว';}));
     if(!supabase){this.authStatus.textContent='ยังไม่ได้ตั้งค่า Supabase';return;}
-    void supabase.auth.getSession().then(({data})=>{this.authStatus.textContent=data.session?`เชื่อมบัญชีแล้ว: ${data.session.user.email??'ผู้เล่น'}`:'เข้าสู่ระบบเพื่อใช้ Cloud Save';});
-    supabase.auth.onAuthStateChange((_event,session)=>{this.authStatus.textContent=session?`เชื่อมบัญชีแล้ว: ${session.user.email??'ผู้เล่น'}`:'เข้าสู่ระบบเพื่อใช้ Cloud Save';});
+    void supabase.auth.getSession().then(({data})=>{this.authStatus.textContent=data.session?'เข้าสู่ระบบแล้ว':'เข้าสู่ระบบเพื่อใช้ Cloud Save';});
+    supabase.auth.onAuthStateChange((_event,session)=>{this.authStatus.textContent=session?'เข้าสู่ระบบแล้ว':'เข้าสู่ระบบเพื่อใช้ Cloud Save';});
   }
   private snapshot():FarmSnapshot {return {version:1,gold:this.management.gold,level:this.management.level,exp:this.management.exp,seeds:this.farm.inventory.seeds,turnips:this.farm.inventory.turnips,plots:[...this.farm.plots.values()].map(plot=>({...plot}))};}
   private restore(snapshot:FarmSnapshot):void {
