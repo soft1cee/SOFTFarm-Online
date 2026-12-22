@@ -4,6 +4,8 @@ import { move, type Rect } from '../simulation/movement';
 import { FarmingState, type Tool } from '../simulation/farming';
 import { worldToTile } from '../world/isometric';
 import { FarmManagement } from '../simulation/management';
+import { FarmRepository, type FarmSnapshot } from '../services/farmRepository';
+import { supabase } from '../services/supabase';
 
 export class FarmScene extends Phaser.Scene {
   private player!: Phaser.GameObjects.Container;
@@ -15,12 +17,16 @@ export class FarmScene extends Phaser.Scene {
   private plotViews = new Map<string, Phaser.GameObjects.Container>();
   private farmHud!: HTMLElement;
   private management = new FarmManagement();
+  private repository = new FarmRepository();
+  private authStatus!: HTMLElement;
   constructor() { super('farm'); }
 
   create(): void {
     this.cameras.main.setBackgroundColor('#8dbd78');
     this.drawGround(); this.drawDecor(); this.drawHouse(); this.createPlayer();
     this.farmHud = document.querySelector('#farm-hud')!;
+    this.authStatus=document.querySelector('#auth-status')!;
+    this.bindAuthUi();
     this.refreshHud();
     this.input.keyboard!.on('keydown-SPACE', () => this.useTool());
     this.input.keyboard!.on('keydown-ONE', () => this.selectTool('hoe'));
@@ -32,6 +38,25 @@ export class FarmScene extends Phaser.Scene {
     this.cameras.main.startFollow(this.player, true, .08, .08);
     this.cameras.main.setBounds(-500, -350, 1000, 700); this.cameras.main.setZoom(2);
     this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => this.cameras.main.setZoom(Phaser.Math.Clamp(this.cameras.main.zoom - dy * .001, 1.2, 3)));
+  }
+
+  private bindAuthUi():void {
+    const email=document.querySelector<HTMLInputElement>('#auth-email')!,password=document.querySelector<HTMLInputElement>('#auth-password')!;
+    const run=async(action:()=>Promise<void>)=>{this.authStatus.textContent='กำลังทำรายการ…';try{await action();}catch(error){this.authStatus.textContent=error instanceof Error?error.message:'เกิดข้อผิดพลาด';}};
+    document.querySelector('#auth-login')!.addEventListener('click',()=>void run(async()=>{await this.repository.signIn(email.value,password.value);this.authStatus.textContent=`เข้าสู่ระบบแล้ว: ${email.value}`;}));
+    document.querySelector('#auth-signup')!.addEventListener('click',()=>void run(async()=>{await this.repository.signUp(email.value,password.value);this.authStatus.textContent='สมัครแล้ว · ตรวจอีเมลเพื่อยืนยันบัญชี หากเปิดยืนยันอีเมลไว้';}));
+    document.querySelector('#auth-logout')!.addEventListener('click',()=>void run(async()=>{await this.repository.signOut();this.authStatus.textContent='ออกจากระบบแล้ว';}));
+    document.querySelector('#auth-save')!.addEventListener('click',()=>void run(async()=>{await this.repository.save(this.snapshot());this.authStatus.textContent='บันทึกฟาร์มบน Supabase แล้ว';}));
+    document.querySelector('#auth-load')!.addEventListener('click',()=>void run(async()=>{const snapshot=await this.repository.load();if(!snapshot){this.authStatus.textContent='ยังไม่มีข้อมูลฟาร์มบนบัญชีนี้';return;}this.restore(snapshot);this.authStatus.textContent='โหลดฟาร์มจาก Supabase แล้ว';}));
+    if(!supabase){this.authStatus.textContent='ยังไม่ได้ตั้งค่า Supabase';return;}
+    void supabase.auth.getSession().then(({data})=>{this.authStatus.textContent=data.session?`เชื่อมบัญชีแล้ว: ${data.session.user.email??'ผู้เล่น'}`:'เข้าสู่ระบบเพื่อใช้ Cloud Save';});
+    supabase.auth.onAuthStateChange((_event,session)=>{this.authStatus.textContent=session?`เชื่อมบัญชีแล้ว: ${session.user.email??'ผู้เล่น'}`:'เข้าสู่ระบบเพื่อใช้ Cloud Save';});
+  }
+  private snapshot():FarmSnapshot {return {version:1,gold:this.management.gold,level:this.management.level,exp:this.management.exp,seeds:this.farm.inventory.seeds,turnips:this.farm.inventory.turnips,plots:[...this.farm.plots.values()].map(plot=>({...plot}))};}
+  private restore(snapshot:FarmSnapshot):void {
+    if(snapshot.version!==1||!Number.isFinite(snapshot.gold)||!Number.isInteger(snapshot.seeds)||!Number.isInteger(snapshot.turnips)||!Array.isArray(snapshot.plots))throw new Error('Farm save data is invalid.');
+    this.management.gold=Math.max(0,snapshot.gold);this.management.level=Math.max(1,snapshot.level);this.management.exp=Math.max(0,snapshot.exp);this.farm.inventory.seeds=Math.max(0,snapshot.seeds);this.farm.inventory.turnips=Math.max(0,snapshot.turnips);this.farm.plots.clear();
+    for(const plot of snapshot.plots){if(!Number.isInteger(plot.col)||!Number.isInteger(plot.row)||typeof plot.tilled!=='boolean')continue;this.farm.plots.set(`${plot.col},${plot.row}`,{...plot});this.drawPlot(plot.col,plot.row);}this.refreshHud();
   }
 
   private selectTool(tool: Tool): void { this.farm.activeTool = tool; this.refreshHud(); }
