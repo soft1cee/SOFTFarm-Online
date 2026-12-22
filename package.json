@@ -4,6 +4,6 @@
   "private": true,
   "type": "module",
   "scripts": { "dev": "vite", "build": "tsc -b && vite build", "typecheck": "tsc -b --pretty" },
-  "dependencies": { "phaser": "^3.90.0" },
+  "dependencies": { "@supabase/supabase-js": "^2.99.0", "phaser": "^3.90.0" },
   "devDependencies": { "typescript": "~5.8.3", "vite": "^6.3.5" }
 }
