@@ -1,0 +1,57 @@
+import Phaser from 'phaser';
+import { tileToWorld } from '../world/isometric';
+import { move, type Rect } from '../simulation/movement';
+
+export class FarmScene extends Phaser.Scene {
+  private player!: Phaser.GameObjects.Container;
+  private keys!: Record<string, Phaser.Input.Keyboard.Key>;
+  private blockers: Rect[] = [];
+  private position = { x: 0, y: 0 };
+  private direction = 'south';
+  constructor() { super('farm'); }
+
+  create(): void {
+    this.cameras.main.setBackgroundColor('#8dbd78');
+    this.drawGround(); this.drawDecor(); this.drawHouse(); this.createPlayer();
+    this.keys = this.input.keyboard!.addKeys({ up: 'W', down: 'S', left: 'A', right: 'D', up2: 'UP', down2: 'DOWN', left2: 'LEFT', right2: 'RIGHT' }) as Record<string, Phaser.Input.Keyboard.Key>;
+    this.cameras.main.startFollow(this.player, true, .08, .08);
+    this.cameras.main.setBounds(-500, -350, 1000, 700); this.cameras.main.setZoom(2);
+    this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => this.cameras.main.setZoom(Phaser.Math.Clamp(this.cameras.main.zoom - dy * .001, 1.2, 3)));
+  }
+
+  private drawGround(): void {
+    const g = this.add.graphics();
+    for (let row = 0; row < 20; row++) for (let col = 0; col < 20; col++) {
+      const p = tileToWorld(col, row), tint = (row * 17 + col * 31) % 9;
+      g.fillStyle(tint < 2 ? 0x9acb7e : tint < 5 ? 0x91c477 : 0x87bc6e, 1);
+      g.fillPoints([{ x: p.x, y: p.y }, { x: p.x + 32, y: p.y + 16 }, { x: p.x, y: p.y + 32 }, { x: p.x - 32, y: p.y + 16 }], true);
+      if (tint === 1) { g.fillStyle(0xf7e7a0); g.fillCircle(p.x - 8, p.y + 14, 1.5); g.fillStyle(0xf4f0df); g.fillCircle(p.x - 6, p.y + 13, 1); }
+    }
+  }
+
+  private drawDecor(): void {
+    const trees = [[-170,-72],[-220,-18],[185,-95],[230,-20],[-255,90],[270,75],[185,155],[-165,190]];
+    for (const [x,y] of trees) { this.tree(x!, y!); this.blockers.push({ x: x! - 8, y: y! + 9, width: 16, height: 15 }); }
+    for (let i=0;i<9;i++) { const x=-120+i*29, y=105+(i%2)*7; this.add.ellipse(x,y+8,24,9,0x000000,.13); this.add.rectangle(x,y,7,21,0xc78d53).setStrokeStyle(1,0x986342); this.add.circle(x,y-7,10,0xe1a45b); this.add.circle(x-7,y-9,6,0xf0bf70); }
+  }
+  private tree(x: number,y: number): void {
+    this.add.ellipse(x,y+20,42,14,0x31543c,.2); this.add.rectangle(x,y+9,13,27,0x96623f).setStrokeStyle(1,0x684936);
+    this.add.circle(x,y-12,24,0x407a4d).setStrokeStyle(2,0x336340); this.add.circle(x-14,y-8,15,0x4e8b53); this.add.circle(x+13,y-17,16,0x579456); this.add.circle(x-5,y-24,13,0x6ca75f);
+  }
+  private drawHouse(): void {
+    const x=0,y=-87; this.add.ellipse(x,y+42,112,27,0x31543c,.2);
+    this.add.rectangle(x,y+14,86,52,0xe8d09a).setStrokeStyle(2,0x806343); this.add.rectangle(x,y-17,96,24,0xb95f4a).setStrokeStyle(2,0x86453c);
+    this.add.triangle(x,y-37,x-49,y-4,x+49,y-4,x,y-37,0xc56b50).setStrokeStyle(2,0x86453c);
+    this.add.rectangle(x+17,y+23,15,33,0x825744).setStrokeStyle(2,0x633f32); this.add.rectangle(x-21,y+10,18,15,0x91c9d0).setStrokeStyle(2,0x806343);
+    this.blockers.push({x:x-34,y:y+20,width:68,height:25});
+  }
+  private createPlayer(): void {
+    this.player=this.add.container(0,70); const shadow=this.add.ellipse(0,15,20,9,0x29442e,.3), legs=this.add.rectangle(0,8,12,15,0x514e68), body=this.add.rectangle(0,-5,19,20,0xe47c54).setStrokeStyle(2,0x8f5343), head=this.add.circle(0,-20,12,0xf1c49a).setStrokeStyle(2,0xb17c66), hat=this.add.rectangle(0,-30,22,7,0x6a965a).setStrokeStyle(1,0x436844); this.player.add([shadow,legs,body,head,hat]); this.position={x:0,y:70};
+  }
+  update(_time: number, delta: number): void {
+    const input={x:Number(this.keys.right.isDown||this.keys.right2.isDown)-Number(this.keys.left.isDown||this.keys.left2.isDown),y:Number(this.keys.down.isDown||this.keys.down2.isDown)-Number(this.keys.up.isDown||this.keys.up2.isDown)};
+    this.position=move(this.position,input,105,Math.min(delta,40)/1000,this.blockers); this.player.setPosition(this.position.x,this.position.y);
+    if(input.x||input.y){this.direction=input.x<0?'west':input.x>0?'east':input.y<0?'north':'south';this.player.setScale(1,.98+Math.sin(_time*.012)*.02);} else this.player.setScale(1,1);
+    this.player.setDepth(this.position.y+200);
+  }
+}
