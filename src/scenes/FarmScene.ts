@@ -3,6 +3,7 @@ import { tileToWorld } from '../world/isometric';
 import { move, type Rect } from '../simulation/movement';
 import { FarmingState, type Tool } from '../simulation/farming';
 import { worldToTile } from '../world/isometric';
+import { FarmManagement } from '../simulation/management';
 
 export class FarmScene extends Phaser.Scene {
   private player!: Phaser.GameObjects.Container;
@@ -13,6 +14,7 @@ export class FarmScene extends Phaser.Scene {
   private farm = new FarmingState();
   private plotViews = new Map<string, Phaser.GameObjects.Container>();
   private farmHud!: HTMLElement;
+  private management = new FarmManagement();
   constructor() { super('farm'); }
 
   create(): void {
@@ -34,8 +36,9 @@ export class FarmScene extends Phaser.Scene {
 
   private selectTool(tool: Tool): void { this.farm.activeTool = tool; this.refreshHud(); }
   private refreshHud(): void {
-    this.farmHud.innerHTML = `<div class="tools">${(['hoe','seed','water','harvest'] as Tool[]).map((tool,i)=>`<button class="tool ${this.farm.activeTool===tool?'active':''}" data-tool="${tool}"><span>${['⛏️','🌱','💧','🧺'][i]}</span><small>${['จอบ','เมล็ด','บัวรดน้ำ','เก็บเกี่ยว'][i]} · ${i+1}</small></button>`).join('')}</div><div class="farm-info"><span>${this.farm.message}</span><b>🌱 ${this.farm.inventory.seeds}　🥬 ${this.farm.inventory.turnips}</b></div>`;
+    this.farmHud.innerHTML = `<div class="tools">${(['hoe','seed','water','harvest'] as Tool[]).map((tool,i)=>`<button class="tool ${this.farm.activeTool===tool?'active':''}" data-tool="${tool}"><span>${['⛏️','🌱','💧','🧺'][i]}</span><small>${['จอบ','เมล็ด','บัวรดน้ำ','เก็บเกี่ยว'][i]} · ${i+1}</small></button>`).join('')}</div><div class="manage"><button data-action="chicken">🐔 ซื้อไก่ · 100</button><button data-action="cow">🐮 ซื้อวัว · 180</button><button data-action="feed">🌾 ให้อาหาร</button><button data-action="collect">🥚 เก็บผลผลิต</button><button data-action="bread">🍞 ทำขนมปัง</button><button data-action="sell">🪙 ขายผลผลิต</button></div><div class="farm-info"><span>${this.management.message==='ซื้อสัตว์หรือเริ่มผลิตขนมปัง'?this.farm.message:this.management.message}</span><b>Lv.${this.management.level} · 🪙 ${this.management.gold} · 🌱 ${this.farm.inventory.seeds} · 🥬 ${this.farm.inventory.turnips}</b></div>`;
     this.farmHud.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(button=>button.onclick=()=>this.selectTool(button.dataset.tool as Tool));
+    this.farmHud.querySelectorAll<HTMLButtonElement>('[data-action]').forEach(button=>button.onclick=()=>{const inv=this.farm.inventory;switch(button.dataset.action){case'chicken':this.management.buyAnimal('chicken',inv,Date.now());break;case'cow':this.management.buyAnimal('cow',inv,Date.now());break;case'feed':this.management.feed(inv);break;case'collect':this.management.collect(Date.now(),inv);break;case'bread':this.management.startBread(inv);break;case'sell':this.management.sellTurnips(inv);break;}this.refreshHud();});
   }
   private useTool(pointer?: Phaser.Input.Pointer): void {
     const at = pointer ? this.cameras.main.getWorldPoint(pointer.x,pointer.y) : this.position;
@@ -84,6 +87,7 @@ export class FarmScene extends Phaser.Scene {
     this.player=this.add.container(0,70); const shadow=this.add.ellipse(0,15,20,9,0x29442e,.3), legs=this.add.rectangle(0,8,12,15,0x514e68), body=this.add.rectangle(0,-5,19,20,0xe47c54).setStrokeStyle(2,0x8f5343), head=this.add.circle(0,-20,12,0xf1c49a).setStrokeStyle(2,0xb17c66), hat=this.add.rectangle(0,-30,22,7,0x6a965a).setStrokeStyle(1,0x436844); this.player.add([shadow,legs,body,head,hat]); this.position={x:0,y:70};
   }
   update(_time: number, delta: number): void {
+    if(this.management.collectBread(Date.now()))this.refreshHud();
     const input={x:Number(this.keys.right.isDown||this.keys.right2.isDown)-Number(this.keys.left.isDown||this.keys.left2.isDown),y:Number(this.keys.down.isDown||this.keys.down2.isDown)-Number(this.keys.up.isDown||this.keys.up2.isDown)};
     this.position=move(this.position,input,105,Math.min(delta,40)/1000,this.blockers); this.player.setPosition(this.position.x,this.position.y);
     if(input.x||input.y){this.direction=input.x<0?'west':input.x>0?'east':input.y<0?'north':'south';this.player.setScale(1,.98+Math.sin(_time*.012)*.02);} else this.player.setScale(1,1);
