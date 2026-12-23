@@ -11,13 +11,14 @@ export class FarmManagement {
   exp = 0;
   readonly animals: Animal[] = [];
   readonly queue: Order[] = [];
-  animalZoneUnlocked = false;
+  animalZonesUnlocked:Record<AnimalKind,boolean>={chicken:false,pig:false,cow:false};
+  get animalZoneUnlocked():boolean{return this.animalZonesUnlocked.chicken||this.animalZonesUnlocked.pig||this.animalZonesUnlocked.cow;}
   animalSettings:AnimalSettings=structuredClone(DEFAULT_ANIMAL_SETTINGS);
   message = 'ซื้อสัตว์หรือเริ่มผลิตขนมปัง';
-  unlockAnimalZone():boolean{if(this.animalZoneUnlocked)return true;if(this.gold<50000){this.message='ต้องมี 50,000 เหรียญเพื่อปลดล็อกเขตสัตว์';return false;}this.gold-=50000;this.animalZoneUnlocked=true;this.message='ปลดล็อกเขตสัตว์แล้ว';return true;}
+  unlockAnimalZone(kind:AnimalKind):boolean{if(this.animalZonesUnlocked[kind])return true;if(this.gold<50000){this.message='ต้องมี 50,000 เหรียญเพื่อปลดล็อกโซนนี้';return false;}this.gold-=50000;this.animalZonesUnlocked[kind]=true;this.message=`ปลดล็อกเล้า${kind==='chicken'?'ไก่':kind==='pig'?'หมู':'วัว'}แล้ว`;return true;}
   makeFeed(inventory:Inventory,kind:AnimalKind):boolean{const crop=kind==='chicken'?'potato':kind==='pig'?'carrot':'turnip';if((inventory.harvest[crop]??0)<5){this.message=`อาหารสัตว์ใช้ผลผลิต${crop} จำนวน 5 ชิ้น`;return false;}inventory.harvest[crop]-=5;const feed=`${kind}-feed`;inventory.harvest[feed]=(inventory.harvest[feed]??0)+1;this.message=`ผลิตอาหาร${kind==='chicken'?'ไก่':kind==='pig'?'หมู':'วัว'} 1 ถุงแล้ว`;return true;}
   buyAnimal(kind: AnimalKind, _inventory: Inventory, now: number): boolean {
-    if(!this.animalZoneUnlocked){this.message='ปลดล็อกเขตสัตว์ก่อนซื้อสัตว์';return false;}
+    if(!this.animalZonesUnlocked[kind]){this.message='ปลดล็อกเล้าของสัตว์ชนิดนี้ก่อน';return false;}
     const price = this.animalSettings[kind].price;
     if (this.animals.filter(a=>a.kind===kind).length >= (kind==='chicken'?4:2)) { this.message='คอกชนิดนี้เต็มแล้ว'; return false; }
     if (this.gold < price) { this.message='เหรียญไม่พอ'; return false; }
