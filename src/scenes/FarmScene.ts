@@ -330,26 +330,28 @@ export class FarmScene extends Phaser.Scene {
       else if(isBed){g.fillStyle(0x5d3d2d).fillRect(x+3,y+7,26,2).fillRect(x+3,y+17,26,2).fillRect(x+3,y+27,26,2);}
       else{for(let i=0;i<5;i++){const px=x+2+Math.floor(hash(col,row,i+4)*28),py=y+2+Math.floor(hash(col,row,i+20)*28);g.fillStyle(i%2?0x9bd568:0x5c9c43).fillRect(px,py,i%3===0?3:2,2);}if(n>.87){g.fillStyle(0xf4df79).fillRect(x+8,y+18,3,3).fillStyle(0xfff1d4).fillRect(x+12,y+16,2,2);}}
     }
-    g.fillStyle(0x203b29,.52).fillRect(0,0,MAP_WIDTH,2*TILE_SIZE).fillRect(0,30*TILE_SIZE,MAP_WIDTH,2*TILE_SIZE).fillRect(0,0,2*TILE_SIZE,MAP_HEIGHT).fillRect((MAP_COLUMNS-2)*TILE_SIZE,0,2*TILE_SIZE,MAP_HEIGHT);
+    g.fillStyle(0x203b29,.52).fillRect(0,0,MAP_WIDTH,2*TILE_SIZE).fillRect(0,(MAP_ROWS-2)*TILE_SIZE,MAP_WIDTH,2*TILE_SIZE).fillRect(0,0,2*TILE_SIZE,MAP_HEIGHT).fillRect((MAP_COLUMNS-2)*TILE_SIZE,0,2*TILE_SIZE,MAP_HEIGHT);
   }
 
   private drawDecor():void{
     this.drawPond();
-    for(let col=3;col<MAP_COLUMNS-3;col+=2){this.bush(col*TILE_SIZE+16,3*TILE_SIZE+19);this.bush(col*TILE_SIZE+16,28*TILE_SIZE+18);}
-    for(let row=5;row<28;row+=3){this.bush(3*TILE_SIZE+17,row*TILE_SIZE+18);this.bush((MAP_COLUMNS-4)*TILE_SIZE+17,row*TILE_SIZE+18);}
-    const forest:[number,number][]=[[2,3],[5,2],[9,2],[14,3],[18,2],[29,2],[34,3],[40,2],[45,4],[53,3],[2,8],[2,13],[2,18],[2,24],[4,29],[9,30],[16,30],[30,30],[38,30],[45,27],[45,21],[45,15],[45,9],[53,8],[53,13],[53,18],[53,24],[46,30],[51,29],[53,28],[17,5],[31,5],[6,25],[17,25],[31,25],[40,25]];
+    for(let col=3;col<MAP_COLUMNS-3;col+=2){this.bush(col*TILE_SIZE+16,3*TILE_SIZE+19);if(col<46)this.bush(col*TILE_SIZE+16,(MAP_ROWS-5)*TILE_SIZE+18);}
+    for(let row=5;row<MAP_ROWS-5;row+=3){this.bush(3*TILE_SIZE+17,row*TILE_SIZE+18);if(row<6||row>40)this.bush((MAP_COLUMNS-4)*TILE_SIZE+17,row*TILE_SIZE+18);}
+    const forest:[number,number][]=[[2,3],[5,2],[9,2],[14,3],[18,2],[29,2],[34,3],[40,2],[45,4],[53,3],[58,3],[2,8],[2,13],[2,18],[2,24],[4,29],[9,30],[16,30],[30,30],[38,30],[45,27],[45,21],[45,15],[45,9],[2,33],[7,35],[13,32],[22,35],[31,37],[39,34],[44,34],[5,39],[16,39],[27,33],[38,39],[44,39],[17,5],[31,5],[6,25],[17,25],[31,25],[40,25]];
     for(const [col,row] of forest){const p=tileToWorld(col,row);this.tree(p.x,p.y);this.blockers.push({x:p.x-12,y:p.y-6,width:24,height:26});}
-    for(const [col,row] of [[36,5],[39,5],[42,5],[36,6],[41,6]]){const p=tileToWorld(col,row);this.tree(p.x,p.y,true);this.blockers.push({x:p.x-12,y:p.y-6,width:24,height:26});}
+    for(const [col,row] of [[36,5],[39,5],[42,5],[36,6],[41,6],[8,34],[34,36]]){const p=tileToWorld(col,row);this.tree(p.x,p.y,true);this.blockers.push({x:p.x-12,y:p.y-6,width:24,height:26});}
     this.drawGardenFence();this.drawAnimalPen();
     for(const [col,row] of [[6,6],[8,6],[13,6],[34,6],[36,6],[42,6],[20,24],[23,25],[5,26],[17,26]]){const p=tileToWorld(col,row);this.flower(p.x,p.y);}
   }
   private tree(x:number,y:number,fruit=false):void{
-    const c=this.add.container(x,y).setDepth(y+18),g=this.add.graphics();
-    g.fillStyle(0x253c2a,.35).fillEllipse(0,10,62,22);g.fillStyle(0x70432e).fillRect(-6,-2,12,24).fillStyle(0xa56d3d).fillRect(-2,-4,4,22);
+    const variant=Math.abs(Math.sin(x*0.013+y*0.027)*9283.17)%1,scale=0.78+variant*.48;
+    const c=this.add.container(x,y).setDepth(y+18).setScale(scale,scale*(variant>.72?1.12:.96)),g=this.add.graphics();
+    const shadow=0x253c2a,trunk=variant>.66?0x815036:0x70432e,canopy=variant<.34?0x285c3b:variant<.68?0x204a35:0x315b35,inner=variant<.34?0x397c46:variant<.68?0x337741:0x477d3d;
+    g.fillStyle(shadow,.35).fillEllipse(0,10,62,22);g.fillStyle(trunk).fillRect(-6,-2,12,24).fillStyle(0xa56d3d).fillRect(-2,-4,4,22);
     const silhouette=[{x:-16,y:-51},{x:15,y:-51},{x:15,y:-46},{x:23,y:-46},{x:23,y:-40},{x:29,y:-40},{x:29,y:-31},{x:33,y:-31},{x:33,y:-16},{x:26,y:-16},{x:26,y:-9},{x:18,y:-9},{x:18,y:-4},{x:-19,y:-4},{x:-19,y:-9},{x:-27,y:-9},{x:-27,y:-16},{x:-33,y:-16},{x:-33,y:-31},{x:-29,y:-31},{x:-29,y:-40},{x:-23,y:-40},{x:-23,y:-46},{x:-16,y:-46}];
-    g.fillStyle(0x204a35).fillPoints(silhouette,true);
-    const inner=silhouette.map(point=>({x:point.x*.82,y:-5+(point.y+5)*.82}));g.fillStyle(0x337741).fillPoints(inner,true);
-    g.fillStyle(0x4b9649).fillRect(-17,-36,12,7).fillRect(4,-43,13,7).fillRect(11,-24,12,6).fillRect(-20,-19,11,7).fillRect(-5,-28,12,8).fillRect(-6,-46,7,4);
+    g.fillStyle(canopy).fillPoints(silhouette,true);
+    const innerShape=silhouette.map(point=>({x:point.x*.82,y:-5+(point.y+5)*.82}));g.fillStyle(inner).fillPoints(innerShape,true);
+    g.fillStyle(variant<.5?0x4b9649:0x588f43).fillRect(-17,-36,12,7).fillRect(4,-43,13,7).fillRect(11,-24,12,6).fillRect(-20,-19,11,7).fillRect(-5,-28,12,8).fillRect(-6,-46,7,4);
     g.fillStyle(0x84c653).fillRect(-14,-34,5,3).fillRect(7,-41,5,3).fillRect(14,-22,4,3).fillRect(-17,-17,4,3).fillRect(-2,-26,5,3);
     if(fruit)g.fillStyle(0xd84c3e).fillRect(-19,-21,6,6).fillRect(13,-35,6,6).fillRect(1,-13,6,6).fillStyle(0xf6d36a).fillRect(-17,-20,2,2).fillRect(15,-34,2,2).fillRect(3,-12,2,2);
     c.add(g);
@@ -446,7 +448,7 @@ export class FarmScene extends Phaser.Scene {
         if(this.plotStages.get(key)!==stage)this.drawPlot(plot.col,plot.row);
       }
     }
-    const input={x:Phaser.Math.Clamp(Number(this.keys.right.isDown||this.keys.right2.isDown)+this.touchAxes.x,-1,1),y:Phaser.Math.Clamp(Number(this.keys.down.isDown||this.keys.down2.isDown)+this.touchAxes.y,-1,1)};
+    const input={x:Phaser.Math.Clamp(Number(this.keys.right.isDown||this.keys.right2.isDown)-Number(this.keys.left.isDown||this.keys.left2.isDown)+this.touchAxes.x,-1,1),y:Phaser.Math.Clamp(Number(this.keys.down.isDown||this.keys.down2.isDown)-Number(this.keys.up.isDown||this.keys.up2.isDown)+this.touchAxes.y,-1,1)};
     const previousTile=worldToTile(this.position.x,this.position.y);
     this.position=move(this.position,input,105,Math.min(delta,40)/1000,this.blockers);
     this.position.x=Phaser.Math.Clamp(this.position.x,2*TILE_SIZE+12,MAP_WIDTH-2*TILE_SIZE-12);
