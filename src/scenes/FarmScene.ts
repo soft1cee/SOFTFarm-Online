@@ -22,6 +22,7 @@ export class FarmScene extends Phaser.Scene {
   private animalGateBlockers:Partial<Record<AnimalKind,Rect>>={};
   private animalViews=new Map<number,Phaser.GameObjects.Container>();
   private position = { x: 0, y: 0 };
+  private movementBeforeFarmReady={x:0,y:0};
   private direction = 'south';
   private farm = new FarmingState();
   private hoePrices:Record<'stone'|'iron'|'diamond',number>={stone:HOES.stone.price,iron:HOES.iron.price,diamond:HOES.diamond.price};
@@ -210,7 +211,7 @@ export class FarmScene extends Phaser.Scene {
     if(!this.farm.hoeInventory.includes(hoeId))this.farm.hoeInventory.push(hoeId);
     this.farm.hoeCharges={stone:0,iron:0,diamond:0};
     for(const id of this.farm.hoeInventory){const saved=snapshot.hoeCharges?.[id],fallback=id===hoeId?snapshot.hoeUses??HOES[id].capacity:HOES[id].capacity;this.farm.hoeCharges[id]=Math.max(0,Math.min(HOES[id].capacity,Number.isFinite(saved)?saved!:fallback));}
-    this.farm.hoeUses=this.farm.hoeCharges[hoeId];this.farm.plots.clear();for(const view of this.plotViews.values())view.destroy();this.plotViews.clear();this.plotStages.clear();this.position={x:Phaser.Math.Clamp(snapshot.player.x,2*TILE_SIZE+12,MAP_WIDTH-2*TILE_SIZE-12),y:Phaser.Math.Clamp(snapshot.player.y,2*TILE_SIZE+12,MAP_HEIGHT-2*TILE_SIZE-12)};this.player.setPosition(this.position.x,this.position.y);
+    this.farm.hoeUses=this.farm.hoeCharges[hoeId];this.farm.plots.clear();for(const view of this.plotViews.values())view.destroy();this.plotViews.clear();this.plotStages.clear();this.position={x:Phaser.Math.Clamp(snapshot.player.x+this.movementBeforeFarmReady.x,2*TILE_SIZE+12,MAP_WIDTH-2*TILE_SIZE-12),y:Phaser.Math.Clamp(snapshot.player.y+this.movementBeforeFarmReady.y,2*TILE_SIZE+12,MAP_HEIGHT-2*TILE_SIZE-12)};this.movementBeforeFarmReady={x:0,y:0};this.player.setPosition(this.position.x,this.position.y);
     for(const plot of snapshot.plots){if(!Number.isInteger(plot.col)||!Number.isInteger(plot.row)||!this.isCropTile(plot.col,plot.row)||typeof plot.tilled!=='boolean'||(plot.plantedAt!==null&&!Number.isFinite(plot.plantedAt)))continue;const cropId=plot.cropId==='carrot'||plot.cropId==='potato'||plot.cropId==='tomato'||plot.cropId==='pumpkin'?plot.cropId:'turnip';this.farm.plots.set(`${plot.col},${plot.row}`,{...plot,cropId:plot.cropId?cropId:null,cropLevel:plot.plantedAt===null?null:plot.cropLevel??1});this.drawPlot(plot.col,plot.row);}this.refreshHud();
   }
 
@@ -264,6 +265,7 @@ export class FarmScene extends Phaser.Scene {
     document.querySelector<HTMLButtonElement>('#shop-close')!.onclick=()=>{panel.hidden=true;this.activePanel=null;};
   }
   private useTool(pointer?: Phaser.Input.Pointer): void {
+    if(!this.farmReady){this.farm.message='กำลังโหลดฟาร์ม กรุณารอสักครู่';this.refreshHud();return;}
     const at = pointer ? this.cameras.main.getWorldPoint(pointer.x,pointer.y) : this.position;
     const tile = worldToTile(at.x,at.y);
     if(!this.isCropTile(tile.x,tile.y)){this.farm.message='ใช้เครื่องมือปลูกได้เฉพาะในเขตแปลงผัก';this.refreshHud();return;}
@@ -438,7 +440,6 @@ export class FarmScene extends Phaser.Scene {
     this.player=this.add.sprite(this.position.x,this.position.y,'farmer',0).setOrigin(.5,1).setScale(1.5).setDepth(this.position.y);
   }
   update(_time: number, delta: number): void {
-    if(!this.farmReady)return;
     for(const kind of ['chicken','pig','cow'] as const)if(this.management.animalZonesUnlocked[kind]){if(this.animalLocks[kind]){this.animalLocks[kind]!.destroy();delete this.animalLocks[kind];}this.animalGateViews[kind]?.destroy();delete this.animalGateViews[kind];const gate=this.animalGateBlockers[kind];if(gate){const index=this.blockers.indexOf(gate);if(index>=0)this.blockers.splice(index,1);delete this.animalGateBlockers[kind];}}
     if(_time>=this.nextHudRefresh){this.nextHudRefresh=_time+500;this.updateCountdown(Date.now());this.updateHoveredCrop(undefined);this.syncAnimalViews();}
     if(_time>=this.nextCropRefresh){
@@ -450,9 +451,10 @@ export class FarmScene extends Phaser.Scene {
     }
     const input={x:Phaser.Math.Clamp(Number(this.keys.right.isDown||this.keys.right2.isDown)-Number(this.keys.left.isDown||this.keys.left2.isDown)+this.touchAxes.x,-1,1),y:Phaser.Math.Clamp(Number(this.keys.down.isDown||this.keys.down2.isDown)-Number(this.keys.up.isDown||this.keys.up2.isDown)+this.touchAxes.y,-1,1)};
     const previousTile=worldToTile(this.position.x,this.position.y);
-    this.position=move(this.position,input,105,Math.min(delta,40)/1000,this.blockers);
+    const beforeMove={...this.position};this.position=move(this.position,input,105,Math.min(delta,40)/1000,this.blockers);
     this.position.x=Phaser.Math.Clamp(this.position.x,2*TILE_SIZE+12,MAP_WIDTH-2*TILE_SIZE-12);
     this.position.y=Phaser.Math.Clamp(this.position.y,2*TILE_SIZE+12,MAP_HEIGHT-2*TILE_SIZE-12);
+    if(!this.farmReady){this.movementBeforeFarmReady.x+=this.position.x-beforeMove.x;this.movementBeforeFarmReady.y+=this.position.y-beforeMove.y;}
     this.player.setPosition(this.position.x,this.position.y);
     if(input.x||input.y)this.direction=input.x<0?'west':input.x>0?'east':input.y<0?'north':'south';
     const facingRow:Record<string,number>={south:0,west:2,east:1,north:3};
