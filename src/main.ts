@@ -1,5 +1,6 @@
 import './style.css';
 import { CROPS, type CropId, type CropLevelCatalog } from './simulation/farming';
+import type { AnimalKind, AnimalSettings } from './simulation/management';
 
 const authService = import('./services/farmRepository').then(async ({ FarmRepository }) => {
   const { supabase } = await import('./services/supabase');
@@ -137,6 +138,15 @@ void authService.then(({ supabase }) => {
 
 const cropHost=document.querySelector<HTMLElement>('#admin-crops')!;
 const toolHost=document.querySelector<HTMLElement>('#admin-tools')!;
+const animalHost=document.querySelector<HTMLElement>('#admin-animals')!;
+function renderAnimalRows(settings:AnimalSettings):void{
+  animalHost.replaceChildren();
+  const labels:Record<AnimalKind,string>={chicken:'🐔 ไก่ → ไข่',pig:'🐖 หมู → เบคอน',cow:'🐄 วัว → นมวัว'};
+  for(const kind of ['chicken','pig','cow'] as const){const row=document.createElement('form');row.className='admin-crop-row';const title=document.createElement('strong');title.textContent=labels[kind];row.append(title);
+    for(const [key,label,value,step] of [['price','ราคาซื้อ',settings[kind].price,'1'],['productionMinutes','ผลิต (นาที)',settings[kind].productionMinutes,'0.01'],['sellPrice','ราคาขาย',settings[kind].sellPrice,'1']] as const){const field=document.createElement('label'),input=document.createElement('input');field.textContent=label;input.type='number';input.min=key==='productionMinutes'?'0.01':'0';input.step=step;input.required=true;input.value=String(value);input.dataset.animalSetting=key;field.append(input);row.append(field);}
+    const save=document.createElement('button');save.type='submit';save.textContent='บันทึก';row.append(save);row.onsubmit=event=>{event.preventDefault();void saveAnimalSetting(row,kind);};animalHost.append(row);
+  }
+}
 function renderCropRows(catalog:CropLevelCatalog):void{
   cropHost.replaceChildren();
   for(const crop of CROPS){
@@ -156,8 +166,13 @@ function renderHoeRows(prices:Record<'stone'|'iron'|'diamond',number>):void{
   for(const [id,name] of [['stone','จอบหิน'],['iron','จอบเหล็ก'],['diamond','จอบเพชร']] as const){const row=document.createElement('form');row.className='admin-crop-row';const label=document.createElement('strong');label.textContent=name;const field=document.createElement('label'),input=document.createElement('input');field.textContent='ราคาซื้อ';input.type='number';input.min='0';input.step='1';input.required=true;input.value=String(prices[id]);input.dataset.price='true';field.append(input);const save=document.createElement('button');save.type='submit';save.textContent='บันทึก';row.append(label,field,save);row.onsubmit=event=>{event.preventDefault();void saveHoePrice(row,id);};toolHost.append(row);}
 }
 async function refreshAdminData():Promise<void>{
-  try{const {repository}=await authService;if(!await repository.isCurrentUserAdmin())throw new Error('บัญชีนี้ไม่มีสิทธิ์ผู้ดูแล');const [cropSettings,hoePrices]=await Promise.all([repository.cropLevelCatalog(),repository.hoePrices()]);renderCropRows(cropSettings);renderHoeRows(hoePrices);adminStatus.textContent='เชื่อมต่อแล้ว · แก้ราคา เวลา และผลผลิตของเมล็ด/ผลผลิตทุก Lv. รวมถึงราคาเครื่องมือได้ ผู้เล่นออนไลน์จะรับค่าใหม่ทันที';}
+  try{const {repository}=await authService;if(!await repository.isCurrentUserAdmin())throw new Error('บัญชีนี้ไม่มีสิทธิ์ผู้ดูแล');const [cropSettings,hoePrices,animalSettings]=await Promise.all([repository.cropLevelCatalog(),repository.hoePrices(),repository.animalSettings()]);renderCropRows(cropSettings);renderHoeRows(hoePrices);renderAnimalRows(animalSettings);adminStatus.textContent='เชื่อมต่อแล้ว · ตั้งค่าเมล็ด เครื่องมือ และสัตว์ได้';}
   catch(error){adminStatus.textContent=error instanceof Error?error.message:'โหลดข้อมูลผู้ดูแลไม่สำเร็จ';}
+}
+async function saveAnimalSetting(row:HTMLFormElement,kind:AnimalKind):Promise<void>{
+  const button=row.querySelector<HTMLButtonElement>('button[type=submit]')!,input=(key:string)=>Number(row.querySelector<HTMLInputElement>(`[data-animal-setting="${key}"]`)!.value);button.disabled=true;
+  try{const {repository}=await authService;await repository.updateAnimalSetting(kind,{price:input('price'),productionMinutes:input('productionMinutes'),sellPrice:input('sellPrice')});adminStatus.textContent='บันทึกการตั้งค่าสัตว์แล้ว';}
+  catch(error){adminStatus.textContent=error instanceof Error?error.message:'บันทึกการตั้งค่าสัตว์ไม่สำเร็จ';}finally{button.disabled=false;}
 }
 async function saveHoePrice(row:HTMLFormElement,hoeId:'stone'|'iron'|'diamond'):Promise<void>{
   const button=row.querySelector<HTMLButtonElement>('button[type=submit]')!,price=Number(row.querySelector<HTMLInputElement>('[data-price]')!.value);button.disabled=true;

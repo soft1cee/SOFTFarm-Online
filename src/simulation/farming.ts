@@ -11,9 +11,9 @@ export type CropLevelCatalog = Record<string, CropLevelConfig>;
 export interface Plot { col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: CropId | null; cropLevel: number | null }
 export interface Inventory { seeds: Record<string, number>; harvest: Record<string, number> }
 export const CROPS: CropDefinition[] = [
-  { id: 'turnip', name: 'หัวผักกาด', baseGrowthMs: 90_000, baseSeedPrice: 10, baseSellPrice: 18 },
-  { id: 'carrot', name: 'แครอท', baseGrowthMs: 120_000, baseSeedPrice: 18, baseSellPrice: 30 },
   { id: 'potato', name: 'มันฝรั่ง', baseGrowthMs: 180_000, baseSeedPrice: 28, baseSellPrice: 48 },
+  { id: 'carrot', name: 'แครอท', baseGrowthMs: 120_000, baseSeedPrice: 18, baseSellPrice: 30 },
+  { id: 'turnip', name: 'หัวผักกาด', baseGrowthMs: 90_000, baseSeedPrice: 10, baseSellPrice: 18 },
   { id: 'tomato', name: 'มะเขือเทศ', baseGrowthMs: 240_000, baseSeedPrice: 42, baseSellPrice: 72 },
   { id: 'pumpkin', name: 'ฟักทอง', baseGrowthMs: 360_000, baseSeedPrice: 65, baseSellPrice: 110 },
 ];
@@ -99,7 +99,7 @@ export class FarmingState {
       plot.wateredAt = now; this.message = 'รดน้ำแล้ว · เริ่มนับเวลาถอยหลัง'; return;
     }
     if (this.stage(plot, now) !== 'ready' || !plot.cropId || !plot.cropLevel) { this.message = 'พืชยังไม่พร้อมเก็บเกี่ยว'; return; }
-    const seed = this.seedVariant(plot.cropId, plot.cropLevel), productId = seed.id;
+    const seed = this.seedVariant(plot.cropId, plot.cropLevel), productId = plot.cropId;
     this.inventory.harvest[productId] = this.productCount(productId) + seed.harvestQuantity;
     this.plots.delete(key);
     this.message = `เก็บเกี่ยว${cropName(seed.cropId)} Lv.${seed.level} +${seed.harvestQuantity}`;
