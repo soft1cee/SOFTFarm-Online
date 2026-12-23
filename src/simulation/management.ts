@@ -34,7 +34,10 @@ export class FarmManagement {
   }
   buyHoe(farm:FarmingState, hoeId:HoeId, price=HOES[hoeId].price):boolean {
     const hoe=HOES[hoeId];
-    if(farm.hoeInventory.includes(hoeId)){farm.equipHoe(hoeId);this.message=`เลือก${hoe.name} · เหลือ ${farm.hoeUses} ครั้ง`;return true;}
+    if(farm.hoeInventory.includes(hoeId)){
+      if(farm.hoeCharges[hoeId]<1){if(this.gold<price){this.message='เหรียญไม่พอซื้อจอบใหม่';return false;}this.gold-=price;farm.hoeCharges[hoeId]=hoe.capacity;}
+      farm.equipHoe(hoeId);this.message=farm.hoeUses===hoe.capacity?`เลือก${hoe.name} · พร้อมใช้ ${hoe.capacity} ครั้ง`:`เลือก${hoe.name} · เหลือ ${farm.hoeUses} ครั้ง`;return true;
+    }
     if(this.gold<price){this.message='เหรียญไม่พอซื้อจอบ';return false;}
     this.gold-=price;farm.hoeInventory.push(hoeId);farm.hoeCharges[hoeId]=hoe.capacity;farm.equipHoe(hoeId);this.message=`ซื้อ${hoe.name}แล้ว · ${hoe.capacity} ครั้ง`;return true;
   }

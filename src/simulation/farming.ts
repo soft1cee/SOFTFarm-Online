@@ -65,7 +65,7 @@ export class FarmingState {
   productCount(id: string): number { return this.inventory.harvest[id] ?? 0; }
   equipHoe(id: HoeId): boolean {
     if (!this.hoeInventory.includes(id)) return false;
-    this.hoeId = id; this.hoeUses = this.hoeCharges[id]; return true;
+    this.hoeId = id; this.hoeUses = this.hoeCharges[id]; this.activeTool = 'hoe'; return true;
   }
   stage(plot: Plot, now: number): CropStage | null {
     if (plot.plantedAt === null || plot.wateredAt === null || !plot.cropId || !plot.cropLevel) return plot.plantedAt === null ? null : 'seed';

@@ -28,3 +28,52 @@ body.dashboard-ready{overflow:auto;background:#1c2d23}#admin-dashboard{position:
 .tool-slot.open .tool-dropdown{display:grid;gap:5px}
 .admin-kicker{display:block;margin-bottom:5px;color:#c9dbad;font-size:10px;font-weight:900;letter-spacing:.09em;text-transform:uppercase}.admin-economy-card>.admin-section-title{margin-bottom:15px}.admin-crop-group{overflow:hidden;border:1px solid #e8d38a55;border-radius:13px;background:#20382a66}.admin-crop-group>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:48px;padding:10px 13px;color:#fff0c3;font-weight:900;cursor:pointer;list-style:none}.admin-crop-group>summary::-webkit-details-marker{display:none}.admin-crop-group>summary::after{content:'＋';color:#ffe199}.admin-crop-group[open]>summary::after{content:'−'}.admin-crop-group>summary small{margin-left:auto;color:#cbdcb5;font-size:10px;font-weight:700}.admin-crop-group[open]>summary{border-bottom:1px solid #fff2;background:#ffffff08}.admin-level-list{display:grid;gap:7px;padding:10px}.admin-crop-row{grid-template-columns:52px repeat(4,minmax(100px,1fr)) auto}.admin-crop-row>strong{padding:0 4px}.admin-tools-card{border-color:#d8bf7766}.admin-tools-card>p,.admin-money-card>p{color:#d6e6c1;font-size:12px}.admin-money-card{border-color:#d9a66b77}#admin-player-balance:empty{display:none}@media(max-width:760px){.admin-level-list{padding:7px}.admin-crop-row{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-crop-row>strong{grid-column:1/-1}.admin-crop-row>button{grid-column:1/-1}.admin-tools-card .admin-crop-row{grid-template-columns:1fr 1fr auto}.admin-tools-card .admin-crop-row>strong{grid-column:auto}.admin-tools-card .admin-crop-row>button{grid-column:auto}}
 #touch-controls{display:none;position:fixed;inset:0;z-index:6;visibility:hidden;opacity:0;transition:opacity .25s ease;pointer-events:none}body.game-ready #touch-controls{visibility:visible;opacity:1}.touch-dpad{position:absolute;left:calc(12px + env(safe-area-inset-left));bottom:calc(14px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,44px);grid-template-areas:". up ." "left center right" ". down .";gap:4px;width:max-content;padding:7px;border:1px solid #f6df9c70;border-radius:20px;background:#20392dcc;box-shadow:0 4px 0 #172d2590;pointer-events:auto;touch-action:none;user-select:none;backdrop-filter:blur(5px)}.touch-label{position:absolute;top:-24px;left:5px;padding:3px 8px;border:1px solid #fff4;border-radius:10px;background:#243c31df;color:#ffe5a4;font-size:10px;font-weight:900}.touch-dpad button{display:grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid #f5dda277;border-radius:13px;background:linear-gradient(145deg,#56764d,#35523b);box-shadow:0 3px 0 #1a3027;color:#fff1c8;font:900 17px Nunito;touch-action:none;user-select:none;-webkit-user-select:none}.touch-dpad button:active,.touch-dpad button.pressed{transform:translateY(2px);background:linear-gradient(145deg,#d9b65e,#9d7443);box-shadow:0 1px 0 #1a3027;color:#fff8df}.touch-dpad [data-move="up"]{grid-area:up}.touch-dpad [data-move="left"]{grid-area:left}.touch-dpad [data-move="right"]{grid-area:right}.touch-dpad [data-move="down"]{grid-area:down}.touch-dpad-center{grid-area:center;display:grid;place-items:center;border:1px solid #f5dda235;border-radius:50%;color:#f2d37b;font-size:16px}#touch-use{position:absolute;right:calc(14px + env(safe-area-inset-right));bottom:calc(94px + env(safe-area-inset-bottom));display:grid;place-items:center;gap:0;width:62px;height:62px;padding:3px;border:2px solid #ffe6a2;border-radius:20px;background:linear-gradient(145deg,#bd8752,#80553b);box-shadow:0 4px 0 #422e25;color:#fff1ce;font:900 11px Nunito;pointer-events:auto;touch-action:manipulation;user-select:none;-webkit-user-select:none}#touch-use span{font-size:24px;line-height:1}#touch-use:active{transform:translateY(3px);box-shadow:0 1px 0 #422e25}@media(any-pointer:coarse),(max-width:760px){#touch-controls{display:block}#farm-hud{left:auto;right:calc(12px + env(safe-area-inset-right));bottom:calc(12px + env(safe-area-inset-bottom));transform:none;width:min(420px,calc(100vw - 154px));gap:5px}.tools{gap:3px;padding:5px;border-radius:13px}.tool{flex:1;min-width:0;min-height:59px;padding:4px 2px}.tool span{font-size:18px}.tool small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:8px}.farm-info{max-width:calc(100vw - 22px);font-size:10px}.tool-dropdown{width:min(190px,calc(100vw - 70px));max-height:42vh}}@media(any-pointer:coarse) and (min-width:761px),(min-width:761px) and (max-width:900px){.touch-dpad{grid-template-columns:repeat(3,52px);grid-template-rows:repeat(3,52px)}.touch-dpad button{width:52px;height:52px;font-size:19px}#touch-use{width:72px;height:72px;right:calc(20px + env(safe-area-inset-right));bottom:calc(102px + env(safe-area-inset-bottom))}.tool{min-height:68px}.tool span{font-size:22px}.tool small{font-size:10px}}@media(any-pointer:coarse) and (min-width:761px){#farm-hud{left:50%;right:auto;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(420px,calc(100vw - 380px))}}
+
+/* Portrait phones: keep the D-pad and hotbar in separate, safe-area-aware corners. */
+@media (any-pointer:coarse) and (max-width:760px) and (orientation:portrait) {
+  #farm-hud {
+    right: calc(8px + env(safe-area-inset-right));
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    width: min(190px, calc(50vw - 24px));
+  }
+  .tools { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; padding: 6px; }
+  .tool { min-height: 54px; height: 54px; }
+  .tool span { font-size: 19px; }
+  .tool small { font-size: 9px; }
+  .farm-info { left: auto; right: 0; transform: none; width: min(230px, calc(50vw - 24px)); max-width: calc(50vw - 24px); }
+  #touch-use {
+    top: 50%;
+    right: calc(12px + env(safe-area-inset-right));
+    bottom: auto;
+    transform: translateY(-50%);
+  }
+  #touch-use:active { transform: translateY(calc(-50% + 3px)); }
+  #farm-actions { right: calc(8px + env(safe-area-inset-right)); }
+  #shop-panel { max-height: min(86vh, 86dvh); }
+  #shop-content { max-height: calc(min(86vh, 86dvh) - 62px); }
+  #account-modal { padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
+  .account-card { max-height: min(82vh, 82dvh); }
+}
+
+@media (any-pointer:coarse) and (min-width:761px) {
+  #farm-hud { width: min(420px, calc(100vw - 396px)); }
+}
+
+@media (any-pointer:coarse) and (max-width:760px) and (orientation:landscape) {
+  #farm-hud {
+    right: calc(8px + env(safe-area-inset-right));
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    width: min(260px, calc(50vw - 24px));
+  }
+  .tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; padding: 6px; }
+  .tool { height: 54px; min-height: 54px; }
+  .farm-info { left: auto; right: 0; transform: none; width: min(260px, calc(50vw - 24px)); max-width: calc(50vw - 24px); }
+  #touch-use {
+    left: 50%;
+    top: 32%;
+    right: auto;
+    bottom: auto;
+    transform: translate(-50%, -50%);
+  }
+  #touch-use:active { transform: translate(-50%, calc(-50% + 3px)); }
+}
