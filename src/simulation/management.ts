@@ -29,6 +29,23 @@ export class FarmManagement {
     const animal=hungry.find(a=>(inventory.harvest[`${a.kind}-feed`]??0)>0);if(!animal){this.message='ต้องผลิตอาหารให้ตรงชนิดสัตว์จากเมนูโรงงานก่อน';return;}
     const feed=`${animal.kind}-feed`;inventory.harvest[feed]!--;animal.fedAt=Date.now();animal.happy=true;this.message=`ให้อาหาร${animal.kind==='chicken'?'ไก่':animal.kind==='pig'?'หมู':'วัว'}แล้ว`;
   }
+  feedAnimal(inventory:Inventory,animalId:number,kind:AnimalKind,now=Date.now()):boolean {
+    const animal=this.animals.find(item=>item.id===animalId);
+    if(!animal||animal.kind!==kind){this.message='เลือกอาหารให้ตรงกับสัตว์';return false;}
+    if(animal.fedAt!==null){this.message='สัตว์ตัวนี้ได้รับอาหารแล้ว';return false;}
+    const feed=`${kind}-feed`;
+    if((inventory.harvest[feed]??0)<1){this.message=`อาหาร${kind==='chicken'?'ไก่':kind==='pig'?'หมู':'วัว'}หมด · ผลิตเพิ่มที่โรงงาน`;return false;}
+    inventory.harvest[feed]!--;animal.fedAt=now;animal.happy=true;
+    this.message=`ให้อาหาร${kind==='chicken'?'ไก่':kind==='pig'?'หมู':'วัว'}แล้ว`;return true;
+  }
+  animalReady(animal:Animal,now:number):boolean{return animal.fedAt!==null&&now-animal.fedAt>=this.animalSettings[animal.kind].productionMinutes*60_000;}
+  collectAnimal(animalId:number,now:number,inventory:Inventory):boolean {
+    const animal=this.animals.find(item=>item.id===animalId);
+    if(!animal||!this.animalReady(animal,now)){this.message='สัตว์ตัวนี้ยังผลิตไม่เสร็จ';return false;}
+    animal.fedAt=null;const product=animal.kind==='chicken'?'egg':animal.kind==='pig'?'bacon':'milk';
+    inventory.harvest[product]=(inventory.harvest[product]??0)+1;
+    this.message=`เก็บ${animal.kind==='chicken'?'ไข่':animal.kind==='pig'?'เบคอน':'นมวัว'} +1`;return true;
+  }
   collect(now:number, inventory:Inventory):void {
     const animal=this.animals.find(a=>a.fedAt!==null&&now-a.fedAt>=this.animalSettings[a.kind].productionMinutes*60_000);if(!animal){this.message='ยังไม่มีผลผลิตพร้อมเก็บ';return;}
     animal.fedAt=null;const product=animal.kind==='chicken'?'egg':animal.kind==='pig'?'bacon':'milk';inventory.harvest[product]=(inventory.harvest[product]??0)+1;this.message=`เก็บ${animal.kind==='chicken'?'ไข่':animal.kind==='pig'?'เบคอน':'นมวัว'} +1`;

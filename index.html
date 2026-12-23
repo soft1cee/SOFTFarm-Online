@@ -54,9 +54,12 @@
       <button type="button" data-action="shop"><span>🛒</span><small>ร้านค้า</small></button>
       <button type="button" data-action="market"><span>🪙</span><small>ตลาด</small></button>
       <button type="button" data-action="factory"><span>🏭</span><small>โรงงาน</small></button>
+      <button type="button" data-action="inventory"><span>🎒</span><small>กระเป๋า</small></button>
       <button type="button" data-action="account"><span>☁️</span><small>บัญชี</small></button>
     </nav>
-    <div id="account-modal" class="modal-backdrop" hidden><section class="account-card" role="dialog" aria-modal="true" aria-labelledby="account-title"><header><div><h2 id="account-title">บัญชีฟาร์ม</h2><p>จัดการการบันทึกและเพื่อนของคุณ</p></div><button id="account-close" type="button" aria-label="ปิด">✕</button></header><div class="account-layout">
+    <div id="account-modal" class="modal-backdrop" hidden><section class="account-card" role="dialog" aria-modal="true" aria-labelledby="account-title"><header><div><h2 id="account-title">บัญชีฟาร์ม</h2><p>ข้อมูลบัญชี การบันทึก และเพื่อนของคุณ</p></div><button id="account-close" type="button" aria-label="ปิด">✕</button></header><div class="account-layout">
+      <section><h3>👤 My Account</h3><dl id="account-details"><dt>กำลังโหลดข้อมูล…</dt></dl></section>
+      <section><h3>🔐 เปลี่ยนรหัสผ่าน</h3><p>ยืนยันรหัสผ่านปัจจุบันก่อนตั้งรหัสผ่านใหม่</p><form id="password-change-form" class="password-form"><label>รหัสผ่านปัจจุบัน<input id="current-password" type="password" autocomplete="current-password" minlength="8" required></label><label>รหัสผ่านใหม่<input id="new-password" type="password" autocomplete="new-password" minlength="8" required></label><label>ยืนยันรหัสผ่านใหม่<input id="confirm-password" type="password" autocomplete="new-password" minlength="8" required></label><button type="submit">บันทึกรหัสผ่านใหม่</button></form></section>
       <section><h3>☁️ ข้อมูลฟาร์ม</h3><p>ใช้บัญชีเดียวกันเพื่อเล่นต่อจากอุปกรณ์อื่น</p><div class="account-actions"><button id="auth-save">บันทึกฟาร์ม</button><button id="auth-load">โหลดฟาร์ม</button><button id="auth-logout" class="danger">ออกจากระบบ</button></div><small id="auth-status">เข้าสู่ระบบแล้ว</small></section>
       <section><h3>🤝 เพื่อน</h3><p>เพิ่มเพื่อนและดูสถานะฟาร์มของเพื่อน</p><div class="friend-form"><input id="friend-username" placeholder="Username เพื่อน"><button id="friend-request">เพิ่มเพื่อน</button></div><button id="friend-refresh">ดูคำขอและเพื่อน</button><div id="friend-list"></div></section>
     </div></section></div>

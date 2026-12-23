@@ -6,13 +6,25 @@ export interface CropSettingRow { crop_id: CropId; seed_price: number; sell_pric
 export interface CropLevelSettingRow { crop_id: CropId; level: number; seed_price: number; sell_price: number; growth_minutes: number; yield_multiplier: number }
 export interface HoeSettingRow { hoe_id: HoeId; price: number }
 export interface AnimalSettingRow { animal_id:AnimalKind; price:number; production_minutes:number; sell_price:number }
-export interface FarmSnapshot { version: 1; gold: number; level: number; exp: number; seeds: number; turnips: number; seedInventory?: Record<string,number>; harvestInventory?: Record<string,number>; selectedSeedId?: string; activeTool?: Tool; hoeId?: 'stone'|'iron'|'diamond'; hoeUses?: number; hoeInventory?: Array<'stone'|'iron'|'diamond'>; hoeCharges?: Partial<Record<'stone'|'iron'|'diamond',number>>; animalZoneUnlocked?: boolean; animalZonesUnlocked?:Partial<Record<AnimalKind,boolean>>; player: { x:number; y:number }; animals: Animal[]; queue: Order[]; plots: Array<{ col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: string | null; cropLevel?: number|null }> }
+export interface FarmSnapshot { version: 1; gold: number; level: number; exp: number; seeds: number; turnips: number; seedInventory?: Record<string,number>; harvestInventory?: Record<string,number>; selectedSeedId?: string; selectedFeedKind?:AnimalKind; activeTool?: Tool; hoeId?: 'stone'|'iron'|'diamond'; hoeUses?: number; hoeInventory?: Array<'stone'|'iron'|'diamond'>; hoeCharges?: Partial<Record<'stone'|'iron'|'diamond',number>>; animalZoneUnlocked?: boolean; animalZonesUnlocked?:Partial<Record<AnimalKind,boolean>>; player: { x:number; y:number }; animals: Animal[]; queue: Order[]; plots: Array<{ col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: string | null; cropLevel?: number|null }> }
 function usernameEmail(username: string): string {
   const normalized=username.trim().toLowerCase();
   if(!/^[a-z0-9_]{3,20}$/.test(normalized))throw new Error('Username ต้องมี 3–20 ตัว ใช้ a-z, 0-9 หรือ _ เท่านั้น');
   return `${normalized}@accounts.softfarm.invalid`;
 }
 export class FarmRepository {
+  async accountInfo():Promise<{username:string;userId:string;createdAt:string;isAdmin:boolean}> {
+    if(!supabase)throw new Error('Supabase is not configured.');
+    const {data:{user},error}=await supabase.auth.getUser();if(error)throw error;if(!user)throw new Error('กรุณาเข้าสู่ระบบอีกครั้ง');
+    const {data:profile,error:profileError}=await supabase.from('profiles').select('username,is_admin').eq('id',user.id).single();if(profileError)throw profileError;
+    return {username:profile.username,userId:user.id,createdAt:user.created_at,isAdmin:profile.is_admin===true};
+  }
+  async changePassword(currentPassword:string,newPassword:string):Promise<void> {
+    if(!supabase)throw new Error('Supabase is not configured.');
+    if(newPassword.length<8)throw new Error('รหัสผ่านใหม่ต้องมีอย่างน้อย 8 ตัวอักษร');
+    if(currentPassword===newPassword)throw new Error('รหัสผ่านใหม่ต้องต่างจากรหัสผ่านเดิม');
+    const {error}=await supabase.auth.updateUser({password:newPassword,current_password:currentPassword});if(error)throw error;
+  }
   async isCurrentUserAdmin():Promise<boolean>{
     if(!supabase)throw new Error('Supabase is not configured.');
     const {data:{user},error:authError}=await supabase.auth.getUser();if(authError)throw authError;if(!user)return false;
