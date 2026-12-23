@@ -351,6 +351,12 @@ export class FarmScene extends Phaser.Scene {
       else{for(let i=0;i<5;i++){const px=x+2+Math.floor(hash(col,row,i+4)*28),py=y+2+Math.floor(hash(col,row,i+20)*28);g.fillStyle(i%2?0x9bd568:0x5c9c43).fillRect(px,py,i%3===0?3:2,2);}if(n>.87){g.fillStyle(0xf4df79).fillRect(x+8,y+18,3,3).fillStyle(0xfff1d4).fillRect(x+12,y+16,2,2);}}
     }
     g.fillStyle(0x203b29,.52).fillRect(0,0,MAP_WIDTH,2*TILE_SIZE).fillRect(0,(MAP_ROWS-2)*TILE_SIZE,MAP_WIDTH,2*TILE_SIZE).fillRect(0,0,2*TILE_SIZE,MAP_HEIGHT).fillRect((MAP_COLUMNS-2)*TILE_SIZE,0,2*TILE_SIZE,MAP_HEIGHT);
+    // The ground is static. Bake its thousands of tile and grass draw calls
+    // into one texture so Phaser renders a single image instead of replaying
+    // the full Graphics command buffer on every frame.
+    g.generateTexture('farm-ground',MAP_WIDTH,MAP_HEIGHT);
+    g.destroy();
+    this.add.image(0,0,'farm-ground').setOrigin(0).setDepth(-1);
   }
 
   private drawDecor():void{
