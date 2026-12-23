@@ -6,6 +6,8 @@ import { FarmManagement } from '../simulation/management';
 import { FarmRepository, type FarmSnapshot } from '../services/farmRepository';
 import { supabase } from '../services/supabase';
 
+type TouchDirection = 'up'|'down'|'left'|'right';
+
 export class FarmScene extends Phaser.Scene {
   private player!: Phaser.GameObjects.Sprite;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
@@ -23,8 +25,13 @@ export class FarmScene extends Phaser.Scene {
   private shopCrop: 'turnip'|'carrot'|'potato'|'tomato'|'pumpkin' = 'turnip';
   private hoveredPlot: { col: number; row: number } | null = null;
   private saveTimer?: number;
-  private saveInFlight = false;
+  private savePromise?: Promise<void>;
   private saveDirty = false;
+  private farmReady = false;
+  private openToolDropdown: 'hoe'|'seed'|null = null;
+  private touchPointers = new Map<number,TouchDirection>();
+  private touchAxes = { x:0, y:0 };
+  private touchAbort?: AbortController;
   private catalogChannel?: ReturnType<NonNullable<typeof supabase>['channel']>;
   private farmChannel?: ReturnType<NonNullable<typeof supabase>['channel']>;
   private farmHud!: HTMLElement;
@@ -55,12 +62,27 @@ export class FarmScene extends Phaser.Scene {
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => { if (!pointer.rightButtonDown()) this.useTool(pointer); });
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => this.updateHoveredCrop(pointer));
     this.keys = this.input.keyboard!.addKeys({ up: 'W', down: 'S', left: 'A', right: 'D', up2: 'UP', down2: 'DOWN', left2: 'LEFT', right2: 'RIGHT' }) as Record<string, Phaser.Input.Keyboard.Key>;
+    this.bindTouchControls();
     this.cameras.main.setBounds(0,0,MAP_WIDTH,MAP_HEIGHT);
     this.resizeCamera(this.scale.gameSize);
     this.cameras.main.startFollow(this.player,true,.08,.08);
     this.scale.on('resize',this.resizeCamera,this);
     this.input.on('wheel',(_p:unknown,_o:unknown,_dx:number,dy:number)=>this.cameras.main.setZoom(Phaser.Math.Clamp(this.cameras.main.zoom-dy*.001,this.minimumZoom(),1.8)));
-    this.scheduleAutoSave();
+    void this.initializeFarm();
+  }
+
+  private async initializeFarm():Promise<void>{
+    if(!supabase){this.farmReady=true;return;}
+    try{
+      const saved=await this.repository.load();
+      if(saved){this.restore(saved);this.authStatus.textContent='โหลดฟาร์มที่บันทึกไว้แล้ว';}
+      else{await this.repository.save(this.snapshot());this.authStatus.textContent='สร้างฟาร์มใหม่และบันทึกแล้ว';}
+      this.farmReady=true;
+      this.scheduleAutoSave();
+    }catch(error){
+      this.authStatus.textContent=error instanceof Error?`โหลดฟาร์มไม่สำเร็จ · ${error.message}`:'โหลดฟาร์มไม่สำเร็จ';
+      // Keep the default state from being written over a real save if loading failed.
+    }
   }
 
   private resizeCamera(size:Phaser.Structs.Size):void {
@@ -70,10 +92,39 @@ export class FarmScene extends Phaser.Scene {
   }
   private minimumZoom():number{return Math.min(this.scale.gameSize.width/MAP_WIDTH,this.scale.gameSize.height/MAP_HEIGHT);}
 
+  private bindTouchControls():void{
+    this.touchAbort?.abort();
+    const controller=new AbortController();this.touchAbort=controller;
+    const controls=document.querySelector<HTMLElement>('#touch-controls');
+    if(!controls)return;
+    const refreshAxes=()=>{
+      const held=new Set(this.touchPointers.values());
+      this.touchAxes={x:Number(held.has('right'))-Number(held.has('left')),y:Number(held.has('down'))-Number(held.has('up'))};
+    };
+    controls.querySelectorAll<HTMLButtonElement>('[data-move]').forEach(button=>{
+      const direction=button.dataset.move as TouchDirection;
+      const release=(event:PointerEvent)=>{event.preventDefault();event.stopPropagation();this.touchPointers.delete(event.pointerId);button.classList.remove('pressed');refreshAxes();};
+      button.addEventListener('pointerdown',event=>{
+        event.preventDefault();event.stopPropagation();
+        this.touchPointers.set(event.pointerId,direction);button.classList.add('pressed');refreshAxes();
+        try{button.setPointerCapture(event.pointerId);}catch{/* Pointer may already have ended. */}
+      },{signal:controller.signal});
+      button.addEventListener('pointerup',release,{signal:controller.signal});
+      button.addEventListener('pointercancel',release,{signal:controller.signal});
+      button.addEventListener('lostpointercapture',release,{signal:controller.signal});
+      button.addEventListener('contextmenu',event=>event.preventDefault(),{signal:controller.signal});
+    });
+    controls.querySelector<HTMLButtonElement>('#touch-use')?.addEventListener('pointerdown',event=>{
+      event.preventDefault();event.stopPropagation();this.useTool();
+    },{signal:controller.signal});
+    window.addEventListener('blur',()=>{this.touchPointers.clear();this.touchAxes={x:0,y:0};controls.querySelectorAll('.pressed').forEach(button=>button.classList.remove('pressed'));},{signal:controller.signal});
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{controller.abort();this.touchPointers.clear();this.touchAxes={x:0,y:0};});
+  }
+
   private bindAuthUi():void {
     const run=async(action:()=>Promise<void>)=>{this.authStatus.textContent='กำลังทำรายการ…';try{await action();}catch(error){this.authStatus.textContent=error instanceof Error?error.message:'เกิดข้อผิดพลาด';}};
-    document.querySelector('#auth-logout')!.addEventListener('click',()=>void run(async()=>{await this.repository.signOut();this.authStatus.textContent='ออกจากระบบแล้ว';}));
-    document.querySelector('#auth-save')!.addEventListener('click',()=>void run(async()=>{await this.repository.save(this.snapshot());this.authStatus.textContent='บันทึกฟาร์มบน Supabase แล้ว';}));
+    document.querySelector('#auth-logout')!.addEventListener('click',()=>void run(async()=>{await this.flushAutoSave();if(this.saveDirty)throw new Error('บันทึกฟาร์มไม่สำเร็จ จึงยังออกจากระบบไม่ได้');await this.repository.signOut();this.authStatus.textContent='ออกจากระบบแล้ว';}));
+    document.querySelector('#auth-save')!.addEventListener('click',()=>void run(async()=>{if(!this.farmReady)throw new Error('กำลังโหลดฟาร์ม กรุณารอสักครู่');await this.repository.save(this.snapshot());this.authStatus.textContent='บันทึกฟาร์มบน Supabase แล้ว';}));
     document.querySelector('#auth-load')!.addEventListener('click',()=>void run(async()=>{const snapshot=await this.repository.load();if(!snapshot){this.authStatus.textContent='ยังไม่มีข้อมูลฟาร์มบนบัญชีนี้';return;}this.restore(snapshot);this.authStatus.textContent='โหลดฟาร์มจาก Supabase แล้ว';}));
     document.querySelector('#friend-request')!.addEventListener('click',()=>void run(async()=>{const input=document.querySelector<HTMLInputElement>('#friend-username')!;await this.repository.requestFriend(input.value);this.authStatus.textContent='ส่งคำขอเป็นเพื่อนแล้ว';}));
     document.querySelector('#friend-refresh')!.addEventListener('click',()=>void run(async()=>{await this.refreshFriends();}));
@@ -104,7 +155,7 @@ export class FarmScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{if(this.catalogChannel)void supabase?.removeChannel(this.catalogChannel);if(this.farmChannel)void supabase?.removeChannel(this.farmChannel);if(this.saveTimer!==undefined)window.clearTimeout(this.saveTimer);void this.flushAutoSave();});
   }
   private scheduleAutoSave():void{
-    if(!supabase)return;
+    if(!supabase||!this.farmReady)return;
     this.saveDirty=true;
     // Preserve the first pending save deadline during movement so the latest
     // position is written every ~800ms instead of waiting until the player stops.
@@ -112,11 +163,16 @@ export class FarmScene extends Phaser.Scene {
     this.saveTimer=window.setTimeout(()=>{this.saveTimer=undefined;void this.flushAutoSave();},800);
   }
   private async flushAutoSave():Promise<void>{
-    if(!supabase||!this.saveDirty||this.saveInFlight)return;
-    this.saveInFlight=true;this.saveDirty=false;
-    try{await this.repository.save(this.snapshot());if(this.authStatus)this.authStatus.textContent='บันทึกอัตโนมัติแล้ว';}
-    catch(error){this.saveDirty=true;if(this.authStatus)this.authStatus.textContent=error instanceof Error?`บันทึกอัตโนมัติไม่สำเร็จ · ${error.message}`:'บันทึกอัตโนมัติไม่สำเร็จ';}
-    finally{this.saveInFlight=false;if(this.saveDirty&&this.saveTimer===undefined)this.saveTimer=window.setTimeout(()=>{this.saveTimer=undefined;void this.flushAutoSave();},1500);}
+    if(!supabase||!this.farmReady)return;
+    if(this.savePromise){await this.savePromise;if(this.saveDirty)await this.flushAutoSave();return;}
+    if(!this.saveDirty)return;
+    this.saveDirty=false;
+    this.savePromise=(async()=>{
+      try{await this.repository.save(this.snapshot());if(this.authStatus)this.authStatus.textContent='บันทึกอัตโนมัติแล้ว';}
+      catch(error){this.saveDirty=true;if(this.authStatus)this.authStatus.textContent=error instanceof Error?`บันทึกอัตโนมัติไม่สำเร็จ · ${error.message}`:'บันทึกอัตโนมัติไม่สำเร็จ';}
+    })();
+    await this.savePromise;this.savePromise=undefined;
+    if(this.saveDirty&&this.saveTimer===undefined)this.saveTimer=window.setTimeout(()=>{this.saveTimer=undefined;void this.flushAutoSave();},1500);
   }
   private openAccountPanel():void{const modal=document.querySelector<HTMLElement>('#account-modal')!;modal.hidden=false;document.querySelector<HTMLButtonElement>('#account-close')!.focus();void this.refreshFriends();}
   private async refreshFriends():Promise<void>{
@@ -138,11 +194,11 @@ export class FarmScene extends Phaser.Scene {
     const seedTotal=Object.values(this.farm.inventory.seeds).reduce((total,count)=>total+count,0),productTotal=Object.values(this.farm.inventory.harvest).reduce((total,count)=>total+count,0);
     document.querySelector<HTMLElement>('#header-level')!.textContent=`Lv.${this.management.level} · 🪙 ${this.management.gold}`;
     document.querySelector<HTMLElement>('#resource-counters')!.innerHTML=`<span class="resource-chip" title="เมล็ดทั้งหมด">🌱 ${seedTotal}</span><span class="resource-chip" title="ผลผลิตทั้งหมด">🧺 ${productTotal}</span>`;
-    this.farmHud.innerHTML = `<div class="tools">${(['hoe','seed','water','harvest'] as Tool[]).map((tool,i)=>`<div class="tool-slot"><button class="tool ${this.farm.activeTool===tool?'active':''}" data-tool="${tool}" aria-label="${tool==='hoe'?`${HOES[this.farm.hoeId].name} ช่อง ${i+1}`:tool==='seed'?`${cropName(selected.cropId)} Lv.${selected.level} ช่อง ${i+1}`:['','','บัวรดน้ำ','เก็บเกี่ยว'][i]}"><span>${['⛏️','🌱','💧','🧺'][i]}</span><small>${tool==='hoe'?HOES[this.farm.hoeId].name:tool==='seed'?`${cropName(selected.cropId)} Lv.${selected.level}`:['','', 'รดน้ำ','เก็บเกี่ยว'][i]} <kbd>${i+1}</kbd></small></button>${tool==='hoe'&&this.farm.hoeInventory.length>1?`<div class="tool-dropdown" role="menu" aria-label="เลือกจอบ">${this.farm.hoeInventory.map(id=>`<button type="button" role="menuitem" data-select-hoe="${id}" class="${this.farm.hoeId===id?'selected':''}">${HOES[id].name}<small>เหลือ ${this.farm.hoeCharges[id]} ครั้ง</small></button>`).join('')}</div>`:''}${tool==='seed'&&Object.entries(this.farm.inventory.seeds).some(([,count])=>count>0)?`<div class="tool-dropdown" role="menu" aria-label="เลือกเมล็ด">${this.farm.seedVariants().filter(seed=>this.farm.seedCount(seed.id)>0).map(seed=>`<button type="button" role="menuitem" data-select-seed="${seed.id}" class="${this.farm.selectedSeedId===seed.id?'selected':''}">${cropName(seed.cropId)} Lv.${seed.level}<small>มี ${this.farm.seedCount(seed.id)}</small></button>`).join('')}</div>`:''}</div>`).join('')}</div><div class="farm-info"><span>${this.farm.message==='เลือกจอบ แล้วกด Space บนช่องดิน'?this.management.message:this.farm.message}</span><span id="crop-countdown"></span></div>`;
-    this.farmHud.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(button=>button.onclick=()=>this.selectTool(button.dataset.tool as Tool));
-    this.farmHud.querySelectorAll<HTMLButtonElement>('[data-select-hoe]').forEach(button=>button.onclick=()=>{const id=button.dataset.selectHoe as 'stone'|'iron'|'diamond';this.farm.equipHoe(id);this.farm.message=`เลือก${HOES[id].name}แล้ว`;this.refreshHud();this.scheduleAutoSave();});
-    this.farmHud.querySelectorAll<HTMLButtonElement>('[data-select-seed]').forEach(button=>button.onclick=()=>{this.farm.selectedSeedId=button.dataset.selectSeed!;this.farm.activeTool='seed';this.farm.message=`เลือกเมล็ด ${button.dataset.selectSeed} แล้ว`;this.refreshHud();this.scheduleAutoSave();});
-    document.querySelectorAll<HTMLButtonElement>('#farm-actions [data-action]').forEach(button=>button.onclick=()=>{const inv=this.farm.inventory;switch(button.dataset.action){case'shop':this.openPanel('shop');return;case'market':this.openPanel('market');return;case'account':this.openAccountPanel();return;case'chicken':this.management.buyAnimal('chicken',inv,Date.now());break;case'cow':this.management.buyAnimal('cow',inv,Date.now());break;case'feed':this.management.feed(inv);break;case'collect':this.management.collect(Date.now(),inv);break;case'bread':this.management.startBread(inv);break;}this.farm.message=this.management.message;this.refreshHud();this.scheduleAutoSave();});
+    this.farmHud.innerHTML = `<div class="tools">${(['hoe','seed','water','harvest'] as Tool[]).map((tool,i)=>`<div class="tool-slot ${this.openToolDropdown===tool?'open':''}"><button class="tool ${this.farm.activeTool===tool?'active':''}" data-tool="${tool}" aria-haspopup="${tool==='hoe'||tool==='seed'}" aria-expanded="${this.openToolDropdown===tool}" aria-label="${tool==='hoe'?`${HOES[this.farm.hoeId].name} ช่อง ${i+1}`:tool==='seed'?`${cropName(selected.cropId)} Lv.${selected.level} ช่อง ${i+1}`:['','','บัวรดน้ำ','เก็บเกี่ยว'][i]}"><span>${['⛏️','🌱','💧','🧺'][i]}</span><small>${tool==='hoe'?HOES[this.farm.hoeId].name:tool==='seed'?`${cropName(selected.cropId)} Lv.${selected.level} ▾`:['','', 'รดน้ำ','เก็บเกี่ยว'][i]} <kbd>${i+1}</kbd></small></button>${tool==='hoe'&&this.farm.hoeInventory.length>1?`<div class="tool-dropdown" role="menu" aria-label="เลือกจอบ">${this.farm.hoeInventory.map(id=>`<button type="button" role="menuitem" data-select-hoe="${id}" class="${this.farm.hoeId===id?'selected':''}">${HOES[id].name}<small>เหลือ ${this.farm.hoeCharges[id]} ครั้ง</small></button>`).join('')}</div>`:''}${tool==='seed'&&Object.entries(this.farm.inventory.seeds).some(([,count])=>count>0)?`<div class="tool-dropdown" role="menu" aria-label="เลือกเมล็ดปลูก">${this.farm.seedVariants().filter(seed=>this.farm.seedCount(seed.id)>0).map(seed=>`<button type="button" role="menuitem" data-select-seed="${seed.id}" class="${this.farm.selectedSeedId===seed.id?'selected':''}">${cropName(seed.cropId)} Lv.${seed.level}<small>เหลือ ${this.farm.seedCount(seed.id)} เมล็ด</small></button>`).join('')}</div>`:''}</div>`).join('')}</div><div class="farm-info"><span>${this.farm.message==='เลือกจอบ แล้วกด Space บนช่องดิน'?this.management.message:this.farm.message}</span><span id="crop-countdown"></span></div>`;
+    this.farmHud.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(button=>button.onclick=()=>{const tool=button.dataset.tool as Tool;if(tool==='seed'||tool==='hoe'){this.farm.activeTool=tool;this.openToolDropdown=this.openToolDropdown===tool?null:tool;this.refreshHud();this.scheduleAutoSave();}else{this.openToolDropdown=null;this.selectTool(tool);}});
+    this.farmHud.querySelectorAll<HTMLButtonElement>('[data-select-hoe]').forEach(button=>button.onclick=()=>{const id=button.dataset.selectHoe as 'stone'|'iron'|'diamond';this.farm.equipHoe(id);this.openToolDropdown=null;this.farm.message=`เลือก${HOES[id].name}แล้ว`;this.refreshHud();this.scheduleAutoSave();});
+    this.farmHud.querySelectorAll<HTMLButtonElement>('[data-select-seed]').forEach(button=>button.onclick=()=>{this.farm.selectedSeedId=button.dataset.selectSeed!;this.farm.activeTool='seed';this.openToolDropdown=null;this.farm.message=`เลือก ${cropName(this.farm.seedVariants().find(seed=>seed.id===button.dataset.selectSeed)?.cropId??'turnip')} Lv.${this.farm.seedVariants().find(seed=>seed.id===button.dataset.selectSeed)?.level??1} แล้ว`;this.refreshHud();this.scheduleAutoSave();});
+    document.querySelectorAll<HTMLButtonElement>('#farm-actions [data-action]').forEach(button=>button.onclick=()=>{if(!this.farmReady){this.authStatus.textContent='กำลังโหลดฟาร์ม กรุณารอสักครู่';return;}const inv=this.farm.inventory;switch(button.dataset.action){case'shop':this.openPanel('shop');return;case'market':this.openPanel('market');return;case'account':this.openAccountPanel();return;case'chicken':this.management.buyAnimal('chicken',inv,Date.now());break;case'cow':this.management.buyAnimal('cow',inv,Date.now());break;case'feed':this.management.feed(inv);break;case'collect':this.management.collect(Date.now(),inv);break;case'bread':this.management.startBread(inv);break;}this.farm.message=this.management.message;this.refreshHud();this.scheduleAutoSave();});
     this.updateCountdown(Date.now());
   }
   private updateCountdown(now:number):void{
@@ -320,6 +376,7 @@ export class FarmScene extends Phaser.Scene {
     this.player=this.add.sprite(this.position.x,this.position.y,'farmer',0).setOrigin(.5,1).setScale(1.5).setDepth(this.position.y);
   }
   update(_time: number, delta: number): void {
+    if(!this.farmReady)return;
     if(_time>=this.nextHudRefresh){this.nextHudRefresh=_time+500;this.updateCountdown(Date.now());this.updateHoveredCrop(undefined);}
     if(_time>=this.nextCropRefresh){
       this.nextCropRefresh=_time+250;
@@ -328,7 +385,7 @@ export class FarmScene extends Phaser.Scene {
         if(this.plotStages.get(key)!==stage)this.drawPlot(plot.col,plot.row);
       }
     }
-    const input={x:Number(this.keys.right.isDown||this.keys.right2.isDown)-Number(this.keys.left.isDown||this.keys.left2.isDown),y:Number(this.keys.down.isDown||this.keys.down2.isDown)-Number(this.keys.up.isDown||this.keys.up2.isDown)};
+    const input={x:Phaser.Math.Clamp(Number(this.keys.right.isDown||this.keys.right2.isDown)+this.touchAxes.x,-1,1),y:Phaser.Math.Clamp(Number(this.keys.down.isDown||this.keys.down2.isDown)+this.touchAxes.y,-1,1)};
     const previousTile=worldToTile(this.position.x,this.position.y);
     this.position=move(this.position,input,105,Math.min(delta,40)/1000,this.blockers);
     this.position.x=Phaser.Math.Clamp(this.position.x,2*TILE_SIZE+12,MAP_WIDTH-2*TILE_SIZE-12);

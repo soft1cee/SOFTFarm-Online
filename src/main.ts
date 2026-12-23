@@ -97,6 +97,8 @@ function returnToLogin(): void {
   gate.hidden = false;
   gate.classList.remove('is-leaving');
   document.querySelector<HTMLElement>('#shop-panel')?.setAttribute('hidden', '');
+  const accountModal=document.querySelector<HTMLElement>('#account-modal');if(accountModal)accountModal.hidden=true;
+  document.querySelectorAll<HTMLDetailsElement>('#farm-actions details').forEach(menu=>menu.open=false);
   password.value = '';
   loginButton.disabled = false;
   signupButton.disabled = false;
@@ -137,10 +139,16 @@ const cropHost=document.querySelector<HTMLElement>('#admin-crops')!;
 const toolHost=document.querySelector<HTMLElement>('#admin-tools')!;
 function renderCropRows(catalog:CropLevelCatalog):void{
   cropHost.replaceChildren();
-  for(const crop of CROPS)for(let level=1;level<=5;level++){const id=`${crop.id}-lv${level}`,value=catalog[id],row=document.createElement('form');row.className='admin-crop-row';row.dataset.crop=crop.id;row.dataset.level=String(level);
-    const name=document.createElement('strong');name.textContent=`${crop.name} · Lv.${level}`;row.append(name);
-    for(const [key,label,number] of [['seedPrice','ราคาเมล็ด',value?.seedPrice??crop.baseSeedPrice*level*level],['sellPrice','ราคาขาย',value?.sellPrice??crop.baseSellPrice*level],['growthMinutes','เวลา (นาที)',value?.growthMinutes??crop.baseGrowthMs/60000*(1-(level-1)*.12)],['yieldMultiplier','ผลผลิต (ชิ้น)',value?.yieldMultiplier??level+1]] as const){const field=document.createElement('label'),input=document.createElement('input');field.textContent=label;input.type='number';input.min=key==='growthMinutes'||key==='yieldMultiplier'?'0.01':'0';input.step=key==='growthMinutes'||key==='yieldMultiplier'?'0.1':'1';input.value=String(number);input.dataset.setting=key;input.required=true;field.append(input);row.append(field);}
-    const save=document.createElement('button');save.type='submit';save.textContent='บันทึก';row.append(save);row.onsubmit=event=>{event.preventDefault();void saveCropSetting(row,crop.id,level);};cropHost.append(row);
+  for(const crop of CROPS){
+    const group=document.createElement('details');group.className='admin-crop-group';
+    const summary=document.createElement('summary'),label=document.createElement('span'),count=document.createElement('small');label.textContent=`🌱 ${crop.name}`;count.textContent='ตั้งค่า 5 ระดับ';summary.append(label,count);group.append(summary);
+    const levels=document.createElement('div');levels.className='admin-level-list';
+    for(let level=1;level<=5;level++){const id=`${crop.id}-lv${level}`,value=catalog[id],row=document.createElement('form');row.className='admin-crop-row';row.dataset.crop=crop.id;row.dataset.level=String(level);
+      const name=document.createElement('strong');name.textContent=`Lv.${level}`;row.append(name);
+      for(const [key,fieldLabel,number] of [['seedPrice','ราคาเมล็ด',value?.seedPrice??crop.baseSeedPrice*level*level],['sellPrice','ราคาขาย/ชิ้น',value?.sellPrice??crop.baseSellPrice*level],['growthMinutes','โต (นาที)',value?.growthMinutes??crop.baseGrowthMs/60000*(1-(level-1)*.12)],['yieldMultiplier','ผลผลิต (ชิ้น)',value?.yieldMultiplier??level+1]] as const){const field=document.createElement('label'),input=document.createElement('input');field.textContent=fieldLabel;input.type='number';input.min=key==='growthMinutes'||key==='yieldMultiplier'?'0.01':'0';input.step=key==='growthMinutes'||key==='yieldMultiplier'?'0.1':'1';input.value=String(number);input.dataset.setting=key;input.required=true;field.append(input);row.append(field);}
+      const save=document.createElement('button');save.type='submit';save.textContent='บันทึก';row.append(save);row.onsubmit=event=>{event.preventDefault();void saveCropSetting(row,crop.id,level);};levels.append(row);
+    }
+    group.append(levels);cropHost.append(group);
   }
 }
 function renderHoeRows(prices:Record<'stone'|'iron'|'diamond',number>):void{
