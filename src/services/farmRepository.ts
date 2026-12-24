@@ -14,6 +14,7 @@ function usernameEmail(username: string): string {
 }
 export class FarmRepository {
   async userId():Promise<string>{if(!supabase)throw new Error('Supabase unavailable');const {data:{user},error}=await supabase.auth.getUser();if(error||!user)throw new Error('กรุณาเข้าสู่ระบบ');return user.id;}
+  async ownRoom():Promise<string|null>{const id=await this.userId();const {data,error}=await supabase!.from('coop_rooms').select('owner_id').eq('owner_id',id).maybeSingle();if(error)throw error;return data?.owner_id??null;}
   async openRoom(tools:string[]):Promise<string>{const id=await this.userId();const {error}=await supabase!.from('coop_rooms').upsert({owner_id:id,allowed_tools:tools});if(error)throw error;const touch=await supabase!.rpc('coop_touch');if(touch.error)throw touch.error;return id;}
   async closeRoom():Promise<void>{const id=await this.userId();const {error}=await supabase!.from('coop_rooms').delete().eq('owner_id',id);if(error)throw error;}
   async joinRoom(id:string):Promise<FarmSnapshot>{if(!supabase)throw new Error('Supabase unavailable');const {error}=await supabase.rpc('coop_join',{target:id});if(error)throw error;const snapshot=await this.visitFarm(id);if(!snapshot)throw new Error('ไม่พบฟาร์ม');return snapshot;}
