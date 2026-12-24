@@ -1,3 +1,4 @@
+import { landscape, oak, daylight } from '../world/landscape';
 import Phaser from 'phaser';
 import { MAP_COLUMNS, MAP_HEIGHT, MAP_ROWS, MAP_WIDTH, TILE_SIZE, tileToWorld, worldToTile } from '../world/topDown';
 import { move, type Rect } from '../simulation/movement';
@@ -17,6 +18,7 @@ const ANIMAL_PENS:Record<AnimalKind,{top:number;bottom:number;label:string;icon:
 };
 
 export class FarmScene extends Phaser.Scene {
+  private lighting!:(now:number)=>void;
   private player!: Phaser.GameObjects.Sprite;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
   private blockers: Rect[] = [];
@@ -84,6 +86,7 @@ export class FarmScene extends Phaser.Scene {
   create(): void {
     this.cameras.main.setBackgroundColor('#25452e');
     this.drawGround(); this.drawDecor(); this.drawHouse(); this.createPlayer();
+    this.lighting=daylight(this,()=>this.houseView); this.lighting(Date.now());
     this.farmHud = document.querySelector('#farm-hud')!;
     this.authStatus=document.querySelector('#auth-status')!;
     this.bindAuthUi();
@@ -662,29 +665,24 @@ export class FarmScene extends Phaser.Scene {
     const g=this.add.graphics();
     const hash=(x:number,y:number,n:number)=>Math.abs(Math.sin(x*127.1+y*311.7+n*74.7)*43758.5453)%1;
     const path=(x:number,y:number)=>(y>=7&&y<=8&&x>=2&&x<=MAP_COLUMNS-3)||(x>=23&&x<=24&&y>=8&&y<=30)||(x>=18&&x<=19&&y>=9&&y<=22)||(x>=28&&x<=29&&y>=9&&y<=22)||(y>=MAP_ROWS-3&&y<=MAP_ROWS-2&&x>=2&&x<=MAP_COLUMNS-3)||((y===13||y===17)&&x>=4&&x<=16)||(x===10&&y>=10&&y<=20);
-    const pasture=(x:number,y:number)=>x>=46&&x<=61&&[ANIMAL_PENS.chicken,ANIMAL_PENS.pig,ANIMAL_PENS.cow].some(zone=>y>=zone.top&&y<=zone.bottom);
     for(let row=0;row<MAP_ROWS;row++)for(let col=0;col<MAP_COLUMNS;col++){
-      const x=col*TILE_SIZE,y=row*TILE_SIZE,n=hash(col,row,1),isPath=path(col,row),isBed=this.isCropTile(col,row),isPasture=pasture(col,row);
-      let color=isPasture?(n<.5?0x72a94b:0x79b14e):(n<.28?0x78b64d:n<.62?0x7db951:n<.83?0x81bc54:0x85bf57);
-      if(isPasture&&col>=46&&col<=61){const zone=y<=ANIMAL_PENS.chicken.bottom?0:y<=ANIMAL_PENS.pig.bottom?1:2;color=zone===0?(n<.5?0x91bd67:0x9ac56d):zone===1?(n<.5?0xa1b967:0xa9c56c):(n<.5?0x72ad69:0x7bb875);}
-      if(isPath)color=n<.5?0xc79859:0xd2a666;
-      if(isBed)color=n<.5?0x87573a:0x95613f;
-      g.fillStyle(color).fillRect(x,y,TILE_SIZE,TILE_SIZE);
-      if(isPath){for(let i=0;i<8;i++){const px=x+2+Math.floor(hash(col,row,i+3)*27),py=y+2+Math.floor(hash(col,row,i+15)*27);g.fillStyle(i%3?0xb7824b:0xe4c180).fillRect(px,py,2,2);}}
-      else if(isBed){g.fillStyle(0x5d3d2d).fillRect(x+3,y+7,26,2).fillRect(x+3,y+17,26,2).fillRect(x+3,y+27,26,2);}
-      else{for(let i=0;i<5;i++){const px=x+2+Math.floor(hash(col,row,i+4)*28),py=y+2+Math.floor(hash(col,row,i+20)*28);g.fillStyle(i%2?0x9bd568:0x5c9c43).fillRect(px,py,i%3===0?3:2,2);}if(n>.87){g.fillStyle(0xf4df79).fillRect(x+8,y+18,3,3).fillStyle(0xfff1d4).fillRect(x+12,y+16,2,2);}}
+      if(!this.isCropTile(col,row))continue;
+      const x=col*TILE_SIZE,y=row*TILE_SIZE;
+      g.fillStyle(hash(col,row,1)<.5?0x87573a:0x95613f).fillRect(x,y,TILE_SIZE,TILE_SIZE);
+      for(const dy of [7,17,27])g.fillStyle(0x5d3d2d).fillRect(x+3,y+dy,26,2).fillStyle(0xbf8450).fillRect(x+4,y+dy+2,24,1);
     }
-    g.fillStyle(0x203b29,.52).fillRect(0,0,MAP_WIDTH,2*TILE_SIZE).fillRect(0,(MAP_ROWS-2)*TILE_SIZE,MAP_WIDTH,2*TILE_SIZE).fillRect(0,0,2*TILE_SIZE,MAP_HEIGHT).fillRect((MAP_COLUMNS-2)*TILE_SIZE,0,2*TILE_SIZE,MAP_HEIGHT);
     // The ground is static. Bake its thousands of tile and grass draw calls
     // into one texture so Phaser renders a single image instead of replaying
     // the full Graphics command buffer on every frame.
     g.generateTexture('farm-ground',MAP_WIDTH,MAP_HEIGHT);
+    landscape(this,path,(x,y)=>this.isCropTile(x,y));
     g.destroy();
     this.add.image(0,0,'farm-ground').setOrigin(0).setDepth(-1);
   }
 
   private drawDecor():void{
     this.drawPond();
+    for(let x=0;x<MAP_WIDTH;x+=49){this.tree(x,34+Math.round(14*Math.sin(x)));this.tree(x+22,MAP_HEIGHT+12); }
     for(let col=3;col<MAP_COLUMNS-3;col+=2){this.bush(col*TILE_SIZE+16,3*TILE_SIZE+19);if(col<46)this.bush(col*TILE_SIZE+16,(MAP_ROWS-5)*TILE_SIZE+18);}
     for(let row=5;row<MAP_ROWS-5;row+=3){this.bush(3*TILE_SIZE+17,row*TILE_SIZE+18);if(row<6||row>40)this.bush((MAP_COLUMNS-4)*TILE_SIZE+17,row*TILE_SIZE+18);}
     const forest:[number,number][]=[[2,3],[5,2],[9,2],[14,3],[18,2],[29,2],[34,3],[40,2],[45,4],[53,3],[58,3],[2,8],[2,13],[2,18],[2,24],[4,29],[9,30],[16,30],[30,30],[38,30],[45,27],[45,21],[45,15],[45,9],[2,33],[7,35],[13,32],[22,35],[31,37],[39,34],[44,34],[5,39],[16,39],[27,33],[38,39],[44,39],[17,5],[31,5],[6,25],[17,25],[31,25],[40,25]];
@@ -695,17 +693,7 @@ export class FarmScene extends Phaser.Scene {
     for(const [col,row] of [[6,6],[8,6],[13,6],[34,6],[36,6],[42,6],[20,24],[23,25],[5,26],[17,26]]){const p=tileToWorld(col,row);this.flower(p.x,p.y);}
   }
   private tree(x:number,y:number,fruit=false):void{
-    const variant=Math.abs(Math.sin(x*0.013+y*0.027)*9283.17)%1,scale=0.78+variant*.48;
-    const c=this.add.container(x,y).setDepth(y+18).setScale(scale,scale*(variant>.72?1.12:.96)),g=this.add.graphics();
-    const shadow=0x253c2a,trunk=variant>.66?0x815036:0x70432e,canopy=variant<.34?0x285c3b:variant<.68?0x204a35:0x315b35,inner=variant<.34?0x397c46:variant<.68?0x337741:0x477d3d;
-    g.fillStyle(shadow,.35).fillEllipse(0,10,62,22);g.fillStyle(trunk).fillRect(-6,-2,12,24).fillStyle(0xa56d3d).fillRect(-2,-4,4,22);
-    const silhouette=[{x:-16,y:-51},{x:15,y:-51},{x:15,y:-46},{x:23,y:-46},{x:23,y:-40},{x:29,y:-40},{x:29,y:-31},{x:33,y:-31},{x:33,y:-16},{x:26,y:-16},{x:26,y:-9},{x:18,y:-9},{x:18,y:-4},{x:-19,y:-4},{x:-19,y:-9},{x:-27,y:-9},{x:-27,y:-16},{x:-33,y:-16},{x:-33,y:-31},{x:-29,y:-31},{x:-29,y:-40},{x:-23,y:-40},{x:-23,y:-46},{x:-16,y:-46}];
-    g.fillStyle(canopy).fillPoints(silhouette,true);
-    const innerShape=silhouette.map(point=>({x:point.x*.82,y:-5+(point.y+5)*.82}));g.fillStyle(inner).fillPoints(innerShape,true);
-    g.fillStyle(variant<.5?0x4b9649:0x588f43).fillRect(-17,-36,12,7).fillRect(4,-43,13,7).fillRect(11,-24,12,6).fillRect(-20,-19,11,7).fillRect(-5,-28,12,8).fillRect(-6,-46,7,4);
-    g.fillStyle(0x84c653).fillRect(-14,-34,5,3).fillRect(7,-41,5,3).fillRect(14,-22,4,3).fillRect(-17,-17,4,3).fillRect(-2,-26,5,3);
-    if(fruit)g.fillStyle(0xd84c3e).fillRect(-19,-21,6,6).fillRect(13,-35,6,6).fillRect(1,-13,6,6).fillStyle(0xf6d36a).fillRect(-17,-20,2,2).fillRect(15,-34,2,2).fillRect(3,-12,2,2);
-    c.add(g);
+    oak(this,x,y,fruit);
   }
   private bush(x:number,y:number):void{
     const c=this.add.container(x,y).setDepth(y+10),g=this.add.graphics();
@@ -723,6 +711,19 @@ export class FarmScene extends Phaser.Scene {
     const width=3+level*2,col=24-Math.floor(width/2);
     this.houseView=this.building(col,3,width,4,0xb9573d,0xe3c486,false);
     const details=this.add.graphics();
+    const span=width*TILE_SIZE;
+    details.fillStyle(0x703529,.32).fillRect(12,45,span-24,9);
+    for(let x=16;x<span-14;x+=11)details.fillStyle(0xb36132,.27).fillRect(x,66,2,48);
+    for(const x of [24,span-41]){
+      details.fillStyle(0x743b2a).fillRect(x-5,46,5,20).fillRect(x+20,46,5,20).fillRect(x-4,69,28,7);
+      for(let i=0;i<6;i++){
+        details.fillStyle(0x528438).fillRect(x-3+i*4,65,5,6);
+        details.fillStyle(i%2?0xff7453:0xffec94).fillRect(x-2+i*4,64-i%3,4,4);
+      }
+    }
+    details.fillStyle(0x61362b).fillRect(span/2-14,80,28,39).fillStyle(0xac5737).fillRect(span/2-10,84,20,35);
+    details.fillStyle(0xffce70).fillRect(span/2+5,102,3,3).fillRect(span/2-6,87,12,9);
+    details.fillStyle(0x77412b).fillRect(span/2-1,87,2,9).fillRect(span/2-6,91,12,2);
     if(level>=2)for(const x of [12,width*TILE_SIZE-19])details.fillStyle(0x70432e).fillRect(x,43,7,77).fillStyle(0xd7a561).fillRect(x+2,44,3,72);
     if(level>=3)for(let x=20;x<width*TILE_SIZE-20;x+=28)details.fillStyle(0x70503c).fillRect(x,105,19,8).fillStyle(0x6caa4b).fillRect(x+2,101,15,5).fillStyle(0xf2a766).fillRect(x+5,100,3,3);
     if(level>=4)details.fillStyle(0x674331).fillRect(width*TILE_SIZE-28,-14,18,27).fillStyle(0xb27853).fillRect(width*TILE_SIZE-26,-12,14,22);
@@ -801,6 +802,7 @@ export class FarmScene extends Phaser.Scene {
     this.player=this.add.sprite(this.position.x,this.position.y,'farmer',0).setOrigin(.5,1).setScale(1.5).setDepth(this.position.y);
   }
   update(_time: number, delta: number): void {
+    this.lighting(Date.now());
     for(const [id,target] of this.peerTargets){
       const sprite=this.peers.get(id);if(!sprite)continue;
       if(Date.now()-target.at>15000){sprite.destroy();this.peers.delete(id);this.peerLabels.get(id)?.destroy();this.peerLabels.delete(id);this.peerTargets.delete(id);continue;}
