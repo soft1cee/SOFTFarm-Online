@@ -23,6 +23,9 @@ const adminStatus=document.querySelector<HTMLElement>('#admin-status')!;
 let runtime: typeof import('./startGame') | null = null;
 let enteringGame = false;
 let gameReady = false;
+let welcomeTimer: number|undefined;
+const welcomeHint=document.querySelector<HTMLElement>('.hint')!;
+
 let adminReady = false;
 let routingAuth = false;
 
@@ -41,7 +44,13 @@ async function enterGame(): Promise<void> {
     gameRoot.classList.add('game-fade-in');
     document.body.classList.add('game-ready');
     gameReady = true;
-    window.setTimeout(() => { gate.hidden = true; gate.classList.remove('is-leaving'); }, 520);
+    window.setTimeout(() => {
+      if(!gameReady)return;
+      gate.hidden = true;
+      gate.classList.remove('is-leaving');
+      welcomeHint.hidden=false;
+      welcomeTimer=window.setTimeout(()=>{welcomeHint.hidden=true;},10000);
+    },520);
   } catch (error) {
     enteringGame = false;
     gate.classList.remove('is-leaving');
@@ -89,6 +98,8 @@ form.addEventListener('submit', event => {
 signupButton.addEventListener('click', () => void authenticate('signup'));
 
 function returnToLogin(): void {
+  window.clearTimeout(welcomeTimer);
+  welcomeHint.hidden=true;
   if(gameReady)runtime?.stopGame();
   if(!gameReady&&!adminReady)return;
   gameReady = false;

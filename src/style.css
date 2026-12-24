@@ -208,3 +208,11 @@ body.dashboard-ready{overflow:auto;background:#1c2d23}#admin-dashboard{position:
 @media(max-width:760px) {
   #coop-growth-bonus { top:calc(96px + env(safe-area-inset-top)); font-size:11px; padding:6px 8px; }
 }
+
+.hint[hidden] { display:none; }
+#shop-panel .next-house-card {
+  display:grid; gap:8px; justify-items:start; width:min(100%,400px); padding:16px;
+  border:1px solid #e2c77966; border-radius:12px; background:#20382e;
+}
+.next-house-card > span { font-size:28px; }
+.next-house-card > small { color:#d6e6c1; }

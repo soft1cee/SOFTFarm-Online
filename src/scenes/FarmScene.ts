@@ -518,7 +518,12 @@ export class FarmScene extends Phaser.Scene {
     try{
       const prices=await this.repository.upgradePrices();if(panel.hidden||panel.dataset.mode!=='house')return;
       const next=this.houseLevel+1;
-      content.innerHTML=`<div class="house-levels">${[1,2,3,4,5].map(level=>`<article><span>🏠</span><b>บ้านระดับ ${level}</b><small>${level<=this.houseLevel?'ปลดล็อกแล้ว':'🪙 '+prices['house-'+level]}</small></article>`).join('')}</div><p>เงินของคุณ 🪙 ${this.management.gold}</p>${next<=5?`<button type="button" id="upgrade-house">อัปเกรดระดับ ${next} · 🪙 ${prices['house-'+next]}</button>`:'บ้านระดับสูงสุดแล้ว'}<p id="house-result" role="status"></p>`;
+      const upgrade=next<=5
+        ? `<article class="next-house-card"><span aria-hidden="true">🏠</span><b>บ้านระดับ ${next}</b>
+          <small>บ้านปัจจุบันระดับ ${this.houseLevel} · เงินของคุณ 🪙 ${this.management.gold.toLocaleString('th-TH')}</small>
+          <button type="button" id="upgrade-house">อัปเกรด · 🪙 ${prices['house-'+next].toLocaleString('th-TH')}</button></article>`
+        : '<p>บ้านของคุณอยู่ระดับสูงสุดแล้ว</p>';
+      content.innerHTML=`${upgrade}<p id="house-result" role="status"></p>`;
       const wardrobe=document.createElement('section');
       wardrobe.innerHTML=`<h3>ตัวละคร</h3><div class="house-levels">${(Object.keys(OUTFITS) as Outfit[]).map(id=>{
         const locked=id.startsWith('owner-')&&!this.unlockedOutfits.includes(id);
