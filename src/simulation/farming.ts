@@ -1,4 +1,4 @@
-export type Tool = 'hoe' | 'seed' | 'water' | 'harvest' | 'feed';
+export type Tool = 'hoe' | 'seed' | 'water' | 'harvest' | 'feed' | 'steal';
 export type CropStage = 'seed' | 'sprout' | 'growing' | 'ready';
 export type CropId = 'turnip' | 'carrot' | 'potato' | 'tomato' | 'pumpkin';
 export type HoeId = 'stone' | 'iron' | 'diamond';
@@ -8,7 +8,7 @@ export interface CropRuntimeConfig { seedPrice: number; sellPrice: number; growt
 export type CropRuntimeCatalog = Record<CropId, CropRuntimeConfig>;
 export interface CropLevelConfig { seedPrice: number; sellPrice: number; growthMinutes: number; yieldMultiplier: number }
 export type CropLevelCatalog = Record<string, CropLevelConfig>;
-export interface Plot { col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: CropId | null; cropLevel: number | null }
+export interface Plot { col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: CropId | null; cropLevel: number | null; plantedBy?:string }
 export interface Inventory { seeds: Record<string, number>; harvest: Record<string, number> }
 export const CROPS: CropDefinition[] = [
   { id: 'potato', name: 'มันฝรั่ง', baseGrowthMs: 180_000, baseSeedPrice: 28, baseSellPrice: 48 },
@@ -76,6 +76,7 @@ export class FarmingState {
     return 'seed';
   }
   use(col: number, row: number, now: number): void {
+    if(this.activeTool==='steal'||this.activeTool==='feed')return;
     const key = this.key(col, row); let plot = this.plots.get(key);
     if (this.activeTool === 'hoe') {
       if (plot?.tilled) { this.message = 'ช่องนี้พรวนแล้ว'; return; }
