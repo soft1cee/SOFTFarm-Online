@@ -1,3 +1,4 @@
+import {pens} from './valley';
 import Phaser from 'phaser';
 import { MAP_HEIGHT as H, MAP_WIDTH as W } from './topDown';
 
@@ -12,13 +13,12 @@ export function landscape(scene:Phaser.Scene,road:(x:number,y:number)=>boolean,b
   const rect=(x:number,y:number,w:number,h:number,color:string)=>{
     ctx.fillStyle=color;ctx.fillRect(Math.floor(x),Math.floor(y),w,h);
   };
+  const zones=Object.values(pens);
   for(let y=0;y<H;y+=4)for(let x=0;x<W;x+=4){
     const col=x>>5,row=y>>5;
     if(bed(col,row))continue;
     const wave=Math.sin(x/64+y/85)+Math.sin(y/41-x/105)+Math.sin(x/123-y/33);
-    const lane=x>=920&&x<46*32&&[11,23,35].some(r=>Math.abs(y-r*32-16-24*Math.sin((x-944)*Math.PI/264))<19+wave*2);
-    const trail=lane||(y>704&&y<1160&&Math.abs(x-931-35*Math.sin((y-704)/88))<24);
-    if(road(col,row)||trail){
+    if(road(col,row)){
       rect(x,y,4,4,rand()<.09?'#eabb73':'#deb06a');
       const u=(x+(y%24<12?8:0))%20,v=y%12;
       if(u<16&&Math.sin((x-u)*17+(y-v)*.7)>.08){
@@ -27,9 +27,9 @@ export function landscape(scene:Phaser.Scene,road:(x:number,y:number)=>boolean,b
       }
       continue;
     }
-    const pen=col>=46&&col<=61&&row>=6&&row<=40;
+    const pen=zones.find(p=>col>=p.left&&col<p.left+16&&row>=p.top&&row<=p.bottom);
     const shade=wave+rand()*.8;
-    const base=pen?(row<=16?'#96bf5a':row<=28?'#abbd56':'#77b663'):
+    const base=pen?(row<=14?'#96bf5a':row<=27?'#abbd56':'#77b663'):
       shade< -1.5?'#539749':shade<-.45?'#69ab49':shade<1?'#80bb4e':shade<2?'#90c34e':'#a1ca57';
     rect(x,y,4,4,base);
     if(rand()<.085){
@@ -44,7 +44,7 @@ export function landscape(scene:Phaser.Scene,road:(x:number,y:number)=>boolean,b
     if(x<64||x>=W-64||y<64||y>=H-64)rect(x,y,4,4,'#103d39aa');
   }
   // Sunflower drifts, in clusters with open walking space.
-  for(const [cx,cy] of [[680,460],[847,605],[1080,490],[1230,665],[1120,900],[650,1030],[184,1160],[2180,730],[2290,1050],[1290,1220]]){
+  for(const [cx,cy] of [[354,460],[366,655],[1050,380],[1250,370],[1070,900],[650,915],[184,1160],[2180,415],[2290,1050],[1290,1220]]){
     for(let i=0;i<38;i++){
       const x=cx+(rand()+rand()-1)*88,y=cy+(rand()+rand()-1)*48;
       rect(x-5,y,13,3,'#37693866');rect(x,y-12,3,13,'#407d37');
@@ -90,7 +90,7 @@ export function daylight(scene:Phaser.Scene,house:()=>Phaser.GameObjects.Contain
   }
   const glow=(x:number,y:number)=>scene.add.image(x,y,'warm-light').setDepth(H+201).setBlendMode(Phaser.BlendModes.ADD);
   const windows=[glow(0,0),glow(0,0)];
-  const lamps=[[180,220],[560,220],[989,220],[1378,220],[677,699],[865,697],[1376,540],[1376,926],[1376,1290],[568,870],[2010,220]].map(([x,y])=>{
+  const lamps=[[389,280],[693,280],[947,280],[1378,280],[900,539],[898,770],[1450,449],[1788,785],[1430,1180],[1070,765]].map(([x,y])=>{
     const g=scene.add.graphics().setDepth(y);
     g.fillStyle(0x452f2b).fillRect(x-4,y-38,8,39).fillRect(x-9,y-48,18,18).fillRect(x-12,y-50,24,4);
     g.fillStyle(0xbd7841).fillRect(x-2,y-30,3,28).fillRect(x-6,y-55,12,5);
@@ -112,7 +112,7 @@ export function daylight(scene:Phaser.Scene,house:()=>Phaser.GameObjects.Contain
     const amber=Math.max(0,1-Math.abs(sun)*2.8);
     veil.setFillStyle(Phaser.Display.Color.GetColor(20+205*amber,33+63*amber,80-36*amber)).setAlpha(.62*night+.08*amber);
     rays.setAlpha(Math.max(0,sun)*.6+amber*.8);
-    if(home)windows.forEach((light,i)=>light.setPosition(home.x+(i?2*(24.5*32-home.x)-31:34),home.y+56).setAlpha(night*.85));
+    if(home)windows.forEach((light,i)=>light.setPosition(home.x+(i?2*(25.5*32-home.x)-31:34),home.y+56).setAlpha(night*.85));
     for(const [lamp,pool] of lamps){lamp.setAlpha(night);pool.setAlpha(night*.53);}
     clock.textContent=(night>.65?'🌙 ':amber>.25?'🌅 ':'☀️ ')+[Math.floor(minute/60),minute%60].map(v=>String(v).padStart(2,'0')).join(':');
   };

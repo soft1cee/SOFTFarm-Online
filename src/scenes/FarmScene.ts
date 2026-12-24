@@ -9,13 +9,10 @@ import { supabase } from '../services/supabase';
 import { normalizeFarmSnapshot } from '../services/normalizeFarm';
 import { toolSlots } from '../ui/toolSlots';
 import { setupAccountTabs } from '../ui/accountTabs';
+import '../ui/touchLayout.css';
 
 type TouchDirection = 'up'|'down'|'left'|'right';
-const ANIMAL_PENS:Record<AnimalKind,{top:number;bottom:number;label:string;icon:string}>= {
-  chicken:{top:6,bottom:16,label:'เล้าไก่',icon:'chicken'},
-  pig:{top:18,bottom:28,label:'คอกหมู',icon:'pig'},
-  cow:{top:30,bottom:40,label:'คอกวัว',icon:'cow'},
-};
+import {pens as ANIMAL_PENS,plotAddress,plotPoint,road,cottage,lake} from '../world/valley';
 
 export class FarmScene extends Phaser.Scene {
   private lighting!:(now:number)=>void;
@@ -382,7 +379,7 @@ export class FarmScene extends Phaser.Scene {
   }
   private snapshot():FarmSnapshot {return {version:1,houseLevel:this.houseLevel,gold:this.management.gold,level:this.management.level,exp:this.management.exp,seeds:this.farm.seedCount('turnip-lv1'),turnips:this.farm.productCount('turnip'),seedInventory:{...this.farm.inventory.seeds},harvestInventory:{...this.farm.inventory.harvest},selectedSeedId:this.farm.selectedSeedId,selectedFeedKind:this.selectedFeedKind,activeTool:this.farm.activeTool,hoeId:this.farm.hoeId,hoeUses:this.farm.hoeUses,hoeInventory:[...this.farm.hoeInventory],hoeCharges:{...this.farm.hoeCharges},animalZoneUnlocked:this.management.animalZoneUnlocked,animalZonesUnlocked:{...this.management.animalZonesUnlocked},player:{...this.position},animals:this.management.animals.map(a=>({...a})),queue:this.management.queue.map(o=>({...o})),plots:[...this.farm.plots.values()].map(plot=>({...plot}))};}
   private restore(snapshot:FarmSnapshot):void {
-    snapshot=normalizeFarmSnapshot(snapshot,tileToWorld(23,8));
+    snapshot=normalizeFarmSnapshot(snapshot,tileToWorld(25,9));
     const level=Math.max(1,Math.min(5,Math.trunc(snapshot.houseLevel??1)));if(level!==this.houseLevel){this.houseLevel=level;this.drawHouse();}
     if(snapshot.version!==1||!Number.isFinite(snapshot.gold)||!Number.isFinite(snapshot.level)||!Number.isFinite(snapshot.exp)||!Number.isInteger(snapshot.seeds)||!Number.isInteger(snapshot.turnips)||!Array.isArray(snapshot.plots)||!snapshot.player||!Number.isFinite(snapshot.player.x)||!Number.isFinite(snapshot.player.y)||!Array.isArray(snapshot.animals)||!Array.isArray(snapshot.queue))throw new Error('Farm save data is invalid.');
     this.management.gold=Math.max(0,snapshot.gold);this.management.level=Math.max(1,snapshot.level);this.management.exp=Math.max(0,snapshot.exp);this.management.animalZonesUnlocked={chicken:snapshot.animalZonesUnlocked?.chicken??snapshot.animalZoneUnlocked===true,pig:snapshot.animalZonesUnlocked?.pig??false,cow:snapshot.animalZonesUnlocked?.cow??false};this.management.animals.splice(0,this.management.animals.length,...snapshot.animals.filter(a=>['chicken','pig','cow'].includes(a.kind)&&Number.isFinite(a.id)));this.management.queue.splice(0,this.management.queue.length,...snapshot.queue.filter(o=>['bread','chicken-feed','pig-feed','cow-feed'].includes(o.item)&&Number.isFinite(o.startedAt)&&Number.isFinite(o.durationMs)));this.farm.inventory.seeds={...(snapshot.seedInventory??{'turnip-lv1':Math.max(0,snapshot.seeds)})};const harvest={...(snapshot.harvestInventory??{'turnip':Math.max(0,snapshot.turnips)})};for(const crop of CROPS)for(let level=1;level<=5;level++){const legacyId=`${crop.id}-lv${level}`;if(harvest[legacyId]){harvest[crop.id]=(harvest[crop.id]??0)+Math.max(0,harvest[legacyId]!);delete harvest[legacyId];}}this.farm.inventory.harvest=harvest;if(snapshot.selectedSeedId&&SEEDS.some(seed=>seed.id===snapshot.selectedSeedId))this.farm.selectedSeedId=snapshot.selectedSeedId;if(snapshot.selectedFeedKind&&['chicken','pig','cow'].includes(snapshot.selectedFeedKind))this.selectedFeedKind=snapshot.selectedFeedKind;if(snapshot.activeTool&&['hoe','seed','water','harvest','feed','steal'].includes(snapshot.activeTool))this.farm.activeTool=snapshot.activeTool;
@@ -392,7 +389,10 @@ export class FarmScene extends Phaser.Scene {
     if(!this.farm.hoeInventory.includes(hoeId))this.farm.hoeInventory.push(hoeId);
     this.farm.hoeCharges={stone:0,iron:0,diamond:0};
     for(const id of this.farm.hoeInventory){const saved=snapshot.hoeCharges?.[id],fallback=id===hoeId?snapshot.hoeUses??HOES[id].capacity:HOES[id].capacity;this.farm.hoeCharges[id]=Math.max(0,Math.min(HOES[id].capacity,Number.isFinite(saved)?saved!:fallback));}
-    this.farm.hoeUses=this.farm.hoeCharges[hoeId];this.farm.plots.clear();for(const view of this.plotViews.values())view.destroy();this.plotViews.clear();this.plotStages.clear();this.position={x:Phaser.Math.Clamp(snapshot.player.x+this.movementBeforeFarmReady.x,2*TILE_SIZE+12,MAP_WIDTH-2*TILE_SIZE-12),y:Phaser.Math.Clamp(snapshot.player.y+this.movementBeforeFarmReady.y,2*TILE_SIZE+12,MAP_HEIGHT-2*TILE_SIZE-12)};this.movementBeforeFarmReady={x:0,y:0};this.player.setPosition(this.position.x,this.position.y);
+    this.farm.hoeUses=this.farm.hoeCharges[hoeId];this.farm.plots.clear();for(const view of this.plotViews.values())view.destroy();this.plotViews.clear();this.plotStages.clear();this.position={x:Phaser.Math.Clamp(snapshot.player.x+this.movementBeforeFarmReady.x,2*TILE_SIZE+12,MAP_WIDTH-2*TILE_SIZE-12),y:Phaser.Math.Clamp(snapshot.player.y+this.movementBeforeFarmReady.y,2*TILE_SIZE+12,MAP_HEIGHT-2*TILE_SIZE-12)};this.movementBeforeFarmReady={x:0,y:0};
+    const {x,y}=this.position;
+    if(this.blockers.some(b=>x+8>b.x&&x-8<b.x+b.width&&y+2>b.y&&y-14<b.y+b.height))this.position=tileToWorld(25,9);
+    this.player.setPosition(this.position.x,this.position.y);
     for(const plot of snapshot.plots){if(!Number.isInteger(plot.col)||!Number.isInteger(plot.row)||!this.isCropTile(plot.col,plot.row)||typeof plot.tilled!=='boolean'||(plot.plantedAt!==null&&!Number.isFinite(plot.plantedAt)))continue;const cropId=plot.cropId==='carrot'||plot.cropId==='potato'||plot.cropId==='tomato'||plot.cropId==='pumpkin'?plot.cropId:'turnip';this.farm.plots.set(`${plot.col},${plot.row}`,{...plot,cropId:plot.cropId?cropId:null,cropLevel:plot.plantedAt===null?null:plot.cropLevel??1});this.drawPlot(plot.col,plot.row);}this.refreshHud();
   }
 
@@ -510,14 +510,14 @@ export class FarmScene extends Phaser.Scene {
     const at = pointer ? this.cameras.main.getWorldPoint(pointer.x,pointer.y) : this.position;
     if(!this.coopGuest&&this.farm.activeTool==='harvest'&&this.interactWithAnimal(at.x,at.y,'harvest',pointer!==undefined))return;
     if(this.coopOwner&&this.farm.activeTool!=='feed'){
-      const tile=worldToTile(at.x,at.y),tool=this.farm.activeTool;
+      const tile=plotAddress(at.x,at.y),tool=this.farm.activeTool;
       if(!this.isCropTile(tile.x,tile.y)||!['hoe','seed','water','harvest','steal'].includes(tool))return;
       void this.performCoopAction(this.coopOwner,tool,tile.x,tile.y);
       return;
     }
     if(this.farm.activeTool==='steal')return;
     if(this.farm.activeTool==='feed'){if(!this.coopGuest)this.interactWithAnimal(at.x,at.y,'feed',pointer!==undefined);return;}
-    const tile = worldToTile(at.x,at.y);
+    const tile = plotAddress(at.x,at.y);
     if(this.farm.activeTool==='seed'&&!this.farm.get(tile.x,tile.y)?.plantedAt&&[...this.farm.plots.values()].filter(plot=>plot.plantedAt!==null).length>=18){this.farm.message='ปลูกได้สูงสุด 18 ช่องต่อฟาร์ม';this.refreshHud();return;}
     if(!this.isCropTile(tile.x,tile.y)){this.farm.message='ใช้เครื่องมือปลูกได้เฉพาะในเขตแปลงผัก';this.refreshHud();return;}
     const before=this.farm.get(tile.x,tile.y),wasUnwatered=before?.plantedAt!==null&&before?.wateredAt===null&&this.farm.activeTool==='water';
@@ -561,7 +561,7 @@ export class FarmScene extends Phaser.Scene {
   private playToolFx(tool:Tool,col:number,row:number):void {
     if(tool==='water'){this.playWateringFx(col,row);return;}
     if(tool!=='seed'&&tool!=='harvest'&&tool!=='steal')return;
-    const p=tileToWorld(col,row),fx=this.add.text(p.x,p.y-8,tool==='seed'?'🌱':'✨',{fontSize:'18px'}).setOrigin(.5).setDepth(p.y+30);
+    const p=plotPoint(col,row),fx=this.add.text(p.x,p.y-8,tool==='seed'?'🌱':'✨',{fontSize:'18px'}).setOrigin(.5).setDepth(p.y+30);
     this.tweens.add({targets:fx,y:p.y-30,alpha:0,duration:500,onComplete:()=>fx.destroy()});
   }
   private notifyItems(before:Record<string,number>):void{
@@ -590,7 +590,7 @@ export class FarmScene extends Phaser.Scene {
   private updateHoveredCrop(pointer: Phaser.Input.Pointer | undefined): void {
     const tooltip=document.querySelector<HTMLElement>('#crop-tooltip');if(!tooltip)return;
     if(!pointer){if(this.hoveredAnimal!==null){this.renderAnimalTooltip(tooltip,Date.now());return;}this.renderCropTooltip(Date.now());return;}
-    const world=this.cameras.main.getWorldPoint(pointer.x,pointer.y),tile=worldToTile(world.x,world.y),plot=this.farm.get(tile.x,tile.y);
+    const world=this.cameras.main.getWorldPoint(pointer.x,pointer.y),tile=plotAddress(world.x,world.y),plot=this.farm.get(tile.x,tile.y);
     this.hoveredAnimal=null;
     for(const [id,view] of this.animalViews){if(Phaser.Math.Distance.Between(world.x,world.y,view.x,view.y)<27){this.hoveredAnimal=id;break;}}
     if(this.hoveredAnimal!==null){this.hoveredPlot=null;const rect=this.game.canvas.getBoundingClientRect();tooltip.hidden=false;tooltip.style.left=`${Math.min(rect.left+pointer.x+16,window.innerWidth-200)}px`;tooltip.style.top=`${Math.min(rect.top+pointer.y+16,window.innerHeight-85)}px`;this.renderAnimalTooltip(tooltip,Date.now());return;}
@@ -620,7 +620,7 @@ export class FarmScene extends Phaser.Scene {
   private formatDuration(ms:number):string {const total=Math.ceil(ms/1000),minutes=Math.floor(total/60),seconds=total%60;return minutes?`${minutes}:${String(seconds).padStart(2,'0')}`:`${seconds} วิ`;}
 
   private playWateringFx(col:number,row:number):void {
-    const p=tileToWorld(col,row),depth=p.y+8,ring=this.add.graphics().lineStyle(2,0x9ee9ff,.95).strokeCircle(0,0,6).setPosition(p.x,p.y+3).setDepth(depth);
+    const p=plotPoint(col,row),depth=p.y+8,ring=this.add.graphics().lineStyle(2,0x9ee9ff,.95).strokeCircle(0,0,6).setPosition(p.x,p.y+3).setDepth(depth);
     this.tweens.add({targets:ring,scale:3.4,alpha:0,duration:520,ease:'Cubic.Out',onComplete:()=>ring.destroy()});
     const drop=this.add.text(p.x,p.y-3,'💧',{fontSize:'15px'}).setOrigin(.5).setDepth(depth+1);
     this.tweens.add({targets:drop,y:p.y-24,alpha:0,duration:680,ease:'Sine.Out',onComplete:()=>drop.destroy()});
@@ -632,7 +632,7 @@ export class FarmScene extends Phaser.Scene {
   }
   private drawPlot(col:number,row:number):void {
     const key=`${col},${row}`,plot=this.farm.get(col,row);this.plotViews.get(key)?.destroy();this.plotViews.delete(key);this.plotStages.delete(key);if(!plot)return;
-    const p=tileToWorld(col,row),container=this.add.container(p.x,p.y).setDepth(p.y+1),soil=this.add.graphics();
+    const p=plotPoint(col,row),container=this.add.container(p.x,p.y).setDepth(p.y+1),soil=this.add.graphics();
     soil.fillStyle(0x77513a).fillRect(-14,-14,28,28).lineStyle(2,0xb88752).strokeRect(-14,-14,28,28);
     for(let i=0;i<5;i++)soil.fillStyle(i%2?0x5f402f:0x93613e).fillRect(-11+i*5,-10+(i%2)*5,3,2);
     container.add(soil);
@@ -641,7 +641,14 @@ export class FarmScene extends Phaser.Scene {
   }
   private drawPlantModel(g:Phaser.GameObjects.Graphics,crop:string,stage:CropStage|null):void{
     const size=stage==='ready'?1:stage==='growing'?.8:stage==='sprout'?.55:.25;
-    const h=Math.round(15*size);
+    const h=Math.round(17*size);
+    g.fillStyle(0x422d28,.45).fillEllipse(0,7,25*size,8*size);
+    for(const side of [-1,1])for(let i=0;i<3;i++){
+      const x=side*(4+i*3)*size,y=2-h+i*4*size;
+      g.fillStyle(0x224b37).fillEllipse(x,y,10*size,9*size)
+        .fillStyle(i===1?0x82bf38:0x58a342).fillEllipse(x,y-2,9*size,7*size)
+        .fillStyle(0xc0e958).fillRect(x-2,y-4,4*size,2*size);
+    }
     g.fillStyle(0x315d35).fillRect(-2,1-h,4,h+5);
     if(crop==='carrot'){
       g.fillStyle(0x4e9d48).fillRect(-8,-h+2,6,4).fillRect(2,-h-3,5,5);
@@ -659,14 +666,25 @@ export class FarmScene extends Phaser.Scene {
       g.fillStyle(0x5ba34d).fillEllipse(-5,-h+2,8,5).fillEllipse(5,-h,8,5);
       if(stage==='ready')g.fillStyle(0xf0dfbb).fillEllipse(0,3,11,8).fillStyle(0xb98bb9).fillRect(-4,-1,8,3);
     }
-    g.fillStyle(0x9ac95b).fillRect(-4,-h,3,2);
+    g.fillStyle(0xc5ec6a).fillRect(-4,-h,3,2);
+    if(stage==='growing')g.fillStyle(0xffefb6).fillRect(-6,-h-2,4,4).fillRect(5,-h+3,4,4);
+    if(stage!=='ready')return;
+    if(crop==='pumpkin'){
+      for(const x of [-6,6,0])g.fillStyle(0xb34e1f).fillEllipse(x,2,10,15).fillStyle(0xff9221).fillEllipse(x,1,8,13).fillStyle(0xffcf42).fillRect(x-2,-4,3,4);
+      g.fillStyle(0x52652a).fillRect(-1,-9,4,5);
+    }else if(crop==='tomato'){
+      for(const [x,y] of [[-7,-3],[6,-7],[3,3]])g.fillStyle(0xa02f24).fillCircle(x,y,6).fillStyle(0xff5336).fillCircle(x,y-1,5).fillStyle(0xffc588).fillRect(x-3,y-4,3,2).fillStyle(0x49842b).fillRect(x-2,y-7,5,3);
+    }else if(crop==='turnip'){
+      g.fillStyle(0xfff1ca).fillCircle(0,3,8).fillTriangle(-3,9,4,8,0,14).fillStyle(0xd38ac2).fillEllipse(0,-1,16,7).fillStyle(0xffc7e4).fillRect(-5,-3,5,2);
+    }else if(crop==='carrot'){
+      g.fillStyle(0xff8824).fillTriangle(-8,-3,8,-3,0,13).fillStyle(0xffcd55).fillRect(-5,-2,8,3).fillRect(-2,5,4,2);
+    }else for(const x of [-6,6])g.fillStyle(0x925027).fillCircle(x,4,7).fillStyle(0xe7ae59).fillCircle(x,3,6).fillStyle(0xffdf89).fillRect(x-4,0,5,2).fillStyle(0x996336).fillRect(x+1,4,2,2);
   }
   private drawGround():void{
     const g=this.add.graphics();
     const hash=(x:number,y:number,n:number)=>Math.abs(Math.sin(x*127.1+y*311.7+n*74.7)*43758.5453)%1;
-    const path=(x:number,y:number)=>(y>=7&&y<=8&&x>=2&&x<=MAP_COLUMNS-3)||(x>=23&&x<=24&&y>=8&&y<=30)||(x>=18&&x<=19&&y>=9&&y<=22)||(x>=28&&x<=29&&y>=9&&y<=22)||(y>=MAP_ROWS-3&&y<=MAP_ROWS-2&&x>=2&&x<=MAP_COLUMNS-3)||((y===13||y===17)&&x>=4&&x<=16)||(x===10&&y>=10&&y<=20);
     for(let row=0;row<MAP_ROWS;row++)for(let col=0;col<MAP_COLUMNS;col++){
-      if(!this.isCropTile(col,row))continue;
+      if(!this.isCropTile(col-10,row-3))continue;
       const x=col*TILE_SIZE,y=row*TILE_SIZE;
       g.fillStyle(hash(col,row,1)<.5?0x87573a:0x95613f).fillRect(x,y,TILE_SIZE,TILE_SIZE);
       for(const dy of [7,17,27])g.fillStyle(0x5d3d2d).fillRect(x+3,y+dy,26,2).fillStyle(0xbf8450).fillRect(x+4,y+dy+2,24,1);
@@ -675,25 +693,25 @@ export class FarmScene extends Phaser.Scene {
     // into one texture so Phaser renders a single image instead of replaying
     // the full Graphics command buffer on every frame.
     g.generateTexture('farm-ground',MAP_WIDTH,MAP_HEIGHT);
-    landscape(this,path,(x,y)=>this.isCropTile(x,y));
+    landscape(this,road,(x,y)=>this.isCropTile(x-10,y-3));
     g.destroy();
     this.add.image(0,0,'farm-ground').setOrigin(0).setDepth(-1);
   }
 
   private drawDecor():void{
-    this.drawPond();
-    for(let x=0;x<MAP_WIDTH;x+=49){this.tree(x,34+Math.round(14*Math.sin(x)));this.tree(x+22,MAP_HEIGHT+12); }
-    for(let col=3;col<MAP_COLUMNS-3;col+=2){this.bush(col*TILE_SIZE+16,3*TILE_SIZE+19);if(col<46)this.bush(col*TILE_SIZE+16,(MAP_ROWS-5)*TILE_SIZE+18);}
-    for(let row=5;row<MAP_ROWS-5;row+=3){this.bush(3*TILE_SIZE+17,row*TILE_SIZE+18);if(row<6||row>40)this.bush((MAP_COLUMNS-4)*TILE_SIZE+17,row*TILE_SIZE+18);}
-    const forest:[number,number][]=[[2,3],[5,2],[9,2],[14,3],[18,2],[29,2],[34,3],[40,2],[45,4],[53,3],[58,3],[2,8],[2,13],[2,18],[2,24],[4,29],[9,30],[16,30],[30,30],[38,30],[45,27],[45,21],[45,15],[45,9],[2,33],[7,35],[13,32],[22,35],[31,37],[39,34],[44,34],[5,39],[16,39],[27,33],[38,39],[44,39],[17,5],[31,5],[6,25],[17,25],[31,25],[40,25]];
-    for(const [col,row] of forest){const p=tileToWorld(col,row);this.tree(p.x,p.y);this.blockers.push({x:p.x-12,y:p.y-6,width:24,height:26});}
-    for(const [col,row] of [[36,5],[39,5],[42,5],[36,6],[41,6],[8,34],[34,36]]){const p=tileToWorld(col,row);this.tree(p.x,p.y,true);this.blockers.push({x:p.x-12,y:p.y-6,width:24,height:26});}
-    for(let col=66;col<=76;col+=5)for(let row=12;row<=38;row+=7){const p=tileToWorld(col+(row%2),row);this.tree(p.x,p.y,(col+row)%3===0);this.blockers.push({x:p.x-12,y:p.y-6,width:24,height:26});}
+    this.blockers.push(...lake(this));
+    for(let x=0;x<MAP_WIDTH;x+=53){oak(this,x,38+Math.round(14*Math.sin(x)),false);oak(this,x+22,MAP_HEIGHT+32,false);}
+    // Group trees around the meadows and leave the farm lanes unobstructed.
+    for(const [cx,cy,r] of [[5,5,3],[14,5,3],[38,5,3],[70,7,5],[5,18,2],[9,31,5],[22,34,5],[37,33,4],[51,19,3],[69,35,5],[76,23,2]]){
+      for(let i=0;i<r*3;i++){
+        const a=i*2.4,d=Math.sqrt(i/(r*3))*r;
+        const x=Math.round((cx+Math.cos(a)*d)*32),y=Math.round((cy+Math.sin(a)*d)*32);
+        if(road(x>>5,y>>5)||road(x>>5,(y>>5)-1))continue;
+        oak(this,x,y,i%4===0);this.bush(x+28,y+12);
+        this.blockers.push({x:x-12,y:y-6,width:24,height:26});
+      }
+    }
     this.drawGardenFence();this.drawAnimalPen();
-    for(const [col,row] of [[6,6],[8,6],[13,6],[34,6],[36,6],[42,6],[20,24],[23,25],[5,26],[17,26]]){const p=tileToWorld(col,row);this.flower(p.x,p.y);}
-  }
-  private tree(x:number,y:number,fruit=false):void{
-    oak(this,x,y,fruit);
   }
   private bush(x:number,y:number):void{
     const c=this.add.container(x,y).setDepth(y+10),g=this.add.graphics();
@@ -708,28 +726,10 @@ export class FarmScene extends Phaser.Scene {
     this.houseView?.destroy();
     if(this.houseBlocker){const i=this.blockers.indexOf(this.houseBlocker);if(i>=0)this.blockers.splice(i,1);}
     const level=this.coopGuest?this.guestHouseLevel:this.houseLevel;
-    const width=3+level*2,col=24-Math.floor(width/2);
-    this.houseView=this.building(col,3,width,4,0xb9573d,0xe3c486,false);
-    const details=this.add.graphics();
-    const span=width*TILE_SIZE;
-    details.fillStyle(0x703529,.32).fillRect(12,45,span-24,9);
-    for(let x=16;x<span-14;x+=11)details.fillStyle(0xb36132,.27).fillRect(x,66,2,48);
-    for(const x of [24,span-41]){
-      details.fillStyle(0x743b2a).fillRect(x-5,46,5,20).fillRect(x+20,46,5,20).fillRect(x-4,69,28,7);
-      for(let i=0;i<6;i++){
-        details.fillStyle(0x528438).fillRect(x-3+i*4,65,5,6);
-        details.fillStyle(i%2?0xff7453:0xffec94).fillRect(x-2+i*4,64-i%3,4,4);
-      }
-    }
-    details.fillStyle(0x61362b).fillRect(span/2-14,80,28,39).fillStyle(0xac5737).fillRect(span/2-10,84,20,35);
-    details.fillStyle(0xffce70).fillRect(span/2+5,102,3,3).fillRect(span/2-6,87,12,9);
-    details.fillStyle(0x77412b).fillRect(span/2-1,87,2,9).fillRect(span/2-6,91,12,2);
-    if(level>=2)for(const x of [12,width*TILE_SIZE-19])details.fillStyle(0x70432e).fillRect(x,43,7,77).fillStyle(0xd7a561).fillRect(x+2,44,3,72);
-    if(level>=3)for(let x=20;x<width*TILE_SIZE-20;x+=28)details.fillStyle(0x70503c).fillRect(x,105,19,8).fillStyle(0x6caa4b).fillRect(x+2,101,15,5).fillStyle(0xf2a766).fillRect(x+5,100,3,3);
-    if(level>=4)details.fillStyle(0x674331).fillRect(width*TILE_SIZE-28,-14,18,27).fillStyle(0xb27853).fillRect(width*TILE_SIZE-26,-12,14,22);
-    if(level>=5)for(const x of [30,width*TILE_SIZE-45])details.fillStyle(0x70432e).fillRect(x,3,15,21).fillStyle(0x8dc1bd).fillRect(x+3,6,9,12).fillStyle(0xe5bd75).fillRect(x+6,6,2,12);
-    this.houseView.add(details);
-    this.houseBlocker={x:col*TILE_SIZE,y:3*TILE_SIZE+12,width:width*TILE_SIZE,height:3*TILE_SIZE+20};
+    const span=(3+level*2)*32,x=816-span/2,y=128;
+    this.houseView=this.add.container(x,y).setDepth(y+128);
+    const art=this.add.graphics();cottage(art,span,level);this.houseView.add([art,this.add.rectangle(0,-4,span,132,0,0).setOrigin(0)]);
+    this.houseBlocker={x,y:y+12,width:span,height:116};
     this.blockers.push(this.houseBlocker);
   }
   private building(col:number,row:number,w:number,h:number,roof:number,wall:number,barn:boolean):Phaser.GameObjects.Container{
@@ -753,19 +753,20 @@ export class FarmScene extends Phaser.Scene {
     }
   }
   private drawGardenFence():void{
-    this.drawFence(3,9,17,9);this.drawFence(3,21,17,21);
-    this.drawFence(3,9,3,21);this.drawFence(17,9,17,13);this.drawFence(17,16,17,21);
-    this.blockers.push({x:3*TILE_SIZE,y:9*TILE_SIZE,width:14*TILE_SIZE,height:7},{x:3*TILE_SIZE,y:21*TILE_SIZE,width:14*TILE_SIZE,height:7},{x:3*TILE_SIZE,y:9*TILE_SIZE,width:7,height:12*TILE_SIZE},{x:17*TILE_SIZE,y:9*TILE_SIZE,width:7,height:5*TILE_SIZE},{x:17*TILE_SIZE,y:16*TILE_SIZE,width:7,height:5*TILE_SIZE});
+    this.drawFence(13,12,27,12);this.drawFence(13,24,27,24);
+    this.drawFence(13,12,13,24);this.drawFence(27,12,27,16);this.drawFence(27,19,27,24);
+    for(const [x,y,w,h] of [[13,12,15,1],[13,24,15,1],[13,12,1,13],[27,12,1,5],[27,19,1,6]])
+      this.blockers.push({x:x*32,y:y*32,width:w*32,height:h*32});
   }
   private drawAnimalPen():void{
-    for(const kind of ['chicken','pig','cow'] as const){const zone=ANIMAL_PENS[kind],left=46,right=62,top=zone.top,bottom=zone.bottom,gate=top+5;
-      this.building(48,top+1,4,3,kind==='chicken'?0x9f5638:kind==='pig'?0x7e4d42:0x8d4336,kind==='chicken'?0xe0b96d:kind==='pig'?0xc58b75:0xe6dfc9,true);
+    for(const kind of ['chicken','pig','cow'] as const){const zone=ANIMAL_PENS[kind],left=zone.left,right=left+16,top=zone.top,bottom=zone.bottom,gate=top+5;
+      this.building(left+2,top+1,4,3,kind==='chicken'?0x9f5638:kind==='pig'?0x7e4d42:0x8d4336,kind==='chicken'?0xe0b96d:kind==='pig'?0xc58b75:0xe6dfc9,true);
       this.drawFence(left,top,right,top);this.drawFence(left,bottom,right,bottom);this.drawFence(left,top,left,gate-1);this.drawFence(left,gate+2,left,bottom);this.drawFence(right,top,right,bottom);
       const gateBlocker:Rect={x:left*TILE_SIZE,y:gate*TILE_SIZE,width:7,height:2*TILE_SIZE};this.animalGateBlockers[kind]=gateBlocker;
-      this.blockers.push({x:48*TILE_SIZE,y:(top+1)*TILE_SIZE+12,width:4*TILE_SIZE,height:2*TILE_SIZE+20},{x:left*TILE_SIZE,y:top*TILE_SIZE,width:(right-left)*TILE_SIZE,height:7},{x:left*TILE_SIZE,y:bottom*TILE_SIZE,width:(right-left)*TILE_SIZE,height:7},{x:left*TILE_SIZE,y:top*TILE_SIZE,width:7,height:(gate-top)*TILE_SIZE},gateBlocker,{x:left*TILE_SIZE,y:(gate+2)*TILE_SIZE,width:7,height:(bottom-gate-2)*TILE_SIZE},{x:right*TILE_SIZE,y:top*TILE_SIZE,width:7,height:(bottom-top)*TILE_SIZE});
-      const trough=this.add.graphics().setDepth((bottom-2)*TILE_SIZE+18);trough.fillStyle(0x543c2b).fillRoundedRect(58*TILE_SIZE,bottom* TILE_SIZE-3*TILE_SIZE,38,18,4).fillStyle(0x9a7040).fillRoundedRect(58*TILE_SIZE+3,bottom*TILE_SIZE-3*TILE_SIZE+3,32,12,3).fillStyle(kind==='chicken'?0xd5b65d:kind==='pig'?0x9bc2cf:0xf0e9d2).fillRoundedRect(58*TILE_SIZE+7,bottom*TILE_SIZE-3*TILE_SIZE+6,24,5,2);
+      this.blockers.push({x:(left+2)*TILE_SIZE,y:(top+1)*TILE_SIZE+12,width:4*TILE_SIZE,height:2*TILE_SIZE+20},{x:left*TILE_SIZE,y:top*TILE_SIZE,width:(right-left)*TILE_SIZE,height:7},{x:left*TILE_SIZE,y:bottom*TILE_SIZE,width:(right-left)*TILE_SIZE,height:7},{x:left*TILE_SIZE,y:top*TILE_SIZE,width:7,height:(gate-top)*TILE_SIZE},gateBlocker,{x:left*TILE_SIZE,y:(gate+2)*TILE_SIZE,width:7,height:(bottom-gate-2)*TILE_SIZE},{x:right*TILE_SIZE,y:top*TILE_SIZE,width:7,height:(bottom-top)*TILE_SIZE});
+      const trough=this.add.graphics().setDepth((bottom-2)*TILE_SIZE+18);trough.fillStyle(0x543c2b).fillRoundedRect((left+12)*TILE_SIZE,bottom* TILE_SIZE-3*TILE_SIZE,38,18,4).fillStyle(0x9a7040).fillRoundedRect((left+12)*TILE_SIZE+3,bottom*TILE_SIZE-3*TILE_SIZE+3,32,12,3).fillStyle(kind==='chicken'?0xd5b65d:kind==='pig'?0x9bc2cf:0xf0e9d2).fillRoundedRect((left+12)*TILE_SIZE+7,bottom*TILE_SIZE-3*TILE_SIZE+6,24,5,2);
       const gateView=this.add.graphics().setDepth(gate*TILE_SIZE+20);gateView.fillStyle(0x67452f).fillRect(left*TILE_SIZE+4,gate*TILE_SIZE+3,5,58).fillRect(left*TILE_SIZE+23,gate*TILE_SIZE+3,5,58).fillStyle(0xd1a063).fillRect(left*TILE_SIZE+4,gate*TILE_SIZE+13,24,5).fillRect(left*TILE_SIZE+4,gate*TILE_SIZE+43,24,5);this.animalGateViews[kind]=gateView;
-      const lockAt=tileToWorld(54,top+4),lock=this.add.container(lockAt.x,lockAt.y).setDepth(lockAt.y+30),icon=this.add.graphics();icon.fillStyle(0x1d3028,.82).fillRoundedRect(-23,-21,46,42,9).lineStyle(2,0xffe19a).strokeRoundedRect(-23,-21,46,42,9);icon.lineStyle(4,0xffe19a).strokeRoundedRect(-8,-12,16,19,7);icon.fillStyle(0xffe19a).fillRoundedRect(-12,-3,24,18,4).fillStyle(0x503b2d).fillCircle(0,4,3);lock.add(icon);lock.add(this.add.text(0,28,zone.label,{fontFamily:'monospace',fontSize:'11px',color:'#fff1cf',stroke:'#243729',strokeThickness:3}).setOrigin(.5));this.animalLocks[kind]=lock;
+      const lockAt=tileToWorld(left+8,top+4),lock=this.add.container(lockAt.x,lockAt.y).setDepth(lockAt.y+30),icon=this.add.graphics();icon.fillStyle(0x1d3028,.82).fillRoundedRect(-23,-21,46,42,9).lineStyle(2,0xffe19a).strokeRoundedRect(-23,-21,46,42,9);icon.lineStyle(4,0xffe19a).strokeRoundedRect(-8,-12,16,19,7);icon.fillStyle(0xffe19a).fillRoundedRect(-12,-3,24,18,4).fillStyle(0x503b2d).fillCircle(0,4,3);lock.add(icon);lock.add(this.add.text(0,28,zone.label,{fontFamily:'monospace',fontSize:'11px',color:'#fff1cf',stroke:'#243729',strokeThickness:3}).setOrigin(.5));this.animalLocks[kind]=lock;
     }
   }
   private syncAnimalViews():void{
@@ -774,7 +775,7 @@ export class FarmScene extends Phaser.Scene {
     for(const [id,view] of this.animalViews)if(!current.has(id)){view.destroy();this.animalViews.delete(id);}
     for(const [index,animal] of animals.entries()){
       if(this.animalViews.has(animal.id))continue;
-      const zone=ANIMAL_PENS[animal.kind],localIndex=animals.filter(item=>item.kind===animal.kind).findIndex(item=>item.id===animal.id),baseX=(53+(localIndex%4)*2)*TILE_SIZE+16,baseY=(zone.top+5+Math.floor(localIndex/4)*2)*TILE_SIZE+18;
+      const zone=ANIMAL_PENS[animal.kind],localIndex=animals.filter(item=>item.kind===animal.kind).findIndex(item=>item.id===animal.id),baseX=(zone.left+5+(localIndex%4)*2)*TILE_SIZE+16,baseY=(zone.top+5+Math.floor(localIndex/4)*2)*TILE_SIZE+18;
       const view=this.add.container(baseX,baseY).setDepth(baseY+12),g=this.add.graphics();
       const body=animal.kind==='chicken'?0xf0dfb0:animal.kind==='pig'?0xe7a5a0:0xf1e8d6,outline=animal.kind==='chicken'?0x775536:animal.kind==='pig'?0x8e5a58:0x665d50;
       g.fillStyle(0x233a2a,.28).fillEllipse(0,11,42,12).fillStyle(body).lineStyle(2,outline).fillEllipse(0,0,34,24).strokeEllipse(0,0,34,24);
@@ -784,21 +785,27 @@ export class FarmScene extends Phaser.Scene {
       if(animal.kind==='cow'){g.fillStyle(0x54443b).fillEllipse(-5,-2,13,10).fillEllipse(7,4,9,7).fillStyle(0xdca899).fillEllipse(22,-5,13,10).fillStyle(outline).fillCircle(17,-10,1.5);}
       if(animal.kind!=='pig')g.fillStyle(outline).fillCircle(17,-10,1.5);
       for(const x of [-10,8])g.fillStyle(outline).fillRect(x,7,4,9).fillStyle(0xd0a36d).fillRect(x+1,14,3,2);
+      g.fillStyle(0xfff7cb,.55).fillEllipse(-5,-7,14,4);
+      if(animal.kind==='chicken'){
+        g.fillStyle(0x86442a).fillTriangle(-12,4,-24,-12,-7,-6).fillStyle(0xfff2ce).fillEllipse(-5,1,19,14)
+          .fillStyle(0xd5a767).fillRect(-10,4,9,2).fillStyle(0xe63e33).fillCircle(11,-17,4).fillCircle(17,-18,4).fillCircle(20,1,3);
+        g.setScale(.85);
+      }else{
+        const pig=animal.kind==='pig';
+        g.fillStyle(outline).fillTriangle(6,-9,3,-22,15,-16).fillTriangle(16,-14,26,-21,24,-9);
+        g.fillStyle(pig?0xff9f9c:0xffdb92).fillTriangle(8,-13,6,-19,13,-15).fillTriangle(18,-14,24,-18,22,-12);
+        g.fillStyle(0xff9490).fillEllipse(12,-4,6,4);
+        if(pig)g.lineStyle(2,0xb65b65).strokeCircle(-19,-5,4);
+        else g.fillStyle(0x433737).fillEllipse(-13,3,7,9).fillEllipse(10,-12,9,8).fillStyle(0xc0422d).fillRect(7,2,13,4).fillStyle(0xffcc53).fillCircle(15,7,4);
+      }
+      g.fillStyle(0x362523).fillCircle(16,-10,2.5).fillStyle(0xffffff).fillRect(15,-12,2,2);
       view.add(g);this.animalViews.set(animal.id,view);
-      this.tweens.add({targets:view,x:baseX+TILE_SIZE*2,duration:2500+index*190,yoyo:true,repeat:-1,ease:'Sine.inOut'});
+      this.tweens.add({targets:view,x:baseX+TILE_SIZE*1.5,onYoyo:()=>g.setScale(-g.scaleY,g.scaleY),onRepeat:()=>g.setScale(g.scaleY,g.scaleY),duration:2500+index*190,yoyo:true,repeat:-1,ease:'Sine.inOut'});
       this.tweens.add({targets:view,y:baseY+3,duration:1300+index*120,yoyo:true,repeat:-1,ease:'Sine.inOut',onUpdate:()=>view.setDepth(view.y+12)});
     }
   }
-  private drawPond():void{
-    this.blockers.push({x:216,y:22*TILE_SIZE-8,width:304,height:208});
-    const c=this.add.container(11*TILE_SIZE+16,25*TILE_SIZE).setDepth(25*TILE_SIZE-2),g=this.add.graphics();
-    g.fillStyle(0x3a5736).fillEllipse(0,8,295,205).fillStyle(0x84613d).fillEllipse(0,1,286,194).fillStyle(0xd2ae6e).fillEllipse(0,-2,268,178).fillStyle(0x348792).fillEllipse(0,-5,246,157).fillStyle(0x469fa4).fillEllipse(-4,-12,180,103).fillStyle(0x66b7ad).fillEllipse(-55,-36,56,13).fillEllipse(47,31,42,10).fillStyle(0x2e747d).fillEllipse(38,-9,32,9).fillEllipse(-2,34,25,7);
-    for(const [x,y] of [[-107,-25],[99,23],[-45,53],[77,-44]])g.fillStyle(0x9bd274).fillRect(x,y,10,3).fillStyle(0x568b48).fillRect(x+3,y-4,4,6);
-    c.add(g);
-  }
-  private flower(x:number,y:number):void{const g=this.add.graphics();g.fillStyle(0x3c753f).fillRect(x-1,y-2,2,7).fillStyle(0xf2d36b).fillRect(x-3,y-5,3,3).fillRect(x+1,y-5,3,3).fillRect(x-1,y-7,3,3).fillStyle(0xf5f0d5).fillRect(x,y-5,2,2);}
   private createPlayer():void{
-    this.position=tileToWorld(23,8);
+    this.position=tileToWorld(25,9);
     this.player=this.add.sprite(this.position.x,this.position.y,'farmer',0).setOrigin(.5,1).setScale(1.5).setDepth(this.position.y);
   }
   update(_time: number, delta: number): void {
