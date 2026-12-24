@@ -72,6 +72,8 @@ export class FarmScene extends Phaser.Scene {
   private coopChannel:ReturnType<NonNullable<typeof supabase>['channel']>|null=null;
   private resetToken?:string;
   private coopBonusPoll=0;
+  private accountId?:string;
+  private cropOwnerNames=new Map<string,string>();
   private coopHeartbeat:number|undefined;
   private coopId='';
   private coopName='';
@@ -272,7 +274,7 @@ export class FarmScene extends Phaser.Scene {
     applyCatalog();
     this.catalogChannel=supabase.channel('softfarm-crop-settings').on('postgres_changes',{event:'*',schema:'public',table:'crop_settings'},applyCatalog).on('postgres_changes',{event:'*',schema:'public',table:'crop_level_settings'},applyCatalog).on('postgres_changes',{event:'*',schema:'public',table:'hoe_settings'},applyCatalog).on('postgres_changes',{event:'*',schema:'public',table:'animal_settings'},applyCatalog).subscribe();
     void supabase.auth.getUser().then(({data})=>{
-      if(!data.user||!supabase)return;const ownerId=data.user.id;
+      if(!data.user||!supabase)return;const ownerId=data.user.id;this.accountId=ownerId;
       this.friendChannel=supabase.channel('friends-'+ownerId)
         .on('postgres_changes',{event:'*',schema:'public',table:'friend_requests',filter:'recipient_id=eq.'+ownerId},()=>this.queueFriendRefresh())
         .on('postgres_changes',{event:'*',schema:'public',table:'friend_requests',filter:'sender_id=eq.'+ownerId},()=>this.queueFriendRefresh()).subscribe();
@@ -625,6 +627,12 @@ export class FarmScene extends Phaser.Scene {
       void this.performCoopAction(this.coopOwner,tool,tile.x,tile.y);
       return;
     }
+    const localTile=plotAddress(at.x,at.y);
+    const planter=this.farm.get(localTile.x,localTile.y)?.plantedBy;
+    if(this.accountId&&planter&&planter!==this.accountId&&['harvest','steal'].includes(this.farm.activeTool)){
+      void this.performCoopAction(this.accountId,this.farm.activeTool,localTile.x,localTile.y);
+      return;
+    }
     if(this.farm.activeTool==='steal')return;
     if(this.farm.activeTool==='feed'){if(!this.coopGuest)this.interactWithAnimal(at.x,at.y,'feed',pointer!==undefined);return;}
     const tile = plotAddress(at.x,at.y);
@@ -645,13 +653,14 @@ export class FarmScene extends Phaser.Scene {
 
   private async performCoopAction(target:string,tool:Tool,col:number,row:number):Promise<void>{
     if(this.coopActBusy)return;
+    const room=this.coopOwner;
     await this.flushAutoSave();
-    if(this.saveDirty||this.coopActBusy||this.coopOwner!==target)return;
+    if(this.saveDirty||this.coopActBusy||this.coopOwner!==room)return;
     this.coopActBusy=true;
     const before={...this.farm.inventory.harvest};
     try{
       const {actor,plots}=await this.repository.act(target,tool,col,row,tool==='steal'?this.selectedThief:this.farm.selectedSeedId,this.farm.hoeId);
-      if(this.coopOwner!==target)return;
+      if(this.coopOwner!==room)return;
       if(actor.seedInventory)this.farm.inventory.seeds={...actor.seedInventory};
       if(actor.harvestInventory)this.farm.inventory.harvest={...actor.harvestInventory};
       if(tool==='steal'&&this.farm.productCount('crop-thief-'+this.selectedThief)<1){this.farm.activeTool='harvest';this.scheduleAutoSave();}
@@ -659,7 +668,7 @@ export class FarmScene extends Phaser.Scene {
       this.applySharedPlots(plots);this.notifyItems(before);
       this.playActionMotion(this.player);this.playToolFx(tool,col,row);
       if(this.coopChannel)void this.coopChannel.send({type:'broadcast',event:'action',payload:{id:this.coopId,tool,col,row}});
-      this.farm.message='ทำรายการแล้ว';this.refreshHud();
+      this.farm.message=tool==='harvest'&& !Object.entries(this.farm.inventory.harvest).some(([id,count])=>count>(before[id]??0))?'เก็บพืชของเพื่อนแล้ว · ไม่ได้รับผลผลิต':'ทำรายการแล้ว';this.refreshHud();
     }catch(error){this.farm.message=error instanceof Error?error.message:String((error as {message?:string}).message??error);this.refreshHud();}
     finally{this.coopActBusy=false;if(this.saveDirty)this.scheduleAutoSave();}
   }
@@ -729,6 +738,20 @@ export class FarmScene extends Phaser.Scene {
     const seed=this.farm.seedVariant(plot.cropId,plot.cropLevel),stage=this.farm.stage(plot,now);let progress='ยังไม่รดน้ำ';
     if(plot.wateredAt!==null){const remaining=Math.max(0,seed.growthMs/(plot.growthRate===1.2?1.2:1)-(now-plot.wateredAt));progress=remaining===0?'พร้อมเก็บเกี่ยว':`โตใน ${this.formatDuration(remaining)}`;}
     tooltip.innerHTML=`<b>🌱 ${cropName(plot.cropId)} · Lv.${plot.cropLevel}</b><span>${stage==='ready'?'พร้อมเก็บเกี่ยว':`กำลังเติบโต · ${progress}`}</span>`;
+    const owner=plot.plantedBy??(this.coopGuest?this.coopOwner:null);
+    if(owner&&owner!==(this.accountId??this.coopId)){
+      const label=document.createElement('span');
+      const name=this.cropOwnerNames.get(owner);
+      label.textContent='ผู้ปลูก · '+(name||'กำลังโหลด…');
+      tooltip.append(label);
+      if(name===undefined&&supabase){
+        this.cropOwnerNames.set(owner,'');
+        void supabase.from('profiles').select('username').eq('id',owner).maybeSingle().then(({data,error})=>{
+          if(error)this.cropOwnerNames.delete(owner);
+          else this.cropOwnerNames.set(owner,data?.username??'ไม่พบชื่อผู้เล่น');
+        });
+      }
+    }
   }
 
   private formatDuration(ms:number):string {const total=Math.ceil(ms/1000),minutes=Math.floor(total/60),seconds=total%60;return minutes?`${minutes}:${String(seconds).padStart(2,'0')}`:`${seconds} วิ`;}
@@ -927,9 +950,9 @@ export class FarmScene extends Phaser.Scene {
     if(_time>=this.coopBonusPoll){
       this.coopBonusPoll=_time+2500;
       const room=this.coopOwner, badge=document.querySelector<HTMLElement>('#coop-growth-bonus')!;
-      if(!room||!supabase)badge.hidden=true;
+      if(!room||!supabase)badge.textContent='🌱 Co-op · พืชโตเร็วขึ้น 20% · รอผู้เล่นอีกคน';
       else void supabase.rpc('coop_growth_bonus',{target:room}).then(({data,error})=>{
-        if(this.coopOwner===room)badge.hidden=!!error||data!==true;
+        if(this.coopOwner===room)badge.textContent=!error&&data===true?'🌱 Co-op · พืชโตเร็วขึ้น 20% · ทำงานอยู่':'🌱 Co-op · พืชโตเร็วขึ้น 20% · รอผู้เล่นอีกคน';
       });
     }
     const animals=this.coopGuest?this.guestAnimals:this.management.animals;
