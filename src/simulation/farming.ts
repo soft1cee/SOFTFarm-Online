@@ -8,7 +8,7 @@ export interface CropRuntimeConfig { seedPrice: number; sellPrice: number; growt
 export type CropRuntimeCatalog = Record<CropId, CropRuntimeConfig>;
 export interface CropLevelConfig { seedPrice: number; sellPrice: number; growthMinutes: number; yieldMultiplier: number }
 export type CropLevelCatalog = Record<string, CropLevelConfig>;
-export interface Plot { col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: CropId | null; cropLevel: number | null; plantedBy?:string }
+export interface Plot { col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: CropId | null; cropLevel: number | null; plantedBy?:string; tilledBy?:string }
 export interface Inventory { seeds: Record<string, number>; harvest: Record<string, number> }
 export const CROPS: CropDefinition[] = [
   { id: 'potato', name: 'มันฝรั่ง', baseGrowthMs: 180_000, baseSeedPrice: 28, baseSellPrice: 48 },
@@ -81,6 +81,10 @@ export class FarmingState {
     if (this.activeTool === 'hoe') {
       if (plot?.tilled) { this.message = 'ช่องนี้พรวนแล้ว'; return false; }
       if (this.hoeUses < 1) { this.message = `${HOES[this.hoeId].name}หมดจำนวนครั้งใช้แล้ว`; return false; }
+      if([...this.plots.values()].filter(p=>p.tilled).length>=18){
+        this.message='พรวนดินได้สูงสุด 18 ช่อง กรุณาเก็บเกี่ยวเพื่อคืนพื้นที่';
+        return false;
+      }
       this.hoeUses--; plot = { col, row, tilled: true, wateredAt: null, plantedAt: null, cropId: null, cropLevel: null };
       this.hoeCharges[this.hoeId] = this.hoeUses;
       this.plots.set(key, plot); this.message = `พรวนดินแล้ว · ${this.hoeUses}/${HOES[this.hoeId].capacity} ครั้ง`; return true;

@@ -362,7 +362,9 @@ export class FarmScene extends Phaser.Scene {
     const channel=supabase.channel('coop-'+id);this.coopChannel=channel;
     channel.on('broadcast',{event:'position'},({payload})=>{
       if(!payload||payload.id===this.coopId||typeof payload.id!=='string'||!Number.isFinite(payload.x)||!Number.isFinite(payload.y))return;
-      let sprite=this.peers.get(payload.id);if(!sprite){sprite=this.add.sprite(payload.x,payload.y,'farmer',0).setOrigin(.5,1).setScale(1.5).setTint(0xb4e8ff);this.peers.set(payload.id,sprite);}
+      let sprite=this.peers.get(payload.id);if(!sprite){sprite=this.add.sprite(payload.x,payload.y,'farmer',0).setOrigin(.5,1).setScale(1.5);this.peers.set(payload.id,sprite);}
+      const texture=typeof payload.outfit==='string'&&payload.outfit!=='gardener-man'&&Object.hasOwn(OUTFITS,payload.outfit)?payload.outfit:'farmer';
+      if(sprite.texture.key!==texture)sprite.setTexture(texture,sprite.frame.name);
       let label=this.peerLabels.get(payload.id);if(!label){label=this.add.text(0,0,'',{fontSize:'12px',color:'#fff2cb',backgroundColor:'#26392c',padding:{x:4,y:2}}).setOrigin(.5,1);this.peerLabels.set(payload.id,label);}
       label.setText(typeof payload.name==='string'?payload.name.slice(0,20):'ผู้เล่น');
       const previous=this.peerTargets.get(payload.id);
@@ -928,7 +930,7 @@ export class FarmScene extends Phaser.Scene {
       this.menuBlocked=blocked;this.input.keyboard?.resetKeys();this.touchPointers.clear();this.touchAxes={x:0,y:0};
       if(this.input.keyboard){this.input.keyboard.enabled=true;this.input.keyboard.manager.preventDefault=false;}
     }
-    if(this.coopChannel&&_time-this.coopLastPosition>=120){this.coopLastPosition=_time;void this.coopChannel.send({type:'broadcast',event:'position',payload:{id:this.coopId,name:this.coopName,x:this.position.x,y:this.position.y}});}
+    if(this.coopChannel&&_time-this.coopLastPosition>=120){this.coopLastPosition=_time;void this.coopChannel.send({type:'broadcast',event:'position',payload:{id:this.coopId,name:this.coopName,outfit:this.outfit,x:this.position.x,y:this.position.y}});}
     for(const kind of ['chicken','pig','cow'] as const)if(this.management.animalZonesUnlocked[kind]){if(this.animalLocks[kind]){this.animalLocks[kind]!.destroy();delete this.animalLocks[kind];}this.animalGateViews[kind]?.destroy();delete this.animalGateViews[kind];const gate=this.animalGateBlockers[kind];if(gate){const index=this.blockers.indexOf(gate);if(index>=0)this.blockers.splice(index,1);delete this.animalGateBlockers[kind];}}
     if(_time>=this.nextHudRefresh){this.nextHudRefresh=_time+500;this.updateCountdown(Date.now());this.updateHoveredCrop(undefined);this.syncAnimalViews();}
     if(_time>=this.nextCropRefresh){

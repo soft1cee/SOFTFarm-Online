@@ -41,3 +41,22 @@ body.game-ready #farm-hud .tools:not(:has([data-tool="steal"])) {
     width:min(660px,calc(100vw - 32px));
   }
 }
+
+@media (min-width:761px) and (pointer:fine) {
+  body.game-ready #farm-hud { width:min(800px,calc(100vw - 32px)); }
+  body.game-ready #farm-hud .tool { height:84px; }
+  body.game-ready #farm-hud .tool small { font-size:13px; }
+  body.game-ready #farm-actions > button { width:78px; min-height:72px; }
+  body.game-ready #farm-actions small { font-size:12px; }
+  body.game-ready .hud .status { font-size:15px; }
+}
+@media (pointer:coarse) and (max-width:940px) {
+  body.game-ready #touch-controls .touch-dpad {
+    left:50%; right:auto; transform:translateX(-50%);
+    bottom:calc(125px + env(safe-area-inset-bottom));
+  }
+  body.game-ready #farm-hud {
+    left:50%; right:auto; transform:translateX(-50%);
+    width:min(640px,calc(100vw - 24px));
+  }
+}
