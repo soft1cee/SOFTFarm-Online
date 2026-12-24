@@ -1,0 +1,9 @@
+body.game-ready #farm-hud{left:50%;right:auto;transform:translateX(-50%);width:min(760px,calc(100vw - 24px))}
+body.game-ready #farm-hud .tools{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;padding:8px}
+body.game-ready #farm-hud .tool{width:100%;min-width:0;height:72px;padding:4px}
+body.game-ready #farm-hud .tool small{display:flex;max-width:100%;min-width:0;font-size:clamp(8px,1.5vw,11px);gap:3px;white-space:nowrap;overflow:hidden}
+body.game-ready #farm-hud .tool-slot .tool-dropdown{bottom:calc(100% + 2px)}
+body.game-ready #farm-hud .tool-slot:first-child .tool-dropdown{left:0;transform:none}
+body.game-ready #farm-hud .tool-slot:last-child .tool-dropdown{left:auto;right:0;transform:none}
+body.game-ready #farm-hud .tool-dropdown button{display:block;width:100%;text-align:left}
+@media(max-width:720px),(pointer:coarse){body.game-ready #farm-hud{bottom:calc(160px + env(safe-area-inset-bottom))}body.game-ready #farm-hud .tools{gap:3px;padding:5px}body.game-ready #farm-hud .tool{height:53px}body.game-ready #farm-hud .tool span{font-size:18px}body.game-ready #farm-hud .tool kbd{padding:1px 3px}}

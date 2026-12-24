@@ -1,6 +1,7 @@
 import './style.css';
 import { CROPS, type CropId, type CropLevelCatalog } from './simulation/farming';
 import type { AnimalKind, AnimalSettings } from './simulation/management';
+import { setupAdminDashboard } from './admin/dashboard';
 
 const authService = import('./services/farmRepository').then(async ({ FarmRepository }) => {
   const { supabase } = await import('./services/supabase');
@@ -51,6 +52,7 @@ async function enterGame(): Promise<void> {
 
 async function showDashboard():Promise<void>{
   adminReady=true;gate.hidden=true;gameRoot.hidden=true;adminRoot.hidden=false;document.body.classList.add('dashboard-ready');
+  setupAdminDashboard((await authService).repository);
   adminRoot.classList.remove('dashboard-enter');void adminRoot.offsetWidth;adminRoot.classList.add('dashboard-enter');
   await refreshAdminData();
 }
@@ -142,7 +144,8 @@ const animalHost=document.querySelector<HTMLElement>('#admin-animals')!;
 async function renderUpgradeAdmin():Promise<void>{
   const host=document.querySelector<HTMLElement>('#admin-upgrades')!,status=document.querySelector<HTMLElement>('#upgrade-status')!;
   const {repository}=await authService;const prices=await repository.upgradePrices();host.replaceChildren();
-  for(const [key,label] of [['house-2','บ้านระดับ 2'],['house-3','บ้านระดับ 3'],['house-4','บ้านระดับ 4'],['house-5','บ้านระดับ 5'],['crop-thief','ที่ขโมยพืช']]){
+  document.querySelector('#admin-thief-prices')?.replaceChildren();
+  for(const [key,label] of [['house-2','บ้านระดับ 2'],['house-3','บ้านระดับ 3'],['house-4','บ้านระดับ 4'],['house-5','บ้านระดับ 5'],...CROPS.map(c=>['crop-thief-'+c.id,'ที่ขโมย'+c.name])]){
     const form=document.createElement('form');form.className='admin-crop-row';
     const title=document.createElement('strong');title.textContent=label!;
     const field=document.createElement('label');field.textContent='ราคา';
@@ -150,7 +153,7 @@ async function renderUpgradeAdmin():Promise<void>{
     const button=document.createElement('button');button.type='submit';button.textContent='บันทึก';
     form.append(title,field,button);form.onsubmit=event=>{event.preventDefault();button.disabled=true;
       void repository.updateUpgradePrice(key!,Number(input.value)).then(()=>{status.textContent='บันทึกราคาแล้ว';}).catch(error=>{status.textContent=String(error.message??error);}).finally(()=>{button.disabled=false;});};
-    host.append(form);
+    (key!.startsWith('crop-thief-')?document.querySelector<HTMLElement>('#admin-thief-prices')!:host).append(form);
   }
 }
 function renderAnimalRows(settings:AnimalSettings):void{

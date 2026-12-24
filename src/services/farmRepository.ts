@@ -7,12 +7,23 @@ export interface CropLevelSettingRow { crop_id: CropId; level: number; seed_pric
 export interface HoeSettingRow { hoe_id: HoeId; price: number }
 export interface AnimalSettingRow { animal_id:AnimalKind; price:number; production_minutes:number; sell_price:number }
 export interface FarmSnapshot { version: 1; houseLevel?:number; gold: number; level: number; exp: number; seeds: number; turnips: number; seedInventory?: Record<string,number>; harvestInventory?: Record<string,number>; selectedSeedId?: string; selectedFeedKind?:AnimalKind; activeTool?: Tool; hoeId?: 'stone'|'iron'|'diamond'; hoeUses?: number; hoeInventory?: Array<'stone'|'iron'|'diamond'>; hoeCharges?: Partial<Record<'stone'|'iron'|'diamond',number>>; animalZoneUnlocked?: boolean; animalZonesUnlocked?:Partial<Record<AnimalKind,boolean>>; player: { x:number; y:number }; animals: Animal[]; queue: Order[]; plots: Array<{ col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: string | null; cropLevel?: number|null; plantedBy?:string }> }
+export interface AdminPlayer {id:string;username:string;created_at:string;banned_until:string|null;snapshot:Partial<FarmSnapshot>}
+export interface AdminOverview {total:number;gold:number;levelled:number;days:Array<{day:string;count:number}>;players:AdminPlayer[]}
 function usernameEmail(username: string): string {
   const normalized=username.trim().toLowerCase();
   if(!/^[a-z0-9_]{3,20}$/.test(normalized))throw new Error('Username ต้องมี 3–20 ตัว ใช้ a-z, 0-9 หรือ _ เท่านั้น');
   return `${normalized}@accounts.softfarm.invalid`;
 }
 export class FarmRepository {
+  async adminOverview(search='',offset=0):Promise<AdminOverview>{
+    const {data,error}=await supabase!.rpc('admin_farm_dashboard',{search,start_at:offset});if(error)throw error;return data as AdminOverview;
+  }
+  async adminAccount(target:string,suspended:boolean):Promise<void>{
+    const {error}=await supabase!.rpc('admin_farm_account',{target,suspended});if(error)throw error;
+  }
+  async adminItem(target:string,item:string,quantity:number):Promise<void>{
+    const {error}=await supabase!.rpc('admin_farm_item',{target,item,quantity});if(error)throw error;
+  }
   async upgradePrices():Promise<Record<string,number>>{
     const {data,error}=await supabase!.from('farm_upgrade_settings').select('key,price');if(error)throw error;
     return Object.fromEntries((data??[]).map(row=>[row.key,Number(row.price)]));
@@ -21,8 +32,11 @@ export class FarmRepository {
     if(!Number.isSafeInteger(price)||price<0)throw new Error('ราคาต้องเป็นจำนวนเต็มตั้งแต่ 0');
     const {error}=await supabase!.from('farm_upgrade_settings').update({price}).eq('key',key);if(error)throw error;
   }
-  async purchaseUpgrade(kind:'house'|'crop-thief'):Promise<FarmSnapshot>{
+  async purchaseUpgrade(kind:'house'):Promise<FarmSnapshot>{
     const {data,error}=await supabase!.rpc('farm_purchase_upgrade',{kind});if(error)throw error;return data as FarmSnapshot;
+  }
+  async purchaseThief(crop:CropId):Promise<FarmSnapshot>{
+    const {data,error}=await supabase!.rpc('farm_purchase_crop_thief',{crop});if(error)throw error;return data as FarmSnapshot;
   }
   async act(target:string,action:Tool,col:number,row:number,seed:string,hoe:string):Promise<{actor:FarmSnapshot;plots:FarmSnapshot['plots']}> {
     if(!supabase)throw new Error('Supabase unavailable');

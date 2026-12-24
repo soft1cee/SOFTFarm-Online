@@ -1,0 +1,18 @@
+import { CROPS, HOES, cropName, type CropId, type FarmingState, type Tool } from '../simulation/farming';
+import type { AnimalKind } from '../simulation/management';
+import './toolSlots.css';
+
+export function toolSlots(farm:FarmingState,feed:AnimalKind,thief:CropId,open:Tool|null):string {
+  const seed=farm.seedVariants().find(s=>s.id===farm.selectedSeedId)??farm.seedVariants()[0]!;
+  const feedName=(kind:AnimalKind)=>kind==='chicken'?'ไก่':kind==='pig'?'หมู':'วัว';
+  const thiefCount=(crop:CropId)=>farm.productCount('crop-thief-'+crop);
+  const slots:Array<{tool:Tool;icon:string;label:string;menu:string}>=[
+    {tool:'hoe',icon:'⛏️',label:HOES[farm.hoeId].name,menu:farm.hoeInventory.length>1?farm.hoeInventory.map(id=>`<button data-select-hoe="${id}">${HOES[id].name}<small>เหลือ ${farm.hoeCharges[id]} ครั้ง</small></button>`).join(''):''},
+    {tool:'seed',icon:'🌱',label:`${cropName(seed.cropId)} Lv.${seed.level} ▾`,menu:farm.seedVariants().filter(s=>farm.seedCount(s.id)>0).map(s=>`<button data-select-seed="${s.id}">${cropName(s.cropId)} Lv.${s.level}<small>เหลือ ${farm.seedCount(s.id)}</small></button>`).join('')},
+    {tool:'water',icon:'💧',label:'รดน้ำ',menu:''},
+    {tool:'harvest',icon:'🧺',label:'เก็บเกี่ยว',menu:''},
+    {tool:'steal',icon:'🧤',label:`ขโมย ${thiefCount(thief)>0?cropName(thief):'พืช'} ▾`,menu:CROPS.filter(c=>thiefCount(c.id)>0).map(c=>`<button data-select-thief="${c.id}">ขโมย${c.name}<small>เหลือ ${thiefCount(c.id)}</small></button>`).join('')||'<small>ซื้อที่ขโมยพืชในร้านค้า</small>'},
+    {tool:'feed',icon:'🌾',label:`อาหาร${feedName(feed)} ▾`,menu:(['chicken','pig','cow'] as const).map(k=>`<button data-select-feed="${k}">อาหาร${feedName(k)}<small>เหลือ ${farm.productCount(k+'-feed')}</small></button>`).join('')}
+  ];
+  return `<div class="tools">${slots.map((s,i)=>`<div class="tool-slot ${open===s.tool?'open':''}"><button type="button" class="tool ${farm.activeTool===s.tool?'active':''}" data-tool="${s.tool}" aria-label="${s.label} ช่อง ${i+1}"><span>${s.icon}</span><small>${s.label} <kbd>${i+1}</kbd></small></button>${s.menu?`<div class="tool-dropdown" role="menu">${s.menu}</div>`:''}</div>`).join('')}</div>`;
+}
