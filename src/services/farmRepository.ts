@@ -13,6 +13,11 @@ function usernameEmail(username: string): string {
   return `${normalized}@accounts.softfarm.invalid`;
 }
 export class FarmRepository {
+  async act(target:string,action:Tool,col:number,row:number,seed:string,hoe:string):Promise<{actor:FarmSnapshot;plots:FarmSnapshot['plots']}> {
+    if(!supabase)throw new Error('Supabase unavailable');
+    const {data,error}=await supabase.rpc('coop_act',{target,action,tile_col:col,tile_row:row,seed,hoe});
+    if(error)throw error;return data as {actor:FarmSnapshot;plots:FarmSnapshot['plots']};
+  }
   async userId():Promise<string>{if(!supabase)throw new Error('Supabase unavailable');const {data:{user},error}=await supabase.auth.getUser();if(error||!user)throw new Error('กรุณาเข้าสู่ระบบ');return user.id;}
   async ownRoom():Promise<string|null>{const id=await this.userId();const {data,error}=await supabase!.from('coop_rooms').select('owner_id').eq('owner_id',id).maybeSingle();if(error)throw error;return data?.owner_id??null;}
   async openRoom(tools:string[]):Promise<string>{const id=await this.userId();const {error}=await supabase!.from('coop_rooms').upsert({owner_id:id,allowed_tools:tools});if(error)throw error;const touch=await supabase!.rpc('coop_touch');if(touch.error)throw touch.error;return id;}
@@ -130,7 +135,7 @@ export class FarmRepository {
     if (!supabase) throw new Error('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.');
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) throw new Error('Sign in before saving your farm.');
-    const { error } = await supabase.from('farms').upsert({ owner_id: user.id, snapshot:{...snapshot,saveSource:source}, updated_at: new Date().toISOString() }, { onConflict: 'owner_id' });
+    const { error } = await supabase.rpc('save_game_farm',{state:snapshot,source:source??''});
     if (error) throw error;
   }
   async load(): Promise<FarmSnapshot | null> {
