@@ -25,3 +25,14 @@
 .admin-player-row{display:grid;grid-template-columns:2fr 1fr 1fr 1fr auto;gap:8px;align-items:center;padding:10px;border-radius:10px;background:#22212d}
 .admin-player-editor{padding:14px;margin-top:12px;background:#201e2b;border-radius:14px}.admin-player-editor form{display:flex;align-items:end;flex-wrap:wrap;gap:8px;margin:10px 0}.admin-pagination{display:flex;gap:8px}
 @media(max-width:800px){#admin-dashboard:not([hidden]){grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}.admin-sidebar{padding:8px;display:flex;align-items:center;gap:8px;border-right:0}.admin-brand{padding:0;margin:0;border:0}.admin-brand>span{width:32px;height:32px;font-size:18px}.admin-brand div{display:none}.admin-sidebar nav{display:flex;overflow:auto;gap:4px}.admin-sidebar nav button{white-space:nowrap;padding:8px;font-size:11px}.admin-charts{grid-template-columns:1fr}.admin-workspace{padding:12px}.admin-player-row{grid-template-columns:1fr 1fr;overflow-wrap:anywhere}.admin-metrics{gap:5px}.admin-metrics article{padding:9px!important}}
+.admin-workspace,.admin-sidebar{min-height:0}
+.admin-notice{position:sticky;top:0;z-index:3;padding:10px 14px;border:1px solid #8a73bb;border-radius:12px;background:#39304e;color:#f4efff;box-shadow:0 4px 12px #10101888}
+.admin-notice[hidden]{display:none}
+.admin-player-columns{display:grid;grid-template-columns:2fr 1fr 1fr 1fr auto;gap:8px;margin-top:15px;padding:6px 10px;color:#bcb3d1;font-size:12px;font-weight:800}
+.admin-player-list{margin:4px 0 12px}.admin-player-row{min-height:44px}
+#admin-dashboard .admin-page button{min-height:36px;padding:7px 12px;font-weight:800}
+.admin-editor-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.admin-quick-money>summary{cursor:pointer;color:#c6b4ff;padding:10px;font-weight:800}
+#admin-dashboard .admin-tools-card .admin-crop-row,#admin-dashboard .admin-page[data-page="houses"] .admin-crop-row{grid-template-columns:minmax(100px,1fr) minmax(90px,1fr) auto}
+#admin-dashboard .admin-tools-card .admin-crop-row>strong,#admin-dashboard .admin-tools-card .admin-crop-row>button,#admin-dashboard .admin-page[data-page="houses"] .admin-crop-row>strong,#admin-dashboard .admin-page[data-page="houses"] .admin-crop-row>button{grid-column:auto}
+@media(max-width:800px){.admin-player-columns{display:none}#admin-dashboard .admin-tools-card .admin-crop-row,#admin-dashboard .admin-page[data-page="houses"] .admin-crop-row{grid-template-columns:1fr 1fr auto;gap:5px}}
