@@ -322,10 +322,8 @@ export class FarmScene extends Phaser.Scene {
     const run=(fn:()=>Promise<void>)=>void fn().catch(error=>{this.authStatus.textContent=error instanceof Error?error.message:String(error.message??error);});
     document.querySelector<HTMLButtonElement>('#coop-open')!.onclick=()=>run(async()=>{
       if(this.coopGuest)throw new Error('ออกจากฟาร์มเพื่อนก่อน');
-      const tools:string[]=[];if(document.querySelector<HTMLInputElement>('#coop-plant')!.checked)tools.push('hoe','seed');
-      if(document.querySelector<HTMLInputElement>('#coop-water')!.checked)tools.push('water');
       await this.flushAutoSave();if(this.saveDirty)throw new Error('บันทึกฟาร์มไม่สำเร็จ');
-      const id=await this.repository.openRoom(tools);await this.connectCoop(id,false);this.authStatus.textContent='เปิดห้องแล้ว · ใช้ทรัพยากรของแต่ละคน';
+      const id=await this.repository.openRoom();await this.connectCoop(id,false);this.authStatus.textContent='เปิดห้องแล้ว · ใช้ทรัพยากรของแต่ละคน';
     });
     document.querySelector<HTMLButtonElement>('#coop-close')!.onclick=()=>run(async()=>{if(this.coopGuest)throw new Error('เฉพาะเจ้าของห้อง');await this.repository.closeRoom();await this.disconnectCoop();this.authStatus.textContent='ปิดห้องแล้ว';});
     document.querySelector<HTMLButtonElement>('#coop-leave')!.onclick=()=>run(()=>this.leaveCoop());
