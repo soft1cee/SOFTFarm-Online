@@ -36,3 +36,18 @@
 #admin-dashboard .admin-tools-card .admin-crop-row,#admin-dashboard .admin-page[data-page="houses"] .admin-crop-row{grid-template-columns:minmax(100px,1fr) minmax(90px,1fr) auto}
 #admin-dashboard .admin-tools-card .admin-crop-row>strong,#admin-dashboard .admin-tools-card .admin-crop-row>button,#admin-dashboard .admin-page[data-page="houses"] .admin-crop-row>strong,#admin-dashboard .admin-page[data-page="houses"] .admin-crop-row>button{grid-column:auto}
 @media(max-width:800px){.admin-player-columns{display:none}#admin-dashboard .admin-tools-card .admin-crop-row,#admin-dashboard .admin-page[data-page="houses"] .admin-crop-row{grid-template-columns:1fr 1fr auto;gap:5px}}
+
+#admin-dashboard .admin-crop-row[data-sale] {
+  grid-template-columns: repeat(auto-fit,minmax(min(120px,100%),1fr));
+  max-width: none;
+  padding: 12px;
+  align-items: end;
+}
+#admin-dashboard .admin-crop-row[data-sale] > strong { grid-column: 1 / -1; }
+#admin-dashboard .admin-crop-row[data-sale] > button { grid-column: auto; min-height: 40px; }
+#admin-dashboard .sale-toggle { display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: 12px; }
+#admin-dashboard .sale-toggle input { width: 18px; height: 18px; flex: none; }
+#admin-dashboard .admin-crop-row label { font-size: 12px; line-height: 1.4; }
+#admin-dashboard .admin-card, #admin-dashboard .admin-charts > article, #admin-dashboard .admin-player-manager { min-width: 0; overflow-wrap: anywhere; }
+#admin-dashboard .admin-player-editor form { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit,minmax(min(145px,100%),1fr)); align-items: end; }
+#admin-dashboard .admin-player-editor input, #admin-dashboard .admin-player-editor select { width: 100%; min-width: 0; }

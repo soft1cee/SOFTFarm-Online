@@ -1,3 +1,4 @@
+import { mountSaleSettings } from './admin/saleSettings';
 import './style.css';
 import { CROPS, type CropId, type CropLevelCatalog } from './simulation/farming';
 import type { AnimalKind, AnimalSettings } from './simulation/management';
@@ -151,6 +152,7 @@ async function renderUpgradeAdmin():Promise<void>{
     const field=document.createElement('label');field.textContent='ราคา';
     const input=document.createElement('input');input.type='number';input.min='0';input.step='1';input.required=true;input.value=String(prices[key!]??0);field.append(input);
     const button=document.createElement('button');button.type='submit';button.textContent='บันทึก';
+    if(key!.startsWith('crop-thief-'))form.dataset.sale='thief:'+key!.slice(11);
     form.append(title,field,button);form.onsubmit=event=>{event.preventDefault();button.disabled=true;
       void repository.updateUpgradePrice(key!,Number(input.value)).then(()=>{status.textContent='บันทึกราคาแล้ว';}).catch(error=>{status.textContent=String(error.message??error);}).finally(()=>{button.disabled=false;});};
     (key!.startsWith('crop-thief-')?document.querySelector<HTMLElement>('#admin-thief-prices')!:host).append(form);
@@ -159,7 +161,7 @@ async function renderUpgradeAdmin():Promise<void>{
 function renderAnimalRows(settings:AnimalSettings):void{
   animalHost.replaceChildren();
   const labels:Record<AnimalKind,string>={chicken:'🐔 ไก่ → ไข่',pig:'🐖 หมู → เบคอน',cow:'🐄 วัว → นมวัว'};
-  for(const kind of ['chicken','pig','cow'] as const){const row=document.createElement('form');row.className='admin-crop-row';const title=document.createElement('strong');title.textContent=labels[kind];row.append(title);
+  for(const kind of ['chicken','pig','cow'] as const){const row=document.createElement('form');row.className='admin-crop-row';const title=document.createElement('strong');title.textContent=labels[kind];row.dataset.sale='animal:'+kind+' product:'+({chicken:'egg',pig:'bacon',cow:'milk'})[kind];row.append(title);
     for(const [key,label,value,step] of [['price','ราคาซื้อ',settings[kind].price,'1'],['productionMinutes','ผลิต (นาที)',settings[kind].productionMinutes,'0.01'],['sellPrice','ราคาขาย',settings[kind].sellPrice,'1']] as const){const field=document.createElement('label'),input=document.createElement('input');field.textContent=label;input.type='number';input.min=key==='productionMinutes'?'0.01':'0';input.step=step;input.required=true;input.value=String(value);input.dataset.animalSetting=key;field.append(input);row.append(field);}
     const save=document.createElement('button');save.type='submit';save.textContent='บันทึก';row.append(save);row.onsubmit=event=>{event.preventDefault();void saveAnimalSetting(row,kind);};animalHost.append(row);
   }
@@ -170,7 +172,7 @@ function renderCropRows(catalog:CropLevelCatalog):void{
     const group=document.createElement('details');group.className='admin-crop-group';
     const summary=document.createElement('summary'),label=document.createElement('span'),count=document.createElement('small');label.textContent=`🌱 ${crop.name}`;count.textContent='ตั้งค่า 5 ระดับ';summary.append(label,count);group.append(summary);
     const levels=document.createElement('div');levels.className='admin-level-list';
-    for(let level=1;level<=5;level++){const id=`${crop.id}-lv${level}`,value=catalog[id],row=document.createElement('form');row.className='admin-crop-row';row.dataset.crop=crop.id;row.dataset.level=String(level);
+    for(let level=1;level<=5;level++){const id=`${crop.id}-lv${level}`,value=catalog[id],row=document.createElement('form');row.className='admin-crop-row';row.dataset.crop=crop.id;row.dataset.level=String(level);row.dataset.sale='seed:'+id+(level===1?' product:'+crop.id:'');
       const name=document.createElement('strong');name.textContent=`Lv.${level}`;row.append(name);
       for(const [key,fieldLabel,number] of [['seedPrice','ราคาเมล็ด',value?.seedPrice??crop.baseSeedPrice*level*level],['sellPrice','ราคาขาย/ชิ้น',value?.sellPrice??crop.baseSellPrice*level],['growthMinutes','โต (นาที)',value?.growthMinutes??crop.baseGrowthMs/60000*(1-(level-1)*.12)],['yieldMultiplier','ผลผลิต (ชิ้น)',value?.yieldMultiplier??level+1]] as const){const field=document.createElement('label'),input=document.createElement('input');field.textContent=fieldLabel;input.type='number';input.min=key==='growthMinutes'||key==='yieldMultiplier'?'0.01':'0';input.step=key==='growthMinutes'||key==='yieldMultiplier'?'0.01':'1';input.value=String(number);input.dataset.setting=key;input.required=true;field.append(input);row.append(field);}
       const save=document.createElement('button');save.type='submit';save.textContent='บันทึก';row.append(save);row.onsubmit=event=>{event.preventDefault();void saveCropSetting(row,crop.id,level);};levels.append(row);
@@ -180,10 +182,10 @@ function renderCropRows(catalog:CropLevelCatalog):void{
 }
 function renderHoeRows(prices:Record<'stone'|'iron'|'diamond',number>):void{
   toolHost.replaceChildren();
-  for(const [id,name] of [['stone','จอบหิน'],['iron','จอบเหล็ก'],['diamond','จอบเพชร']] as const){const row=document.createElement('form');row.className='admin-crop-row';const label=document.createElement('strong');label.textContent=name;const field=document.createElement('label'),input=document.createElement('input');field.textContent='ราคาซื้อ';input.type='number';input.min='0';input.step='1';input.required=true;input.value=String(prices[id]);input.dataset.price='true';field.append(input);const save=document.createElement('button');save.type='submit';save.textContent='บันทึก';row.append(label,field,save);row.onsubmit=event=>{event.preventDefault();void saveHoePrice(row,id);};toolHost.append(row);}
+  for(const [id,name] of [['stone','จอบหิน'],['iron','จอบเหล็ก'],['diamond','จอบเพชร']] as const){const row=document.createElement('form');row.className='admin-crop-row';const label=document.createElement('strong');label.textContent=name;const field=document.createElement('label'),input=document.createElement('input');field.textContent='ราคาซื้อ';input.type='number';input.min='0';input.step='1';input.required=true;input.value=String(prices[id]);input.dataset.price='true';field.append(input);const save=document.createElement('button');save.type='submit';save.textContent='บันทึก';row.dataset.sale='hoe:'+id;row.append(label,field,save);row.onsubmit=event=>{event.preventDefault();void saveHoePrice(row,id);};toolHost.append(row);}
 }
 async function refreshAdminData():Promise<void>{
-  try{const {repository}=await authService;if(!await repository.isCurrentUserAdmin())throw new Error('บัญชีนี้ไม่มีสิทธิ์ผู้ดูแล');const [cropSettings,hoePrices,animalSettings]=await Promise.all([repository.cropLevelCatalog(),repository.hoePrices(),repository.animalSettings()]);renderCropRows(cropSettings);renderHoeRows(hoePrices);renderAnimalRows(animalSettings);await renderUpgradeAdmin();adminStatus.textContent='เชื่อมต่อแล้ว · ตั้งค่าเมล็ด เครื่องมือ และสัตว์ได้';}
+  try{const {repository}=await authService;if(!await repository.isCurrentUserAdmin())throw new Error('บัญชีนี้ไม่มีสิทธิ์ผู้ดูแล');const [cropSettings,hoePrices,animalSettings]=await Promise.all([repository.cropLevelCatalog(),repository.hoePrices(),repository.animalSettings()]);renderCropRows(cropSettings);renderHoeRows(hoePrices);renderAnimalRows(animalSettings);await renderUpgradeAdmin();await mountSaleSettings(adminRoot,adminStatus);adminStatus.textContent='เชื่อมต่อแล้ว · ตั้งค่าเมล็ด เครื่องมือ และสัตว์ได้';}
   catch(error){adminStatus.textContent=error instanceof Error?error.message:'โหลดข้อมูลผู้ดูแลไม่สำเร็จ';}
 }
 async function saveAnimalSetting(row:HTMLFormElement,kind:AnimalKind):Promise<void>{

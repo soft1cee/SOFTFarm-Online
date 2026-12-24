@@ -114,3 +114,18 @@ body.dashboard-ready{overflow:auto;background:#1c2d23}#admin-dashboard{position:
 #shop-panel .animal-zone-card header svg,#shop-panel .animal-zone-card header img{width:56px;height:56px;object-fit:contain;flex-shrink:0}
 #shop-panel .animal-zone-card header div{display:grid;gap:5px}
 #shop-panel .animal-zone-card button{margin-top:auto;min-height:44px}
+
+/* Keep menu labels and controls readable at narrow widths. */
+#shop-panel #shop-content { min-height: 0; line-height: 1.5; }
+#shop-panel .shop-tabs { flex-wrap: wrap; }
+#shop-panel .seed-levels { grid-template-columns: repeat(auto-fit,minmax(min(104px,100%),1fr)); }
+#shop-panel .seed-level > small, #shop-panel .market-list small { font-size: 12px; }
+#shop-panel .market-list article { grid-template-columns: 40px minmax(0,1fr) minmax(88px,auto); }
+#shop-panel .hoe-card, #shop-panel .inventory-card { min-width: 0; overflow-wrap: anywhere; }
+.account-card .account-layout > section { min-width: 0; overflow-wrap: anywhere; }
+.account-card .account-layout section > p { line-height: 1.55; }
+@media (max-width: 480px) {
+  #shop-panel .market-list article { grid-template-columns: 40px minmax(0,1fr); }
+  #shop-panel .market-list article > button { grid-column: 1 / -1; min-height: 44px; }
+  .account-card .friend-form { grid-template-columns: minmax(0,1fr); }
+}

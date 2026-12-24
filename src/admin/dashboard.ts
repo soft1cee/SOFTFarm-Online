@@ -1,4 +1,3 @@
-import { mountSaleSettings } from './saleSettings';
 import { CROPS } from '../simulation/farming';
 import type { AdminPlayer, FarmRepository } from '../services/farmRepository';
 import './dashboard.css';
@@ -34,7 +33,6 @@ export function setupAdminDashboard(repository:FarmRepository):void {
   cards[1]!.querySelector('h2')!.textContent='ราคาอุปกรณ์';
   cards[1]!.append(document.createElement('h3'),thiefHost);cards[1]!.querySelector('h3')!.textContent='ที่ขโมยพืช · ราคาซื้อ';
   pages.get('animals')!.append(cards[2]!);
-  void mountSaleSettings(pages.get('tools')!);
   pages.get('players')!.append(cards[3]!);
   pages.get('houses')!.append(cards[4]!);
   const overview=pages.get('overview')!;
@@ -87,7 +85,7 @@ export function setupAdminDashboard(repository:FarmRepository):void {
       ...[['stone','จอบหิน'],['iron','จอบเหล็ก'],['diamond','จอบเพชร']].map(([id,label])=>['hoe:'+id,label!])];
     for(const [id,label] of items){const option=document.createElement('option');option.value=id!;option.textContent=label!;select.append(option);}
     const run=async(fn:()=>Promise<unknown>)=>{const buttons=[...editor.querySelectorAll<HTMLButtonElement>('button')];buttons.forEach(b=>b.disabled=true);try{await fn();feedback.textContent='บันทึกแล้ว';announce('บันทึกข้อมูลผู้เล่นแล้ว');editor.hidden=true;await refresh();}catch(error){feedback.textContent=String((error as {message?:string}).message??error);announce(feedback.textContent);}finally{buttons.forEach(b=>b.disabled=false);}};
-    editor.querySelector<HTMLFormElement>('[data-item]')!.onsubmit=e=>{e.preventDefault();void run(()=>repository.adminItem(p.id,select.value,Number(editor.querySelector<HTMLInputElement>('[data-item] input')!.value)));};
+    editor.querySelector<HTMLFormElement>('[data-item]')!.onsubmit=e=>{e.preventDefault();void run(()=>repository.adminItem(p.id,select.value,Number(editor.querySelector<HTMLInputElement>('[data-item] input[type=number]')!.value)));};
     editor.querySelector<HTMLFormElement>('[data-gold]')!.onsubmit=e=>{e.preventDefault();void run(()=>repository.adjustPlayerGold(p.username,Number(editor.querySelector<HTMLInputElement>('[data-gold] input')!.value)));};
     const banned=!!p.banned_until&&new Date(p.banned_until)>new Date(),ban=editor.querySelector<HTMLButtonElement>('[data-ban]')!;
     ban.textContent=banned?'ยกเลิกระงับบัญชี':'ระงับบัญชี';ban.onclick=()=>{if(window.confirm(banned?'ยกเลิกระงับบัญชีนี้?':'ระงับบัญชีนี้?'))void run(()=>repository.adminAccount(p.id,!banned));};
