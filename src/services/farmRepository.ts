@@ -19,8 +19,8 @@ export class FarmRepository {
   async adminOverview(search='',offset=0):Promise<AdminOverview>{
     const {data,error}=await supabase!.rpc('admin_farm_dashboard',{search,start_at:offset});if(error)throw error;return data as AdminOverview;
   }
-  async adminRestart(target:string,deleteAccount:boolean):Promise<void>{
-    const {error}=await supabase!.rpc('admin_restart_farm',{target,delete_account:deleteAccount});
+  async adminRestart(target:string,deleteAccount:boolean,confirmedName:string):Promise<void>{
+    const {error}=await supabase!.rpc('admin_confirm_restart_farm',{target,delete_account:deleteAccount,confirmed_name:confirmedName});
     if(error)throw error;
   }
   async adminAccount(target:string,suspended:boolean):Promise<void>{

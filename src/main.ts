@@ -117,7 +117,35 @@ void authService.then(({ supabase }) => {
     signupButton.disabled = true;
     return;
   }
+  const removalClient=supabase;
+  let watchedUser:string|undefined;
+  let stopWatching=()=>{};
+  function watchRemoval(userId:string|undefined):void{
+    if(watchedUser===userId)return;
+    stopWatching();
+    watchedUser=userId;
+    if(!userId)return;
+    let removed=false;
+    const forceLogout=async()=>{
+      if(removed||watchedUser!==userId)return;
+      removed=true;
+      returnToLogin();
+      await removalClient.auth.signOut({scope:'local'});
+      gateStatus.textContent='บัญชีนี้ถูกลบแล้ว กรุณาสมัครสมาชิกใหม่';
+    };
+    const check=async()=>{
+      const {data,error}=await removalClient.from('farm_removed_accounts').select('user_id').eq('user_id',userId).maybeSingle();
+      if(!error&&data)await forceLogout();
+    };
+    const channel=removalClient.channel('account-removal:'+userId).on('postgres_changes',
+      {event:'INSERT',schema:'public',table:'farm_removed_accounts',filter:'user_id=eq.'+userId},
+      ()=>void forceLogout()).subscribe(status=>{if(status==='SUBSCRIBED')void check();});
+    const timer=window.setInterval(()=>void check(),4000);
+    stopWatching=()=>{window.clearInterval(timer);void removalClient.removeChannel(channel);};
+    void check();
+  }
   supabase.auth.onAuthStateChange((event, session) => {
+    window.setTimeout(()=>watchRemoval(session?.user.id),0);
     if (event === 'SIGNED_OUT') returnToLogin();
     else if (session && !gameReady && !enteringGame && !adminReady) void routeSignedInUser();
   });

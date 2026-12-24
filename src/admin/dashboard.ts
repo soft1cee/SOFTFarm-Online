@@ -89,9 +89,38 @@ export function setupAdminDashboard(repository:FarmRepository):void {
     editor.querySelector<HTMLFormElement>('[data-gold]')!.onsubmit=e=>{e.preventDefault();void run(()=>repository.adjustPlayerGold(p.username,Number(editor.querySelector<HTMLInputElement>('[data-gold] input')!.value)));};
     for(const [selector,remove] of [['[data-reset]',false],['[data-delete]',true]] as const){
       editor.querySelector<HTMLButtonElement>(selector)!.onclick=()=>{
-        const action=remove?'ลบบัญชีและข้อมูลถาวร':'รีเซ็ตความคืบหน้าฟาร์ม';
-        if(window.prompt(action+' ให้พิมพ์ชื่อผู้เล่น '+p.username)!==p.username)return;
-        void run(()=>repository.adminRestart(p.id,remove));
+        const dialog=document.createElement('dialog');
+        dialog.className='admin-confirm-player';
+        dialog.setAttribute('aria-labelledby','admin-confirm-title');
+        dialog.innerHTML=`<form><h2 id="admin-confirm-title">${remove?'ลบบัญชีผู้เล่น':'รีเซ็ตฟาร์ม'}</h2>
+          <p>${remove?'บัญชีและฟาร์มจะถูกลบถาวร':'ความคืบหน้าฟาร์มจะกลับเป็นค่าเริ่มต้น'}</p>
+          <label>พิมพ์ชื่อผู้เล่น <strong></strong><input required autocomplete="off" spellcheck="false" autofocus></label>
+          <p role="alert"></p><footer><button type="button">ยกเลิก</button><button type="submit" disabled>ยืนยัน</button></footer></form>`;
+        dialog.querySelector('strong')!.textContent=p.username;
+        const field=dialog.querySelector('input')!,confirm=dialog.querySelector<HTMLButtonElement>('button[type=submit]')!;
+        const cancel=dialog.querySelector<HTMLButtonElement>('button[type=button]')!;
+        cancel.onclick=()=>dialog.close();
+        dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+        dialog.addEventListener('cancel',event=>{if(field.disabled)event.preventDefault();});
+        field.oninput=()=>{confirm.disabled=field.value!==p.username;};
+        dialog.querySelector('form')!.onsubmit=async event=>{
+          event.preventDefault();
+          if(field.disabled||field.value!==p.username)return;
+          field.disabled=confirm.disabled=cancel.disabled=true;
+          try{
+            await repository.adminRestart(p.id,remove,field.value);
+            dialog.close();editor.hidden=true;
+            announce(remove?'ลบบัญชีแล้ว':'รีเซ็ตฟาร์มแล้ว');
+            await refresh();
+          }catch(error){
+            dialog.querySelector('[role=alert]')!.textContent=String((error as Error).message??error);
+            field.disabled=confirm.disabled=cancel.disabled=false;
+            field.focus();
+          }
+        };
+        document.body.append(dialog);
+        dialog.showModal();
+        field.focus();
       };
     }
     const banned=!!p.banned_until&&new Date(p.banned_until)>new Date(),ban=editor.querySelector<HTMLButtonElement>('[data-ban]')!;
