@@ -8,7 +8,7 @@ export interface CropRuntimeConfig { seedPrice: number; sellPrice: number; growt
 export type CropRuntimeCatalog = Record<CropId, CropRuntimeConfig>;
 export interface CropLevelConfig { seedPrice: number; sellPrice: number; growthMinutes: number; yieldMultiplier: number }
 export type CropLevelCatalog = Record<string, CropLevelConfig>;
-export interface Plot { col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: CropId | null; cropLevel: number | null; plantedBy?:string; tilledBy?:string }
+export interface Plot { col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: CropId | null; cropLevel: number | null; plantedBy?:string; tilledBy?:string; growthRate?:number }
 export interface Inventory { seeds: Record<string, number>; harvest: Record<string, number> }
 export const CROPS: CropDefinition[] = [
   { id: 'potato', name: 'มันฝรั่ง', baseGrowthMs: 180_000, baseSeedPrice: 28, baseSellPrice: 48 },
@@ -69,7 +69,7 @@ export class FarmingState {
   }
   stage(plot: Plot, now: number): CropStage | null {
     if (plot.plantedAt === null || plot.wateredAt === null || !plot.cropId || !plot.cropLevel) return plot.plantedAt === null ? null : 'seed';
-    const elapsed = now - plot.wateredAt, duration = this.seedVariant(plot.cropId, plot.cropLevel).growthMs;
+    const elapsed = now - plot.wateredAt, duration = this.seedVariant(plot.cropId, plot.cropLevel).growthMs/(plot.growthRate===1.2?1.2:1);
     if (elapsed >= duration) return 'ready';
     if (elapsed >= duration * .55) return 'growing';
     if (elapsed >= duration * .2) return 'sprout';

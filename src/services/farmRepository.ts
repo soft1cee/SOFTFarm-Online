@@ -6,7 +6,8 @@ export interface CropSettingRow { crop_id: CropId; seed_price: number; sell_pric
 export interface CropLevelSettingRow { crop_id: CropId; level: number; seed_price: number; sell_price: number; growth_minutes: number; yield_multiplier: number }
 export interface HoeSettingRow { hoe_id: HoeId; price: number }
 export interface AnimalSettingRow { animal_id:AnimalKind; price:number; production_minutes:number; sell_price:number }
-export interface FarmSnapshot { version: 1; houseLevel?:number; gold: number; level: number; exp: number; seeds: number; turnips: number; seedInventory?: Record<string,number>; harvestInventory?: Record<string,number>; selectedSeedId?: string; selectedFeedKind?:AnimalKind; activeTool?: Tool; hoeId?: 'stone'|'iron'|'diamond'; hoeUses?: number; hoeInventory?: Array<'stone'|'iron'|'diamond'>; hoeCharges?: Partial<Record<'stone'|'iron'|'diamond',number>>; animalZoneUnlocked?: boolean; animalZonesUnlocked?:Partial<Record<AnimalKind,boolean>>; player: { x:number; y:number }; animals: Animal[]; queue: Order[]; plots: Array<{ col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: string | null; cropLevel?: number|null; plantedBy?:string }> }
+export interface FarmSnapshot {
+  resetToken?:string; version: 1; houseLevel?:number; gold: number; level: number; exp: number; seeds: number; turnips: number; seedInventory?: Record<string,number>; harvestInventory?: Record<string,number>; selectedSeedId?: string; selectedFeedKind?:AnimalKind; activeTool?: Tool; hoeId?: 'stone'|'iron'|'diamond'; hoeUses?: number; hoeInventory?: Array<'stone'|'iron'|'diamond'>; hoeCharges?: Partial<Record<'stone'|'iron'|'diamond',number>>; animalZoneUnlocked?: boolean; animalZonesUnlocked?:Partial<Record<AnimalKind,boolean>>; player: { x:number; y:number }; animals: Animal[]; queue: Order[]; plots: Array<{ col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: string | null; cropLevel?: number|null; plantedBy?:string }> }
 export interface AdminPlayer {id:string;username:string;created_at:string;banned_until:string|null;snapshot:Partial<FarmSnapshot>}
 export interface AdminOverview {total:number;gold:number;levelled:number;days:Array<{day:string;count:number}>;players:AdminPlayer[]}
 function usernameEmail(username: string): string {
@@ -17,6 +18,10 @@ function usernameEmail(username: string): string {
 export class FarmRepository {
   async adminOverview(search='',offset=0):Promise<AdminOverview>{
     const {data,error}=await supabase!.rpc('admin_farm_dashboard',{search,start_at:offset});if(error)throw error;return data as AdminOverview;
+  }
+  async adminRestart(target:string,deleteAccount:boolean):Promise<void>{
+    const {error}=await supabase!.rpc('admin_restart_farm',{target,delete_account:deleteAccount});
+    if(error)throw error;
   }
   async adminAccount(target:string,suspended:boolean):Promise<void>{
     const {error}=await supabase!.rpc('admin_farm_account',{target,suspended});if(error)throw error;

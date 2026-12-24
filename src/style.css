@@ -197,3 +197,14 @@ body.dashboard-ready{overflow:auto;background:#1c2d23}#admin-dashboard{position:
 @media (max-width: 680px) {
   #account-modal .account-layout { grid-template-columns: minmax(0,1fr); grid-auto-rows:auto; }
 }
+
+#coop-growth-bonus {
+  position:fixed; z-index:4; top:190px; left:max(12px,env(safe-area-inset-left));
+  padding:8px 12px; border:1px solid #c8d894; border-radius:10px;
+  background:#294832; color:#edffd4; font-size:13px; font-weight:800;
+  pointer-events:none;
+}
+#coop-growth-bonus[hidden], body:not(.game-ready) #coop-growth-bonus { display:none; }
+@media(max-width:760px) {
+  #coop-growth-bonus { top:calc(96px + env(safe-area-inset-top)); font-size:11px; padding:6px 8px; }
+}

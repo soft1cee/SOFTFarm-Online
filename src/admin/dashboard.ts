@@ -75,7 +75,7 @@ export function setupAdminDashboard(repository:FarmRepository):void {
   }
   function editPlayer(p:AdminPlayer):void{
     const editor=manager.querySelector<HTMLElement>('.admin-player-editor')!;editor.hidden=false;
-    editor.innerHTML='<div class="admin-editor-heading"><h2 tabindex="-1"></h2><button type="button" data-close>ปิด</button></div><form data-item><label>ไอเทม<select required></select></label><label>จำนวนที่ต้องการ<input type="number" min="0" max="1000000" step="1" required></label><button>ตั้งจำนวน</button></form><form data-gold><label>เพิ่ม / ลดเหรียญ<input type="number" step="1" required></label><button>ปรับเหรียญ</button></form><button type="button" data-ban></button>';
+    editor.innerHTML='<div class="admin-editor-heading"><h2 tabindex="-1"></h2><button type="button" data-close>ปิด</button></div><form data-item><label>ไอเทม<select required></select></label><label>จำนวนที่ต้องการ<input type="number" min="0" max="1000000" step="1" required></label><button>ตั้งจำนวน</button></form><form data-gold><label>เพิ่ม / ลดเหรียญ<input type="number" step="1" required></label><button>ปรับเหรียญ</button></form><button type="button" data-ban></button><button type="button" data-reset>รีเซ็ตฟาร์ม</button><button type="button" data-delete>ลบบัญชีผู้เล่น</button>';
     editor.querySelector('h2')!.textContent=p.username;
     editor.querySelector<HTMLButtonElement>('[data-close]')!.onclick=()=>{editor.hidden=true;};
     editor.querySelector<HTMLElement>('h2')!.focus();editor.scrollIntoView({block:'nearest',behavior:'smooth'});
@@ -87,6 +87,13 @@ export function setupAdminDashboard(repository:FarmRepository):void {
     const run=async(fn:()=>Promise<unknown>)=>{const buttons=[...editor.querySelectorAll<HTMLButtonElement>('button')];buttons.forEach(b=>b.disabled=true);try{await fn();feedback.textContent='บันทึกแล้ว';announce('บันทึกข้อมูลผู้เล่นแล้ว');editor.hidden=true;await refresh();}catch(error){feedback.textContent=String((error as {message?:string}).message??error);announce(feedback.textContent);}finally{buttons.forEach(b=>b.disabled=false);}};
     editor.querySelector<HTMLFormElement>('[data-item]')!.onsubmit=e=>{e.preventDefault();void run(()=>repository.adminItem(p.id,select.value,Number(editor.querySelector<HTMLInputElement>('[data-item] input[type=number]')!.value)));};
     editor.querySelector<HTMLFormElement>('[data-gold]')!.onsubmit=e=>{e.preventDefault();void run(()=>repository.adjustPlayerGold(p.username,Number(editor.querySelector<HTMLInputElement>('[data-gold] input')!.value)));};
+    for(const [selector,remove] of [['[data-reset]',false],['[data-delete]',true]] as const){
+      editor.querySelector<HTMLButtonElement>(selector)!.onclick=()=>{
+        const action=remove?'ลบบัญชีและข้อมูลถาวร':'รีเซ็ตความคืบหน้าฟาร์ม';
+        if(window.prompt(action+' ให้พิมพ์ชื่อผู้เล่น '+p.username)!==p.username)return;
+        void run(()=>repository.adminRestart(p.id,remove));
+      };
+    }
     const banned=!!p.banned_until&&new Date(p.banned_until)>new Date(),ban=editor.querySelector<HTMLButtonElement>('[data-ban]')!;
     ban.textContent=banned?'ยกเลิกระงับบัญชี':'ระงับบัญชี';ban.onclick=()=>{if(window.confirm(banned?'ยกเลิกระงับบัญชีนี้?':'ระงับบัญชีนี้?'))void run(()=>repository.adminAccount(p.id,!banned));};
   }
