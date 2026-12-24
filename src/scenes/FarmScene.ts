@@ -324,7 +324,6 @@ export class FarmScene extends Phaser.Scene {
       if(this.coopGuest)throw new Error('ออกจากฟาร์มเพื่อนก่อน');
       const tools:string[]=[];if(document.querySelector<HTMLInputElement>('#coop-plant')!.checked)tools.push('hoe','seed');
       if(document.querySelector<HTMLInputElement>('#coop-water')!.checked)tools.push('water');
-      if(document.querySelector<HTMLInputElement>('#coop-harvest')!.checked)tools.push('harvest');
       await this.flushAutoSave();if(this.saveDirty)throw new Error('บันทึกฟาร์มไม่สำเร็จ');
       const id=await this.repository.openRoom(tools);await this.connectCoop(id,false);this.authStatus.textContent='เปิดห้องแล้ว · ใช้ทรัพยากรของแต่ละคน';
     });
