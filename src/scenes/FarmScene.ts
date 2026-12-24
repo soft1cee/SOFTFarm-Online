@@ -91,11 +91,25 @@ export class FarmScene extends Phaser.Scene {
     // clear held keys if the tab loses focus before Phaser receives keyup.
     this.keys = this.input.keyboard!.addKeys({ up: 'W', down: 'S', left: 'A', right: 'D', up2: 'UP', down2: 'DOWN', left2: 'LEFT', right2: 'RIGHT' }, true) as Record<string, Phaser.Input.Keyboard.Key>;
     const resetKeyboard = (): void => { this.input.keyboard?.resetKeys(); };
+    const isEditing = (target:EventTarget|null):boolean => target instanceof HTMLElement &&
+      (target.isContentEditable || !!target.closest('input, textarea, select, [contenteditable="true"]'));
+    // Keep Phaser's global key captures away from text fields, including
+    // Space and arrows. Leave the browser's default text editing intact.
+    const protectTextInput = (event:KeyboardEvent):void => {
+      if(isEditing(event.target)){resetKeyboard();event.stopPropagation();}
+    };
+    const resetOnEdit = (event:FocusEvent):void => {if(isEditing(event.target))resetKeyboard();};
+    document.addEventListener('keydown',protectTextInput,true);
+    document.addEventListener('keyup',protectTextInput,true);
+    document.addEventListener('focusin',resetOnEdit,true);
     window.addEventListener('blur', resetKeyboard);
     document.addEventListener('visibilitychange', resetKeyboard);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       window.removeEventListener('blur', resetKeyboard);
       document.removeEventListener('visibilitychange', resetKeyboard);
+      document.removeEventListener('keydown',protectTextInput,true);
+      document.removeEventListener('keyup',protectTextInput,true);
+      document.removeEventListener('focusin',resetOnEdit,true);
     });
     this.bindTouchControls();
     this.cameras.main.setBounds(0,0,MAP_WIDTH,MAP_HEIGHT);
