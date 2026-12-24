@@ -137,10 +137,13 @@ export class FarmScene extends Phaser.Scene {
         document.querySelector<HTMLElement>('#shop-panel')!.hidden=true;this.activePanel=null;
         (document.activeElement as HTMLElement|null)?.blur();event.stopPropagation();return;
       }
-      if(isEditing(event.target)){resetKeyboard();event.stopPropagation();}
+      if(isEditing(event.target)||isEditing(document.activeElement)){resetKeyboard();event.stopPropagation();return;}
+      if(event.type!=='keydown'||event.repeat||event.isComposing||event.ctrlKey||event.altKey||event.metaKey||
+        !this.farmReady||this.coopActBusy||this.isGameMenuOpen())return;
+      const mode=event.code==='KeyT'?'inventory':event.code==='KeyB'?'shop':null;
+      if(mode){event.preventDefault();this.openPanel(mode);}
     };
     const syncKeyboardFocus = ():void => {
-      const editing=isEditing(document.activeElement)||this.isGameMenuOpen();
       resetKeyboard();
       if(this.input.keyboard){this.input.keyboard.enabled=true;this.input.keyboard.manager.preventDefault=false;}
     };
@@ -429,7 +432,8 @@ export class FarmScene extends Phaser.Scene {
     for(const plot of snapshot.plots){if(!Number.isInteger(plot.col)||!Number.isInteger(plot.row)||!this.isCropTile(plot.col,plot.row)||typeof plot.tilled!=='boolean'||(plot.plantedAt!==null&&!Number.isFinite(plot.plantedAt)))continue;const cropId=plot.cropId==='carrot'||plot.cropId==='potato'||plot.cropId==='tomato'||plot.cropId==='pumpkin'?plot.cropId:'turnip';this.farm.plots.set(`${plot.col},${plot.row}`,{...plot,cropId:plot.cropId?cropId:null,cropLevel:plot.plantedAt===null?null:plot.cropLevel??1});this.drawPlot(plot.col,plot.row);}this.refreshHud();
   }
 
-  private selectTool(tool: Tool): void { if(tool==='steal'&&!hasThief(this.farm))return; this.farm.activeTool = tool; this.refreshHud(); this.scheduleAutoSave(); }
+  private hasUnlockedAnimalZone():boolean {return Object.values(this.management.animalZonesUnlocked).some(Boolean);}
+  private selectTool(tool: Tool): void {if(tool==="feed"&&!this.hasUnlockedAnimalZone())return; if(tool==='steal'&&!hasThief(this.farm))return; this.farm.activeTool = tool; this.refreshHud(); this.scheduleAutoSave(); }
   private refreshHud(): void {
     const selected=this.farm.seedVariants().find(seed=>seed.id===this.farm.selectedSeedId)??this.farm.seedVariants()[0]!;
     const seedTotal=Object.values(this.farm.inventory.seeds).reduce((total,count)=>total+count,0),productTotal=Object.values(this.farm.inventory.harvest).reduce((total,count)=>total+count,0);
@@ -439,7 +443,17 @@ export class FarmScene extends Phaser.Scene {
     const available=CROPS.find(c=>this.farm.productCount('crop-thief-'+c.id)>0);
     if(!this.farm.productCount('crop-thief-'+this.selectedThief)&&available)this.selectedThief=available.id;
     if(this.farm.activeTool==='steal'&&!hasThief(this.farm))this.farm.activeTool='harvest';
-    this.farmHud.innerHTML=toolSlots(this.farm,this.selectedFeedKind,this.selectedThief,this.openToolDropdown)+`<div class="farm-info"><span>${this.farm.message==='เลือกจอบ แล้วกด Space บนช่องดิน'?'เลือกอุปกรณ์แล้วคลิกช่องในฟาร์ม หรือกด Space':this.farm.message}</span><span id="crop-countdown"></span></div>`;
+    const animalsUnlocked=this.hasUnlockedAnimalZone();
+    document.querySelector<HTMLButtonElement>('#farm-actions [data-action="factory"]')!.hidden=!animalsUnlocked;
+    if(!animalsUnlocked){
+      if(this.farm.activeTool==='feed')this.farm.activeTool='harvest';
+      if(this.openToolDropdown==='feed')this.openToolDropdown=null;
+      if(this.activePanel==='factory'){
+        document.querySelector<HTMLElement>('#shop-panel')!.hidden=true;
+        this.activePanel=null;
+      }
+    }
+    this.farmHud.innerHTML=toolSlots(this.farm,this.selectedFeedKind,this.selectedThief,this.openToolDropdown,animalsUnlocked)+`<div class="farm-info"><span>${this.farm.message==='เลือกจอบ แล้วกด Space บนช่องดิน'?'เลือกอุปกรณ์แล้วคลิกช่องในฟาร์ม หรือกด Space':this.farm.message}</span><span id="crop-countdown"></span></div>`;
     this.farmHud.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(button=>button.onclick=()=>{const tool=button.dataset.tool as Tool;
       if(['hoe','seed','feed','steal'].includes(tool)){this.farm.activeTool=tool;this.openToolDropdown=this.openToolDropdown===tool?null:tool;this.refreshHud();this.scheduleAutoSave();}
       else{this.openToolDropdown=null;this.selectTool(tool);}
@@ -541,6 +555,7 @@ export class FarmScene extends Phaser.Scene {
       const prices=await this.repository.upgradePrices();
       if(panel.hidden||panel.dataset.mode!=='shop'||this.shopTab!=='tools'||this.houseLevel<2)return;
       for(const crop of CROPS){
+        if(this.saleSettings['thief:'+crop.id]===false)continue;
         const card=document.createElement('article');card.className='hoe-card';
         card.innerHTML=`<span>🧤</span><b>ที่ขโมย${crop.name}</b><small>ใช้ได้ 1 ครั้ง · เฉพาะ${crop.name}</small><button type="button">🪙 ${prices['crop-thief-'+crop.id]}</button>`;
         content.querySelector('.hoe-shop-grid')?.append(card);
@@ -549,6 +564,7 @@ export class FarmScene extends Phaser.Scene {
     }catch(error){console.error('Upgrade prices unavailable',error);}
   }
   private openPanel(mode:'shop'|'market'|'factory'|'inventory', shopTab:'seeds'|'tools'|'animals'|'factory'=this.shopTab, shopCrop:'turnip'|'carrot'|'potato'|'tomato'|'pumpkin'=this.shopCrop):void{
+    if(mode==='factory'&&!this.hasUnlockedAnimalZone())return;
     this.activePanel=mode;const panel=document.querySelector<HTMLElement>('#shop-panel')!,title=document.querySelector<HTMLElement>('#shop-title')!,content=document.querySelector<HTMLElement>('#shop-content')!;
     this.shopTab=shopTab;panel.dataset.mode=mode;panel.hidden=false;title.textContent=mode==='shop'?'ร้านค้าฟาร์ม':mode==='factory'?'โรงงานผลิตอาหารสัตว์':mode==='inventory'?'กระเป๋าไอเทม':'ตลาดรับซื้อผลผลิต';
     if(mode==='shop'||mode==='factory'||mode==='inventory'){
@@ -556,13 +572,21 @@ export class FarmScene extends Phaser.Scene {
       const cropArt:Record<string,string>={turnip:this.itemArt('turnip'),potato:this.itemArt('potato'),carrot:this.itemArt('carrot'),tomato:this.itemArt('tomato'),pumpkin:this.itemArt('pumpkin')};
       const animalNames={chicken:'ไก่',pig:'หมู',cow:'วัว'};
       const animalArt:Record<AnimalKind,string>={chicken:this.itemArt('chicken'),pig:this.itemArt('pig'),cow:this.itemArt('cow')};
-      const inventoryListing=()=>{const rows:Array<{icon:string;name:string;count:number;detail:string}>=[];for(const seed of this.farm.seedVariants())if(this.farm.seedCount(seed.id)>0)rows.push({icon:this.itemArt(seed.cropId),name:`เมล็ด${cropName(seed.cropId)} Lv.${seed.level}`,count:this.farm.seedCount(seed.id),detail:'เมล็ดพันธุ์'});for(const crop of CROPS)if(this.farm.productCount(crop.id)>0)rows.push({icon:this.itemArt(crop.id),name:crop.name,count:this.farm.productCount(crop.id),detail:'ผลผลิตพืช'});for(const [id,name,kind] of [['egg','ไข่','chicken'],['bacon','เบคอน','pig'],['milk','นมวัว','cow'],['chicken-feed','อาหารไก่','chicken'],['pig-feed','อาหารหมู','pig'],['cow-feed','อาหารวัว','cow']] as const)if(this.farm.productCount(id)>0)rows.push({icon:this.itemArt(id),name,count:this.farm.productCount(id),detail:'ปศุสัตว์'});for(const c of CROPS)if(this.farm.productCount('crop-thief-'+c.id)>0)rows.push({icon:'🧤',name:'ที่ขโมย'+c.name,count:this.farm.productCount('crop-thief-'+c.id),detail:'อุปกรณ์'});for(const id of this.farm.hoeInventory)rows.push({icon:this.itemArt(`hoe-${id}`),name:HOES[id].name,count:this.farm.hoeCharges[id],detail:`จำนวนใช้คงเหลือ · สูงสุด ${HOES[id].capacity}`});for(const kind of ['chicken','pig','cow'] as const){const count=this.management.animals.filter(animal=>animal.kind===kind).length;if(count)rows.push({icon:animalArt[kind],name:animalNames[kind],count,detail:'สัตว์ในฟาร์ม'});}return `<h3>ไอเทมที่มี</h3>${rows.length?`<div class="inventory-grid">${rows.map(item=>`<article class="inventory-card"><span>${item.icon}</span><div><b>${item.name}</b><small>${item.detail}</small></div><strong>×${item.count}</strong></article>`).join('')}</div>`:'<p class="empty-market">กระเป๋ายังว่าง<br><small>ซื้อเมล็ดหรือผลิตอาหารสัตว์เพื่อเพิ่มไอเทม</small></p>'}`;};
+      const inventoryListing=()=>{const rows:Array<{icon:string;name:string;count:number;detail:string}>=[];for(const seed of this.farm.seedVariants())if(this.farm.seedCount(seed.id)>0)rows.push({icon:this.itemArt(seed.cropId),name:`เมล็ด${cropName(seed.cropId)} Lv.${seed.level}`,count:this.farm.seedCount(seed.id),detail:'เมล็ดพันธุ์'});for(const crop of CROPS)if(this.farm.productCount(crop.id)>0)rows.push({icon:this.itemArt(crop.id),name:crop.name,count:this.farm.productCount(crop.id),detail:'ผลผลิตพืช'});for(const [id,name,kind] of [['egg','ไข่','chicken'],['bacon','เบคอน','pig'],['milk','นมวัว','cow'],['chicken-feed','อาหารไก่','chicken'],['pig-feed','อาหารหมู','pig'],['cow-feed','อาหารวัว','cow']] as const)if(this.farm.productCount(id)>0)rows.push({icon:this.itemArt(id),name,count:this.farm.productCount(id),detail:'ปศุสัตว์'});for(const c of CROPS)if(this.farm.productCount('crop-thief-'+c.id)>0)rows.push({icon:'🧤',name:'ที่ขโมย'+c.name,count:this.farm.productCount('crop-thief-'+c.id),detail:'อุปกรณ์'});for(const id of this.farm.hoeInventory)if(this.farm.hoeCharges[id]>0)rows.push({icon:this.itemArt(`hoe-${id}`),name:HOES[id].name,count:this.farm.hoeCharges[id],detail:`จำนวนใช้คงเหลือ · สูงสุด ${HOES[id].capacity}`});for(const kind of ['chicken','pig','cow'] as const){const count=this.management.animals.filter(animal=>animal.kind===kind).length;if(count)rows.push({icon:animalArt[kind],name:animalNames[kind],count,detail:'สัตว์ในฟาร์ม'});}return `<h3>ไอเทมที่มี</h3>${rows.length?`<div class="inventory-grid">${rows.map(item=>`<article class="inventory-card"><span>${item.icon}</span><div><b>${item.name}</b><small>${item.detail}</small></div><strong>×${item.count}</strong></article>`).join('')}</div>`:'<p class="empty-market">กระเป๋ายังว่าง<br><small>ซื้อเมล็ดหรือผลิตอาหารสัตว์เพื่อเพิ่มไอเทม</small></p>'}`;};
       const listing=mode==='inventory'?inventoryListing():mode==='factory'?`<p class="shop-lead">นำผลผลิตจากการปลูกมาแปรรูป · พืช 5 ชิ้น → อาหารสัตว์ 1 ถุง</p><div class="factory-list">${(['chicken','pig','cow'] as const).map(kind=>`<article class="hoe-card"><span>${animalArt[kind]}</span><b>อาหาร${animalNames[kind]}</b><small>${({chicken:'🥔 มันฝรั่ง',pig:'🥕 แครอท',cow:'🥬 หัวผักกาด'})[kind]} 5 ชิ้น → 1 ถุง · มี ${this.farm.productCount(`${kind}-feed`)}</small><button type="button" data-make-feed="${kind}" ${this.farm.productCount(kind==='chicken'?'potato':kind==='pig'?'carrot':'turnip')<5?'disabled':''}>ผลิตอาหาร</button></article>`).join('')}</div>`:shopTab==='seeds'?`<p class="shop-lead">เลือกซื้อเมล็ด · ระดับเมล็ดยังคงให้ผลผลิตเพิ่มขึ้น</p><nav class="crop-tabs">${CROPS.map(crop=>`<button type="button" data-shop-crop="${crop.id}" class="${shopCrop===crop.id?'active':''}">${cropArt[crop.id]} ${crop.name}</button>`).join('')}</nav>${(()=>{const crop=CROPS.find(item=>item.id===shopCrop)??CROPS[0]!;return `<article class="shop-crop"><header><span class="crop-badge">${cropArt[crop.id]}</span><div><b>${crop.name}</b><small>เมล็ด Lv.1–5 · เก็บผลผลิตเป็นชนิดพืชเดียวกัน</small></div></header><div class="seed-levels">${this.farm.seedVariants(crop.id).map(seed=>`<div class="seed-level"><b>Lv.${seed.level}</b><small>⏱ ${Math.ceil(seed.growthMs/1000)} วิ</small><small>ผลผลิต ×${seed.harvestQuantity}</small><small>มี ${this.farm.seedCount(seed.id)}</small><button type="button" data-buy-seed="${seed.id}">ซื้อ<br>🪙${seed.seedPrice}</button></div>`).join('')}</div></article>`;})()}`:shopTab==='tools'?`<div class="hoe-shop-grid">${(['stone','iron','diamond'] as const).map(id=>`<article class="hoe-card"><span>${this.itemArt(`hoe-${id}`)}</span><b>${HOES[id].name}</b><small>พรวน ${HOES[id].capacity} ช่อง</small><button type="button" data-buy-hoe="${id}">🪙${this.hoePrices[id]}</button></article>`).join('')}</div>`:`<div class="animal-zone-list">${(['chicken','pig','cow'] as const).map(kind=>{const unlocked=this.management.animalZonesUnlocked[kind],count=this.management.animals.filter(a=>a.kind===kind).length;return `<article class="animal-zone-card ${unlocked?'unlocked':'locked'}"><header>${animalArt[kind]}<div><b>${ANIMAL_PENS[kind].label}</b><small>${unlocked?'🔓 ปลดล็อกแล้ว':'🔒 ยังล็อก · ปลดล็อกโซนนี้ 50,000 เหรียญ'}</small></div></header><p>${count} ตัว · ผลผลิต ${this.management.animalSettings[kind].productionMinutes} นาที</p>${unlocked?`<button type="button" data-buy-animal="${kind}">ซื้อ${animalNames[kind]} 🪙${this.animalPrices[kind]}</button>`:`<button type="button" data-unlock-zone="${kind}">ปลดล็อกเล้า 🪙50,000</button>`}</article>`;}).join('')}</div>`;
       content.innerHTML=`${tabs}<div class="shop-balance">เงินของคุณ <b>🪙 ${this.management.gold}</b></div>${listing}`;
       content.querySelectorAll<HTMLButtonElement>('[data-buy-seed],[data-buy-hoe],[data-buy-animal]').forEach(button=>{
         const id=button.dataset.buySeed?'seed:'+button.dataset.buySeed:button.dataset.buyHoe?'hoe:'+button.dataset.buyHoe:'animal:'+button.dataset.buyAnimal;
-        if(this.saleSettings[id]===false){button.disabled=true;button.title='ปิดการขาย';}
+        if(this.saleSettings[id]===false)button.closest('.seed-level,.hoe-card,.animal-zone-card')?.remove();
       });
+      if(mode==='shop'&&shopTab==='animals'){
+        content.querySelectorAll<HTMLButtonElement>('[data-unlock-zone]').forEach(button=>{
+          if(this.saleSettings['animal:'+button.dataset.unlockZone]===false)button.closest('.animal-zone-card')?.remove();
+        });
+      }
+      for(const list of content.querySelectorAll('.seed-levels,.animal-zone-list')){
+        if(mode==='shop'&&!list.childElementCount)list.textContent='ขณะนี้ไม่มีสินค้าเปิดขาย';
+      }
       content.querySelectorAll<HTMLButtonElement>('[data-shop-tab]').forEach(button=>button.onclick=()=>this.openPanel('shop',button.dataset.shopTab as 'seeds'|'tools'|'animals'));
       content.querySelectorAll<HTMLButtonElement>('[data-shop-crop]').forEach(button=>button.onclick=()=>this.openPanel('shop','seeds',button.dataset.shopCrop as typeof this.shopCrop));
       content.querySelectorAll<HTMLButtonElement>('[data-buy-seed]').forEach(button=>button.onclick=()=>{const seed=this.farm.seedVariants().find(item=>item.id===button.dataset.buySeed)!;this.management.buySeed(this.farm.inventory,seed);this.farm.message=this.management.message;this.refreshHud();this.scheduleAutoSave();this.openPanel('shop','seeds',shopCrop);this.showPanelFeedback(this.farm.message);});

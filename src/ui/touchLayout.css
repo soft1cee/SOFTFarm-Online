@@ -60,3 +60,11 @@ body.game-ready #farm-hud .tools:not(:has([data-tool="steal"])) {
     width:min(640px,calc(100vw - 24px));
   }
 }
+
+#farm-actions [hidden] { display:none; }
+body.game-ready #farm-hud .tools:not(:has([data-tool="feed"],[data-tool="steal"])) {
+  grid-template-columns:repeat(4,minmax(0,1fr));
+}
+body.game-ready #farm-hud .tools:has([data-tool="steal"]):not(:has([data-tool="feed"])) {
+  grid-template-columns:repeat(5,minmax(0,1fr));
+}
