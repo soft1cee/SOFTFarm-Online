@@ -47,9 +47,9 @@ export const cropName = (cropId: CropId): string => CROPS.find(c => c.id === cro
 
 export class FarmingState {
   readonly plots = new Map<string, Plot>();
-  readonly inventory: Inventory = { seeds: { 'turnip-lv1': 6 }, harvest: {} };
+  readonly inventory: Inventory = { seeds: { 'potato-lv1': 6 }, harvest: {} };
   activeTool: Tool = 'hoe';
-  selectedSeedId = 'turnip-lv1';
+  selectedSeedId = 'potato-lv1';
   hoeId: HoeId = 'stone';
   hoeUses = HOES.stone.capacity;
   hoeInventory: HoeId[] = ['stone'];
