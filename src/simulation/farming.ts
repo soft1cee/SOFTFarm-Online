@@ -75,26 +75,33 @@ export class FarmingState {
     if (elapsed >= duration * .2) return 'sprout';
     return 'seed';
   }
-  use(col: number, row: number, now: number): boolean {
+  use(col: number, row: number, now: number, ownerId?: string): boolean {
     if(this.activeTool==='steal'||this.activeTool==='feed')return false;
     const key = this.key(col, row); let plot = this.plots.get(key);
     if (this.activeTool === 'hoe') {
       if (plot?.tilled) { this.message = 'ช่องนี้พรวนแล้ว'; return false; }
       if (this.hoeUses < 1) { this.message = `${HOES[this.hoeId].name}หมดจำนวนครั้งใช้แล้ว`; return false; }
-      if([...this.plots.values()].filter(p=>p.tilled).length>=18){
+      if([...this.plots.values()].filter(p=>p.tilled && (!p.tilledBy || p.tilledBy===ownerId)).length>=18){
         this.message='พรวนดินได้สูงสุด 18 ช่อง กรุณาเก็บเกี่ยวเพื่อคืนพื้นที่';
         return false;
       }
-      this.hoeUses--; plot = { col, row, tilled: true, wateredAt: null, plantedAt: null, cropId: null, cropLevel: null };
+      this.hoeUses--; plot = { col, row, tilled: true, tilledBy: ownerId, wateredAt: null, plantedAt: null, cropId: null, cropLevel: null };
       this.hoeCharges[this.hoeId] = this.hoeUses;
       this.plots.set(key, plot); this.message = `พรวนดินแล้ว · ${this.hoeUses}/${HOES[this.hoeId].capacity} ครั้ง`; return true;
     }
     if (!plot?.tilled) { this.message = 'ใช้จอบพรวนดินก่อน'; return false; }
     if (this.activeTool === 'seed') {
       if (plot.plantedAt !== null) { this.message = 'ช่องนี้มีพืชอยู่แล้ว'; return false; }
+      const planted = [...this.plots.values()].filter(p =>
+        p.plantedAt !== null && (!p.plantedBy || p.plantedBy === ownerId));
+      if (planted.length >= 18) {
+        this.message = 'ปลูกได้สูงสุด 18 ต้นต่อคนในฟาร์มนี้';
+        return false;
+      }
       if (!this.seedCount(this.selectedSeedId)) { this.message = 'เมล็ดชนิดนี้หมดแล้ว · ซื้อเพิ่มในร้านค้า'; return false; }
       const seed = this.seedVariants().find(s => s.id === this.selectedSeedId)!;
       this.inventory.seeds[seed.id]!--;
+      plot.plantedBy = ownerId;
       plot.plantedAt = now; plot.wateredAt = null; plot.cropId = seed.cropId; plot.cropLevel = seed.level;
       this.message = `ปลูก${cropName(seed.cropId)} Lv.${seed.level} แล้ว · รดน้ำหนึ่งครั้งเพื่อเริ่มนับเวลา`; return true;
     }

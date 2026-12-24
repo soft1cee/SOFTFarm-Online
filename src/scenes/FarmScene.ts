@@ -654,11 +654,10 @@ export class FarmScene extends Phaser.Scene {
     if(this.farm.activeTool==='steal')return;
     if(this.farm.activeTool==='feed'){if(!this.coopGuest)this.interactWithAnimal(at.x,at.y,'feed',pointer!==undefined);return;}
     const tile = plotAddress(at.x,at.y);
-    if(this.farm.activeTool==='seed'&&!this.farm.get(tile.x,tile.y)?.plantedAt&&[...this.farm.plots.values()].filter(plot=>plot.plantedAt!==null).length>=18){this.farm.message='ปลูกได้สูงสุด 18 ช่องต่อฟาร์ม';this.refreshHud();return;}
     if(!this.isCropTile(tile.x,tile.y)){this.farm.message='ใช้เครื่องมือปลูกได้เฉพาะในเขตแปลงผัก';this.refreshHud();return;}
     const counts={...this.farm.inventory.harvest};
     const tool=this.farm.activeTool;
-    if(this.farm.use(tile.x,tile.y,Date.now())){
+    if(this.farm.use(tile.x,tile.y,Date.now(),this.accountId ?? undefined)){
       this.broadcastAction(tool,tile.x,tile.y);
       this.playToolFx(tool,tile.x,tile.y);
       this.notifyItems(counts);
