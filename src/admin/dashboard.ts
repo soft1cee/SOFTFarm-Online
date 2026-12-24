@@ -1,3 +1,4 @@
+import { mountSaleSettings } from './saleSettings';
 import { CROPS } from '../simulation/farming';
 import type { AdminPlayer, FarmRepository } from '../services/farmRepository';
 import './dashboard.css';
@@ -33,6 +34,7 @@ export function setupAdminDashboard(repository:FarmRepository):void {
   cards[1]!.querySelector('h2')!.textContent='ราคาอุปกรณ์';
   cards[1]!.append(document.createElement('h3'),thiefHost);cards[1]!.querySelector('h3')!.textContent='ที่ขโมยพืช · ราคาซื้อ';
   pages.get('animals')!.append(cards[2]!);
+  void mountSaleSettings(pages.get('tools')!);
   pages.get('players')!.append(cards[3]!);
   pages.get('houses')!.append(cards[4]!);
   const overview=pages.get('overview')!;
@@ -99,5 +101,6 @@ export function setupAdminDashboard(repository:FarmRepository):void {
   manager.querySelector<HTMLInputElement>('input[type=search]')!.oninput=e=>{search=(e.target as HTMLInputElement).value;offset=0;window.clearTimeout(debounce);debounce=window.setTimeout(()=>void refresh(),250);};
   manager.querySelector<HTMLButtonElement>('[data-prev]')!.onclick=()=>{offset=Math.max(0,offset-50);void refresh();};
   manager.querySelector<HTMLButtonElement>('[data-next]')!.onclick=()=>{offset+=50;void refresh();};
+  window.setInterval(()=>{if(!root.hidden && (!pages.get('overview')!.hidden || (!pages.get('players')!.hidden && manager.querySelector<HTMLElement>('.admin-player-editor')!.hidden)))void refresh();},5000);
   navigate('overview');
 }
