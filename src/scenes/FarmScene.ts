@@ -1,3 +1,4 @@
+import { winter } from '../world/winter';
 const OUTFITS={
   'gardener-man':'ชาวสวนชาย','gardener-woman':'ชาวสวนหญิง',
   'owner-man':'เจ้าของฟาร์มชาย','owner-woman':'เจ้าของฟาร์มหญิง',
@@ -21,6 +22,7 @@ type TouchDirection = 'up'|'down'|'left'|'right';
 import {pens as ANIMAL_PENS,plotAddress,plotPoint,road,cottage,lake} from '../world/valley';
 
 export class FarmScene extends Phaser.Scene {
+  private winterEffect!: (now: number) => void;
   private lighting!:(now:number)=>void;
   private player!: Phaser.GameObjects.Sprite;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
@@ -100,6 +102,7 @@ export class FarmScene extends Phaser.Scene {
   create(): void {
     this.cameras.main.setBackgroundColor('#25452e');
     this.drawGround(); this.drawDecor(); this.drawHouse(); this.createPlayer();
+    this.winterEffect = winter(this);
     this.lighting=daylight(this,()=>this.houseView); this.lighting(Date.now());
     this.farmHud = document.querySelector('#farm-hud')!;
     this.authStatus=document.querySelector('#auth-status')!;
@@ -1011,6 +1014,7 @@ export class FarmScene extends Phaser.Scene {
     this.player=this.add.sprite(this.position.x,this.position.y,'farmer',0).setOrigin(.5,1).setScale(1.5).setDepth(this.position.y);
   }
   update(_time: number, delta: number): void {
+    this.winterEffect(Date.now());
     this.lighting(Date.now());
     if(_time>=this.coopBonusPoll){
       this.coopBonusPoll=_time+2500;
