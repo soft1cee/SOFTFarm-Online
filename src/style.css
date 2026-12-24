@@ -216,3 +216,10 @@ body.dashboard-ready{overflow:auto;background:#1c2d23}#admin-dashboard{position:
 }
 .next-house-card > span { font-size:28px; }
 .next-house-card > small { color:#d6e6c1; }
+
+.app-version {
+  position:fixed; z-index:31; right:calc(8px + env(safe-area-inset-right));
+  bottom:calc(4px + env(safe-area-inset-bottom));
+  padding:2px 5px; border-radius:4px; background:#17291ee8;
+  color:#f3e8cb; font-size:10px; line-height:1.2; pointer-events:none;
+}
