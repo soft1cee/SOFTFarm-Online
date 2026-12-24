@@ -98,10 +98,17 @@ export class FarmScene extends Phaser.Scene {
     const protectTextInput = (event:KeyboardEvent):void => {
       if(isEditing(event.target)){resetKeyboard();event.stopPropagation();}
     };
-    const resetOnEdit = (event:FocusEvent):void => {if(isEditing(event.target))resetKeyboard();};
+    const syncKeyboardFocus = ():void => {
+      const editing=isEditing(document.activeElement);
+      resetKeyboard();
+      if(this.input.keyboard){this.input.keyboard.enabled=!editing;this.input.keyboard.manager.preventDefault=!editing;}
+    };
+    const resetOnEdit = ():void => {syncKeyboardFocus();};
+    const onFocusOut = ():void => {queueMicrotask(syncKeyboardFocus);};
     document.addEventListener('keydown',protectTextInput,true);
     document.addEventListener('keyup',protectTextInput,true);
     document.addEventListener('focusin',resetOnEdit,true);
+    document.addEventListener('focusout',onFocusOut,true);
     window.addEventListener('blur', resetKeyboard);
     document.addEventListener('visibilitychange', resetKeyboard);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -110,6 +117,7 @@ export class FarmScene extends Phaser.Scene {
       document.removeEventListener('keydown',protectTextInput,true);
       document.removeEventListener('keyup',protectTextInput,true);
       document.removeEventListener('focusin',resetOnEdit,true);
+      document.removeEventListener('focusout',onFocusOut,true);
     });
     this.bindTouchControls();
     this.cameras.main.setBounds(0,0,MAP_WIDTH,MAP_HEIGHT);
