@@ -145,8 +145,10 @@ const animalHost=document.querySelector<HTMLElement>('#admin-animals')!;
 async function renderUpgradeAdmin():Promise<void>{
   const host=document.querySelector<HTMLElement>('#admin-upgrades')!,status=document.querySelector<HTMLElement>('#upgrade-status')!;
   const {repository}=await authService;const prices=await repository.upgradePrices();host.replaceChildren();
+  const wardrobe=document.createElement('section');wardrobe.className='admin-crops';
+  const heading=document.createElement('h3');heading.textContent='ตัวละคร';wardrobe.append(heading);
   document.querySelector('#admin-thief-prices')?.replaceChildren();
-  for(const [key,label] of [['house-2','บ้านระดับ 2'],['house-3','บ้านระดับ 3'],['house-4','บ้านระดับ 4'],['house-5','บ้านระดับ 5'],...CROPS.map(c=>['crop-thief-'+c.id,'ที่ขโมย'+c.name])]){
+  for(const [key,label] of [['house-2','บ้านระดับ 2'],['house-3','บ้านระดับ 3'],['house-4','บ้านระดับ 4'],['house-5','บ้านระดับ 5'],['character-owner-woman','ตัวละคร · เจ้าของฟาร์มหญิง'],['character-owner-man','ตัวละคร · เจ้าของฟาร์มชาย'],...CROPS.map(c=>['crop-thief-'+c.id,'ที่ขโมย'+c.name])]){
     const form=document.createElement('form');form.className='admin-crop-row';
     const title=document.createElement('strong');title.textContent=label!;
     const field=document.createElement('label');field.textContent='ราคา';
@@ -155,8 +157,9 @@ async function renderUpgradeAdmin():Promise<void>{
     if(key!.startsWith('crop-thief-'))form.dataset.sale='thief:'+key!.slice(11);
     form.append(title,field,button);form.onsubmit=event=>{event.preventDefault();button.disabled=true;
       void repository.updateUpgradePrice(key!,Number(input.value)).then(()=>{status.textContent='บันทึกราคาแล้ว';}).catch(error=>{status.textContent=String(error.message??error);}).finally(()=>{button.disabled=false;});};
-    (key!.startsWith('crop-thief-')?document.querySelector<HTMLElement>('#admin-thief-prices')!:host).append(form);
+    (key!.startsWith('crop-thief-')?document.querySelector<HTMLElement>('#admin-thief-prices')!:key!.startsWith('character-')?wardrobe:host).append(form);
   }
+  host.append(wardrobe);
 }
 function renderAnimalRows(settings:AnimalSettings):void{
   animalHost.replaceChildren();

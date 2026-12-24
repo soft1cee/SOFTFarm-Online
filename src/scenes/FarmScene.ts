@@ -1,3 +1,8 @@
+const OUTFITS={
+  'gardener-man':'ชาวสวนชาย','gardener-woman':'ชาวสวนหญิง',
+  'owner-man':'เจ้าของฟาร์มชาย','owner-woman':'เจ้าของฟาร์มหญิง',
+} as const;
+type Outfit=keyof typeof OUTFITS;
 import { readSales } from '../admin/saleSettings';
 import { landscape, oak, daylight } from '../world/landscape';
 import Phaser from 'phaser';
@@ -73,6 +78,8 @@ export class FarmScene extends Phaser.Scene {
   private peerLabels=new Map<string,Phaser.GameObjects.Text>();
   private coopActBusy=false;
   private houseLevel=1;
+  private outfit:Outfit='gardener-man';
+  private unlockedOutfits:string[]=[];
   private selectedThief:import('../simulation/farming').CropId='turnip';
   private guestHouseLevel=1;
   private houseView?:Phaser.GameObjects.Container;
@@ -81,6 +88,7 @@ export class FarmScene extends Phaser.Scene {
   constructor() { super('farm'); }
 
   preload(): void {
+    for(const id of Object.keys(OUTFITS))if(id!=='gardener-man')this.load.spritesheet(id,'/assets/characters/'+id+'.png',{frameWidth:32,frameHeight:48});
     this.load.spritesheet('farmer', '/assets/characters/farmer.png', { frameWidth: 32, frameHeight: 48 });
   }
 
@@ -177,6 +185,7 @@ export class FarmScene extends Phaser.Scene {
       if(saved){this.restore(saved);this.authStatus.textContent='โหลดฟาร์มที่บันทึกไว้แล้ว';}
       else{await this.repository.save(this.snapshot());this.authStatus.textContent='สร้างฟาร์มใหม่และบันทึกแล้ว';}
       this.farmReady=true;
+      void this.loadOutfit().catch(console.error);
       status.hidden=true;
       const room=await this.repository.ownRoom().catch(()=>null);
       if(room&&!this.coopOwner)await this.connectCoop(room,false);
@@ -467,6 +476,20 @@ export class FarmScene extends Phaser.Scene {
     }catch(error){this.farm.message=String((error as {message?:string}).message??error);this.refreshHud();}
     finally{this.coopActBusy=false;if(this.saveDirty)this.scheduleAutoSave();}
   }
+  private applyOutfit(outfit:Outfit):void{
+    this.outfit=outfit;
+    this.player.setTexture(outfit==='gardener-man'?'farmer':outfit);
+  }
+  private async loadOutfit():Promise<void>{
+    if(!supabase)return;
+    const owner_id=await this.repository.userId();
+    const {data,error}=await supabase.from('farm_characters').select('selected,unlocked').eq('owner_id',owner_id).maybeSingle();
+    if(error)throw error;
+    if(data&&Object.hasOwn(OUTFITS,data.selected)){
+      this.unlockedOutfits=data.unlocked;
+      this.applyOutfit(data.selected as Outfit);
+    }
+  }
   private async openHousePanel():Promise<void>{
     const panel=document.querySelector<HTMLElement>('#shop-panel')!,content=document.querySelector<HTMLElement>('#shop-content')!;
     this.activePanel=null;panel.dataset.mode='house';panel.hidden=false;
@@ -477,6 +500,32 @@ export class FarmScene extends Phaser.Scene {
       const prices=await this.repository.upgradePrices();if(panel.hidden||panel.dataset.mode!=='house')return;
       const next=this.houseLevel+1;
       content.innerHTML=`<div class="house-levels">${[1,2,3,4,5].map(level=>`<article><span>🏠</span><b>บ้านระดับ ${level}</b><small>${level<=this.houseLevel?'ปลดล็อกแล้ว':'🪙 '+prices['house-'+level]}</small></article>`).join('')}</div><p>เงินของคุณ 🪙 ${this.management.gold}</p>${next<=5?`<button type="button" id="upgrade-house">อัปเกรดระดับ ${next} · 🪙 ${prices['house-'+next]}</button>`:'บ้านระดับสูงสุดแล้ว'}<p id="house-result" role="status"></p>`;
+      const wardrobe=document.createElement('section');
+      wardrobe.innerHTML=`<h3>ตัวละคร</h3><div class="house-levels">${(Object.keys(OUTFITS) as Outfit[]).map(id=>{
+        const locked=id.startsWith('owner-')&&!this.unlockedOutfits.includes(id);
+        const asset=id==='gardener-man'?'farmer':id;
+        return `<article><span class="outfit-preview" style="background-image:url('/assets/characters/${asset}.png')"></span><b>${OUTFITS[id]}</b><button type="button" data-outfit="${id}" ${id===this.outfit?'disabled':''}>${id===this.outfit?'กำลังใช้':locked?'ปลดล็อก · 🪙 '+prices['character-'+id]:'เลือกตัวละคร'}</button></article>`;
+      }).join('')}</div>`;
+      content.append(wardrobe);
+      wardrobe.querySelectorAll<HTMLButtonElement>('button').forEach(button=>button.onclick=async()=>{
+        if(!supabase||this.coopGuest||this.coopActBusy)return;
+        wardrobe.querySelectorAll('button').forEach(b=>b.disabled=true);
+        await this.flushAutoSave();
+        if(this.saveDirty||this.coopActBusy){await this.openHousePanel();return;}
+        this.coopActBusy=true;
+        try{
+          const {data,error}=await supabase.rpc('farm_choose_character',{outfit:button.dataset.outfit});
+          if(error)throw error;
+          this.management.gold=data.gold;
+          this.unlockedOutfits=data.unlocked;
+          this.applyOutfit(data.selected);
+          this.refreshHud();
+          await this.openHousePanel();
+        }catch(error){
+          await this.openHousePanel();
+          this.showPanelFeedback(String((error as Error).message??error));
+        }finally{this.coopActBusy=false;if(this.saveDirty)this.scheduleAutoSave();}
+      });
       const button=content.querySelector<HTMLButtonElement>('#upgrade-house');
       if(button)button.onclick=()=>{button.disabled=true;void this.purchaseUpgrade('house').then(async()=>{await this.openHousePanel();this.showPanelFeedback(this.farm.message);});};
     }catch(error){content.textContent='โหลดราคาบ้านไม่สำเร็จ';console.error(error);}
@@ -603,7 +652,7 @@ export class FarmScene extends Phaser.Scene {
     const host=document.querySelector<HTMLElement>('#item-notices')!;
     const names:Record<string,string>={...Object.fromEntries(CROPS.map(c=>[c.id,c.name])),egg:'ไข่',bacon:'เบคอน',milk:'นมวัว'};
     for(const [id,count] of Object.entries(this.farm.inventory.harvest)){const delta=count-(before[id]??0);if(delta<=0)continue;
-      const toast=document.createElement('div');toast.textContent='+'+delta+' '+(names[id]??id);host.append(toast);window.setTimeout(()=>toast.remove(),2200);}
+      const toast=document.createElement('div');toast.innerHTML=this.itemArt(id);const label=document.createElement('span');label.textContent='+'+delta+' '+(names[id]??id);toast.append(label);host.append(toast);window.setTimeout(()=>toast.remove(),2200);}
   }
 
   private interactWithAnimal(x:number,y:number,action:'feed'|'harvest',clicked:boolean):boolean {
@@ -615,7 +664,7 @@ export class FarmScene extends Phaser.Scene {
     const success=action==='feed'?this.management.feedAnimal(this.farm.inventory,target.id,this.selectedFeedKind):this.management.collectAnimal(target.id,Date.now(),this.farm.inventory);
     if(success){
       const view=this.animalViews.get(target.id);
-      if(view){this.tweens.add({targets:view,scaleX:1.1,scaleY:.9,duration:130,yoyo:true,onComplete:()=>view.setScale(1)});
+      if(view){
         const fx=this.add.text(view.x,view.y-18,action==='feed'?'🌾':'✨',{fontSize:'18px'}).setOrigin(.5).setDepth(view.y+40);
         this.tweens.add({targets:fx,y:view.y-42,alpha:0,scale:1.2,duration:700,ease:'Sine.Out',onComplete:()=>fx.destroy()});}
     }
@@ -835,7 +884,7 @@ export class FarmScene extends Phaser.Scene {
       }
       g.fillStyle(0x362523).fillCircle(16,-10,2.5).fillStyle(0xffffff).fillRect(15,-12,2,2);
       view.add(g);this.animalViews.set(animal.id,view);
-      this.tweens.add({targets:view,x:baseX+TILE_SIZE*1.5,onYoyo:()=>view.setData("facing",-1),onRepeat:()=>view.setData("facing",1),duration:2500+index*190,yoyo:true,repeat:-1,ease:'Sine.inOut'});
+      this.tweens.add({targets:view,x:baseX+6,onYoyo:()=>view.setData("facing",-1),onRepeat:()=>view.setData("facing",1),duration:2500+index*190,yoyo:true,repeat:-1,ease:'Sine.inOut'});
       this.tweens.add({targets:view,y:baseY+3,duration:1300+index*120,yoyo:true,repeat:-1,ease:'Sine.inOut',onUpdate:()=>view.setDepth(view.y+12)});
     }
   }
@@ -855,6 +904,12 @@ export class FarmScene extends Phaser.Scene {
       const ready=animal.fedAt!==null&&now-animal.fedAt>=this.management.animalSettings[animal.kind].productionMinutes*60000;
       const phase=_time+animal.id*97;
       const base=animal.kind==='chicken'?.85:1;
+      const walking=!hungry&&!ready;
+      for(const tween of this.tweens.getTweensOf(view)){
+
+        if(walking&&tween.paused)tween.resume();
+        else if(!walking&&!tween.paused)tween.pause();
+      }
       art.setScale(base*(hungry?.78:ready?1.2:1)*(view.getData('facing')??1),base*(ready?1.13:1));
       art.setPosition(hungry?Math.sin(phase/35)*2:0,ready?-12*Math.max(0,Math.sin(phase/135))**2:0);
     }

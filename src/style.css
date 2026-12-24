@@ -165,3 +165,35 @@ body.dashboard-ready{overflow:auto;background:#1c2d23}#admin-dashboard{position:
   .login-landscape { position:absolute; inset:0; height:100%; border-radius:0; opacity:.30; }
   .login-farmer { display:none; }
 }
+
+/* Wooden signs and panels for the in-game menus. */
+#farm-actions > button { font-size: 13px; min-width: 58px; }
+#farm-actions > button > span { font-size: 1.32em; }
+#shop-panel, #account-modal .account-card {
+  border-color: #e9bc79;
+  background: repeating-linear-gradient(0deg,#573a29 0 2px,#6b4934 2px 31px,#74503a 31px 33px);
+}
+#shop-panel > header, #account-modal .account-card > header {
+  background: linear-gradient(#647344,#43532e);
+  padding: 12px 14px;
+  border-radius: 10px;
+}
+#shop-panel #shop-content, #account-modal .account-layout {
+  background: #2b271ded;
+  border-radius: 10px;
+}
+#account-modal .account-layout {
+  margin-top: 12px; padding: 12px;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  grid-auto-rows: 1fr;
+}
+#account-modal .account-layout > section:last-child:nth-child(odd) { grid-column: 1 / -1; }
+#shop-panel .outfit-preview {
+  display:block; width:32px; height:48px; image-rendering:pixelated;
+  transform:scale(1.25); margin:6px auto;
+}
+#item-notices > div { display:flex; align-items:center; gap:8px; }
+#item-notices .item-art { width:26px; height:26px; }
+@media (max-width: 680px) {
+  #account-modal .account-layout { grid-template-columns: minmax(0,1fr); grid-auto-rows:auto; }
+}
