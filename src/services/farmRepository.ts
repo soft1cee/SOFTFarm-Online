@@ -125,11 +125,11 @@ export class FarmRepository {
     const { error } = await supabase.auth.signInWithPassword({ email:usernameEmail(username), password }); if (error) throw error;
   }
   async signOut(): Promise<void> { if (!supabase) throw new Error('Supabase is not configured.'); const { error } = await supabase.auth.signOut(); if (error) throw error; }
-  async save(snapshot: FarmSnapshot): Promise<void> {
+  async save(snapshot: FarmSnapshot, source?:string): Promise<void> {
     if (!supabase) throw new Error('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.');
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) throw new Error('Sign in before saving your farm.');
-    const { error } = await supabase.from('farms').upsert({ owner_id: user.id, snapshot, updated_at: new Date().toISOString() }, { onConflict: 'owner_id' });
+    const { error } = await supabase.from('farms').upsert({ owner_id: user.id, snapshot:{...snapshot,saveSource:source}, updated_at: new Date().toISOString() }, { onConflict: 'owner_id' });
     if (error) throw error;
   }
   async load(): Promise<FarmSnapshot | null> {
