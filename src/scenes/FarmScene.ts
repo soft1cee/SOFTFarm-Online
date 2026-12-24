@@ -8,7 +8,7 @@ import { FarmManagement, type AnimalKind } from '../simulation/management';
 import { FarmRepository, type FarmSnapshot } from '../services/farmRepository';
 import { supabase } from '../services/supabase';
 import { normalizeFarmSnapshot } from '../services/normalizeFarm';
-import { toolSlots } from '../ui/toolSlots';
+import { hasThief, toolSlots } from '../ui/toolSlots';
 import { setupAccountTabs } from '../ui/accountTabs';
 import '../ui/touchLayout.css';
 
@@ -414,7 +414,7 @@ export class FarmScene extends Phaser.Scene {
     for(const plot of snapshot.plots){if(!Number.isInteger(plot.col)||!Number.isInteger(plot.row)||!this.isCropTile(plot.col,plot.row)||typeof plot.tilled!=='boolean'||(plot.plantedAt!==null&&!Number.isFinite(plot.plantedAt)))continue;const cropId=plot.cropId==='carrot'||plot.cropId==='potato'||plot.cropId==='tomato'||plot.cropId==='pumpkin'?plot.cropId:'turnip';this.farm.plots.set(`${plot.col},${plot.row}`,{...plot,cropId:plot.cropId?cropId:null,cropLevel:plot.plantedAt===null?null:plot.cropLevel??1});this.drawPlot(plot.col,plot.row);}this.refreshHud();
   }
 
-  private selectTool(tool: Tool): void { this.farm.activeTool = tool; this.refreshHud(); this.scheduleAutoSave(); }
+  private selectTool(tool: Tool): void { if(tool==='steal'&&!hasThief(this.farm))return; this.farm.activeTool = tool; this.refreshHud(); this.scheduleAutoSave(); }
   private refreshHud(): void {
     const selected=this.farm.seedVariants().find(seed=>seed.id===this.farm.selectedSeedId)??this.farm.seedVariants()[0]!;
     const seedTotal=Object.values(this.farm.inventory.seeds).reduce((total,count)=>total+count,0),productTotal=Object.values(this.farm.inventory.harvest).reduce((total,count)=>total+count,0);
@@ -423,6 +423,7 @@ export class FarmScene extends Phaser.Scene {
     document.querySelector<HTMLElement>('#resource-counters')!.innerHTML=`<span class="resource-chip" title="เมล็ดทั้งหมด">🌱 ${seedTotal}</span><span class="resource-chip" title="ผลผลิตพืช">🧺 ${productTotal}</span><span class="resource-chip" title="ผลผลิตสัตว์">🥚 ${animalTotal}</span>`;
     const available=CROPS.find(c=>this.farm.productCount('crop-thief-'+c.id)>0);
     if(!this.farm.productCount('crop-thief-'+this.selectedThief)&&available)this.selectedThief=available.id;
+    if(this.farm.activeTool==='steal'&&!hasThief(this.farm))this.farm.activeTool='harvest';
     this.farmHud.innerHTML=toolSlots(this.farm,this.selectedFeedKind,this.selectedThief,this.openToolDropdown)+`<div class="farm-info"><span>${this.farm.message==='เลือกจอบ แล้วกด Space บนช่องดิน'?'เลือกอุปกรณ์แล้วคลิกช่องในฟาร์ม หรือกด Space':this.farm.message}</span><span id="crop-countdown"></span></div>`;
     this.farmHud.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(button=>button.onclick=()=>{const tool=button.dataset.tool as Tool;
       if(['hoe','seed','feed','steal'].includes(tool)){this.farm.activeTool=tool;this.openToolDropdown=this.openToolDropdown===tool?null:tool;this.refreshHud();this.scheduleAutoSave();}
@@ -550,13 +551,17 @@ export class FarmScene extends Phaser.Scene {
     const tile = plotAddress(at.x,at.y);
     if(this.farm.activeTool==='seed'&&!this.farm.get(tile.x,tile.y)?.plantedAt&&[...this.farm.plots.values()].filter(plot=>plot.plantedAt!==null).length>=18){this.farm.message='ปลูกได้สูงสุด 18 ช่องต่อฟาร์ม';this.refreshHud();return;}
     if(!this.isCropTile(tile.x,tile.y)){this.farm.message='ใช้เครื่องมือปลูกได้เฉพาะในเขตแปลงผัก';this.refreshHud();return;}
-    const before=this.farm.get(tile.x,tile.y),wasUnwatered=before?.plantedAt!==null&&before?.wateredAt===null&&this.farm.activeTool==='water';
     const counts={...this.farm.inventory.harvest};
-    this.farm.use(tile.x,tile.y,Date.now());
-    this.broadcastAction(this.farm.activeTool,tile.x,tile.y);this.notifyItems(counts);
-    if(this.farm.activeTool==='seed'||this.farm.activeTool==='harvest')this.playToolFx(this.farm.activeTool,tile.x,tile.y);
-    if(wasUnwatered&&before?.wateredAt!==null)this.playWateringFx(tile.x,tile.y);
-    this.drawPlot(tile.x,tile.y); this.refreshHud(); this.updateHoveredCrop(pointer);this.scheduleAutoSave();
+    const tool=this.farm.activeTool;
+    if(this.farm.use(tile.x,tile.y,Date.now())){
+      this.broadcastAction(tool,tile.x,tile.y);
+      this.playToolFx(tool,tile.x,tile.y);
+      this.notifyItems(counts);
+      this.drawPlot(tile.x,tile.y);
+      this.scheduleAutoSave();
+    }
+    this.refreshHud();
+    this.updateHoveredCrop(pointer);
   }
 
   private async performCoopAction(target:string,tool:Tool,col:number,row:number):Promise<void>{
@@ -565,7 +570,6 @@ export class FarmScene extends Phaser.Scene {
     if(this.saveDirty||this.coopActBusy||this.coopOwner!==target)return;
     this.coopActBusy=true;
     const before={...this.farm.inventory.harvest};
-    this.playActionMotion(this.player);this.playToolFx(tool,col,row);
     try{
       const {actor,plots}=await this.repository.act(target,tool,col,row,tool==='steal'?this.selectedThief:this.farm.selectedSeedId,this.farm.hoeId);
       if(this.coopOwner!==target)return;
@@ -574,6 +578,7 @@ export class FarmScene extends Phaser.Scene {
       if(tool==='steal'&&this.farm.productCount('crop-thief-'+this.selectedThief)<1){this.farm.activeTool='harvest';this.scheduleAutoSave();}
       if(actor.hoeCharges){this.farm.hoeCharges={stone:actor.hoeCharges.stone??0,iron:actor.hoeCharges.iron??0,diamond:actor.hoeCharges.diamond??0};this.farm.hoeUses=this.farm.hoeCharges[this.farm.hoeId];}
       this.applySharedPlots(plots);this.notifyItems(before);
+      this.playActionMotion(this.player);this.playToolFx(tool,col,row);
       if(this.coopChannel)void this.coopChannel.send({type:'broadcast',event:'action',payload:{id:this.coopId,tool,col,row}});
       this.farm.message='ทำรายการแล้ว';this.refreshHud();
     }catch(error){this.farm.message=error instanceof Error?error.message:String((error as {message?:string}).message??error);this.refreshHud();}
@@ -802,7 +807,7 @@ export class FarmScene extends Phaser.Scene {
   private syncAnimalViews():void{
     const animals=this.coopGuest?this.guestAnimals:this.management.animals;
     const current=new Set(animals.map(animal=>animal.id));
-    for(const [id,view] of this.animalViews)if(!current.has(id)){view.destroy();this.animalViews.delete(id);}
+    for(const [id,view] of this.animalViews)if(!current.has(id)){this.tweens.killTweensOf(view);view.destroy();this.animalViews.delete(id);}
     for(const [index,animal] of animals.entries()){
       if(this.animalViews.has(animal.id))continue;
       const zone=ANIMAL_PENS[animal.kind],localIndex=animals.filter(item=>item.kind===animal.kind).findIndex(item=>item.id===animal.id),baseX=(zone.left+5+(localIndex%4)*2)*TILE_SIZE+16,baseY=(zone.top+5+Math.floor(localIndex/4)*2)*TILE_SIZE+18;
@@ -830,7 +835,7 @@ export class FarmScene extends Phaser.Scene {
       }
       g.fillStyle(0x362523).fillCircle(16,-10,2.5).fillStyle(0xffffff).fillRect(15,-12,2,2);
       view.add(g);this.animalViews.set(animal.id,view);
-      this.tweens.add({targets:view,x:baseX+TILE_SIZE*1.5,onYoyo:()=>g.setScale(-g.scaleY,g.scaleY),onRepeat:()=>g.setScale(g.scaleY,g.scaleY),duration:2500+index*190,yoyo:true,repeat:-1,ease:'Sine.inOut'});
+      this.tweens.add({targets:view,x:baseX+TILE_SIZE*1.5,onYoyo:()=>view.setData("facing",-1),onRepeat:()=>view.setData("facing",1),duration:2500+index*190,yoyo:true,repeat:-1,ease:'Sine.inOut'});
       this.tweens.add({targets:view,y:baseY+3,duration:1300+index*120,yoyo:true,repeat:-1,ease:'Sine.inOut',onUpdate:()=>view.setDepth(view.y+12)});
     }
   }
@@ -840,6 +845,19 @@ export class FarmScene extends Phaser.Scene {
   }
   update(_time: number, delta: number): void {
     this.lighting(Date.now());
+    const animals=this.coopGuest?this.guestAnimals:this.management.animals;
+    const now=Date.now();
+    for(const animal of animals){
+      const view=this.animalViews.get(animal.id);
+      if(!view)continue;
+      const art=view.getAt<Phaser.GameObjects.Graphics>(0);
+      const hungry=animal.fedAt===null;
+      const ready=animal.fedAt!==null&&now-animal.fedAt>=this.management.animalSettings[animal.kind].productionMinutes*60000;
+      const phase=_time+animal.id*97;
+      const base=animal.kind==='chicken'?.85:1;
+      art.setScale(base*(hungry?.78:ready?1.2:1)*(view.getData('facing')??1),base*(ready?1.13:1));
+      art.setPosition(hungry?Math.sin(phase/35)*2:0,ready?-12*Math.max(0,Math.sin(phase/135))**2:0);
+    }
     for(const [id,target] of this.peerTargets){
       const sprite=this.peers.get(id);if(!sprite)continue;
       if(Date.now()-target.at>15000){sprite.destroy();this.peers.delete(id);this.peerLabels.get(id)?.destroy();this.peerLabels.delete(id);this.peerTargets.delete(id);continue;}

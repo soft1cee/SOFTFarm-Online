@@ -2,6 +2,8 @@ import { CROPS, HOES, cropName, type CropId, type FarmingState, type Tool } from
 import type { AnimalKind } from '../simulation/management';
 import './toolSlots.css';
 
+export const hasThief=(farm:FarmingState):boolean=>CROPS.some(c=>farm.productCount("crop-thief-"+c.id)>0);
+
 export function toolSlots(farm:FarmingState,feed:AnimalKind,thief:CropId,open:Tool|null):string {
   const seed=farm.seedVariants().find(s=>s.id===farm.selectedSeedId)??farm.seedVariants()[0]!;
   const feedName=(kind:AnimalKind)=>kind==='chicken'?'ไก่':kind==='pig'?'หมู':'วัว';
@@ -14,5 +16,5 @@ export function toolSlots(farm:FarmingState,feed:AnimalKind,thief:CropId,open:To
     {tool:'feed',icon:'🌾',label:`อาหาร${feedName(feed)} ▾`,menu:(['chicken','pig','cow'] as const).map(k=>`<button data-select-feed="${k}">อาหาร${feedName(k)}<small>เหลือ ${farm.productCount(k+'-feed')}</small></button>`).join('')},
     {tool:'steal',icon:'🧤',label:`ขโมย ${thiefCount(thief)>0?cropName(thief):'พืช'} ▾`,menu:CROPS.filter(c=>thiefCount(c.id)>0).map(c=>`<button data-select-thief="${c.id}">ขโมย${c.name}<small>เหลือ ${thiefCount(c.id)}</small></button>`).join('')||'<small>ซื้อที่ขโมยพืชในร้านค้า</small>'}
   ];
-  return `<div class="tools" aria-label="อุปกรณ์ฟาร์ม">${slots.map((s,i)=>`<div class="tool-slot ${open===s.tool?'open':''}"><button type="button" class="tool ${farm.activeTool===s.tool?'active':''}" data-tool="${s.tool}" aria-label="${s.label} ช่อง ${i+1}" aria-pressed="${farm.activeTool===s.tool}" ${s.menu?`aria-expanded="${open===s.tool}" title="ชี้หรือกดเพื่อเลือก"`:''}><span aria-hidden="true">${s.icon}</span><small>${s.label} <kbd>${i+1}</kbd></small></button>${s.menu?`<div class="tool-dropdown" aria-label="เลือก${s.label}">${s.menu}</div>`:''}</div>`).join('')}</div>`;
+  return `<div class="tools" aria-label="อุปกรณ์ฟาร์ม">${slots.filter(s=>s.tool!=="steal"||hasThief(farm)).map((s,i)=>`<div class="tool-slot ${open===s.tool?'open':''}"><button type="button" class="tool ${farm.activeTool===s.tool?'active':''}" data-tool="${s.tool}" aria-label="${s.label} ช่อง ${i+1}" aria-pressed="${farm.activeTool===s.tool}" ${s.menu?`aria-expanded="${open===s.tool}" title="ชี้หรือกดเพื่อเลือก"`:''}><span aria-hidden="true">${s.icon}</span><small>${s.label} <kbd>${i+1}</kbd></small></button>${s.menu?`<div class="tool-dropdown" aria-label="เลือก${s.label}">${s.menu}</div>`:''}</div>`).join('')}</div>`;
 }

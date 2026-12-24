@@ -129,3 +129,39 @@ body.dashboard-ready{overflow:auto;background:#1c2d23}#admin-dashboard{position:
   #shop-panel .market-list article > button { grid-column: 1 / -1; min-height: 44px; }
   .account-card .friend-form { grid-template-columns: minmax(0,1fr); }
 }
+
+#start-screen {
+  overflow:auto;
+  isolation:isolate;
+  grid-template-columns:minmax(300px,440px) minmax(240px,650px);
+  justify-content:center;
+  padding:clamp(18px,5vw,74px);
+  background:linear-gradient(155deg,#16352f 0%,#285646 52%,#785c30 100%);
+}
+#start-screen[hidden] { display:none; }
+#start-screen .start-card {
+  grid-column:1; grid-row:1; width:100%; z-index:1;
+  padding:clamp(24px,4vw,44px);
+  border:2px solid #e9bb70;
+  background:linear-gradient(145deg,#493826,#273f32 54%,#20372c);
+  box-shadow:0 10px 0 #172b23,0 22px 60px #13291fb0,inset 0 0 0 5px #e7c38822;
+}
+#start-screen h1 { color:#ffe29c; }
+#start-screen input { font-size:16px; min-height:44px; }
+#start-screen input:focus-visible,#start-screen button:focus-visible { outline:2px solid #ffda88; outline-offset:3px; }
+#login-submit { min-height:46px; }
+.login-landscape {
+  grid-column:2;grid-row:1;position:relative;width:100%;height:min(70dvh,590px);
+  overflow:hidden;border-radius:48% 48% 20px 20px;
+  background:linear-gradient(#619886,#e1bd72 66%,#799751 66%);
+  box-shadow:inset 0 0 0 3px #fbe0a460,0 18px 60px #1b2a2360;
+}
+.login-sun { position:absolute;top:18%;right:24%;width:22%;aspect-ratio:1;border-radius:50%;background:#ffe8a5;box-shadow:0 0 75px #ffe29bb0; }
+.login-hill { position:absolute;inset:42% -25% 0;background:#668a53;border-radius:50% 90% 0 0;transform:rotate(-9deg); }
+.login-field { position:absolute;inset:62% -25% -20%;border-radius:50% 60% 0 0;background:repeating-linear-gradient(120deg,#ddac57 0 16px,#9a713f 17px 25px,#91a74f 26px 54px); }
+.login-farmer { position:absolute;bottom:10%;left:50%;width:clamp(100px,20vw,244px);transform:translateX(-50%);image-rendering:pixelated;filter:drop-shadow(0 10px 2px #44432366); }
+@media (max-width:760px) {
+  #start-screen { grid-template-columns:minmax(0,420px); padding:20px 14px; }
+  .login-landscape { position:absolute; inset:0; height:100%; border-radius:0; opacity:.30; }
+  .login-farmer { display:none; }
+}

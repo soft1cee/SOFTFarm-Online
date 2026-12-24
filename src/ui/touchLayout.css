@@ -30,3 +30,14 @@
   body.game-ready #farm-hud .farm-info{font-size:10px;max-width:100%}
   body.game-ready #farm-hud .tool{height:50px;min-height:48px}
 }
+
+body.game-ready #farm-hud .tools:not(:has([data-tool="steal"])) {
+  grid-template-columns: repeat(5,minmax(0,1fr));
+}
+@media (min-width:761px) and (pointer:fine) {
+  body.game-ready #farm-hud {
+    left:50%; right:auto; bottom:18px;
+    transform:translateX(-50%);
+    width:min(660px,calc(100vw - 32px));
+  }
+}

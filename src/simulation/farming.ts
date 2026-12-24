@@ -75,34 +75,35 @@ export class FarmingState {
     if (elapsed >= duration * .2) return 'sprout';
     return 'seed';
   }
-  use(col: number, row: number, now: number): void {
-    if(this.activeTool==='steal'||this.activeTool==='feed')return;
+  use(col: number, row: number, now: number): boolean {
+    if(this.activeTool==='steal'||this.activeTool==='feed')return false;
     const key = this.key(col, row); let plot = this.plots.get(key);
     if (this.activeTool === 'hoe') {
-      if (plot?.tilled) { this.message = 'ช่องนี้พรวนแล้ว'; return; }
-      if (this.hoeUses < 1) { this.message = `${HOES[this.hoeId].name}หมดจำนวนครั้งใช้แล้ว`; return; }
+      if (plot?.tilled) { this.message = 'ช่องนี้พรวนแล้ว'; return false; }
+      if (this.hoeUses < 1) { this.message = `${HOES[this.hoeId].name}หมดจำนวนครั้งใช้แล้ว`; return false; }
       this.hoeUses--; plot = { col, row, tilled: true, wateredAt: null, plantedAt: null, cropId: null, cropLevel: null };
       this.hoeCharges[this.hoeId] = this.hoeUses;
-      this.plots.set(key, plot); this.message = `พรวนดินแล้ว · ${this.hoeUses}/${HOES[this.hoeId].capacity} ครั้ง`; return;
+      this.plots.set(key, plot); this.message = `พรวนดินแล้ว · ${this.hoeUses}/${HOES[this.hoeId].capacity} ครั้ง`; return true;
     }
-    if (!plot?.tilled) { this.message = 'ใช้จอบพรวนดินก่อน'; return; }
+    if (!plot?.tilled) { this.message = 'ใช้จอบพรวนดินก่อน'; return false; }
     if (this.activeTool === 'seed') {
-      if (plot.plantedAt !== null) { this.message = 'ช่องนี้มีพืชอยู่แล้ว'; return; }
-      if (!this.seedCount(this.selectedSeedId)) { this.message = 'เมล็ดชนิดนี้หมดแล้ว · ซื้อเพิ่มในร้านค้า'; return; }
+      if (plot.plantedAt !== null) { this.message = 'ช่องนี้มีพืชอยู่แล้ว'; return false; }
+      if (!this.seedCount(this.selectedSeedId)) { this.message = 'เมล็ดชนิดนี้หมดแล้ว · ซื้อเพิ่มในร้านค้า'; return false; }
       const seed = this.seedVariants().find(s => s.id === this.selectedSeedId)!;
       this.inventory.seeds[seed.id]!--;
       plot.plantedAt = now; plot.wateredAt = null; plot.cropId = seed.cropId; plot.cropLevel = seed.level;
-      this.message = `ปลูก${cropName(seed.cropId)} Lv.${seed.level} แล้ว · รดน้ำหนึ่งครั้งเพื่อเริ่มนับเวลา`; return;
+      this.message = `ปลูก${cropName(seed.cropId)} Lv.${seed.level} แล้ว · รดน้ำหนึ่งครั้งเพื่อเริ่มนับเวลา`; return true;
     }
     if (this.activeTool === 'water') {
-      if (plot.plantedAt === null) { this.message = 'ปลูกเมล็ดก่อนรดน้ำ'; return; }
-      if (plot.wateredAt !== null) { this.message = 'รดน้ำแล้ว · รอเวลาเติบโต'; return; }
-      plot.wateredAt = now; this.message = 'รดน้ำแล้ว · เริ่มนับเวลาถอยหลัง'; return;
+      if (plot.plantedAt === null) { this.message = 'ปลูกเมล็ดก่อนรดน้ำ'; return false; }
+      if (plot.wateredAt !== null) { this.message = 'รดน้ำแล้ว · รอเวลาเติบโต'; return false; }
+      plot.wateredAt = now; this.message = 'รดน้ำแล้ว · เริ่มนับเวลาถอยหลัง'; return true;
     }
-    if (this.stage(plot, now) !== 'ready' || !plot.cropId || !plot.cropLevel) { this.message = 'พืชยังไม่พร้อมเก็บเกี่ยว'; return; }
+    if (this.stage(plot, now) !== 'ready' || !plot.cropId || !plot.cropLevel) { this.message = 'พืชยังไม่พร้อมเก็บเกี่ยว'; return false; }
     const seed = this.seedVariant(plot.cropId, plot.cropLevel), productId = plot.cropId;
     this.inventory.harvest[productId] = this.productCount(productId) + seed.harvestQuantity;
     this.plots.delete(key);
     this.message = `เก็บเกี่ยว${cropName(seed.cropId)} Lv.${seed.level} +${seed.harvestQuantity}`;
+    return true;
   }
 }
