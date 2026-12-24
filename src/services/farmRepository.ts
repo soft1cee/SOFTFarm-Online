@@ -13,6 +13,14 @@ function usernameEmail(username: string): string {
   return `${normalized}@accounts.softfarm.invalid`;
 }
 export class FarmRepository {
+  async userId():Promise<string>{if(!supabase)throw new Error('Supabase unavailable');const {data:{user},error}=await supabase.auth.getUser();if(error||!user)throw new Error('กรุณาเข้าสู่ระบบ');return user.id;}
+  async openRoom(tools:string[]):Promise<string>{const id=await this.userId();const {error}=await supabase!.from('coop_rooms').upsert({owner_id:id,allowed_tools:tools});if(error)throw error;const touch=await supabase!.rpc('coop_touch');if(touch.error)throw touch.error;return id;}
+  async closeRoom():Promise<void>{const id=await this.userId();const {error}=await supabase!.from('coop_rooms').delete().eq('owner_id',id);if(error)throw error;}
+  async joinRoom(id:string):Promise<FarmSnapshot>{if(!supabase)throw new Error('Supabase unavailable');const {error}=await supabase.rpc('coop_join',{target:id});if(error)throw error;const snapshot=await this.visitFarm(id);if(!snapshot)throw new Error('ไม่พบฟาร์ม');return snapshot;}
+  async leaveRoom(id:string):Promise<void>{const {error}=await supabase!.rpc('coop_leave',{target:id});if(error)throw error;}
+  async requestCoop(id:string,tool:Tool,col:number,row:number,seed:string):Promise<void>{if(!supabase)throw new Error('Supabase unavailable');const {error}=await supabase.rpc('coop_request',{target:id,action:tool,tile_col:col,tile_row:row,seed});if(error)throw error;}
+  async commands(owner:string):Promise<Array<{id:string;tool:Tool;col:number;row:number;seed_id:string|null}>>{const {data,error}=await supabase!.from('coop_commands').select('id,tool,col,row,seed_id').eq('owner_id',owner).order('created_at').limit(20);if(error)throw error;return data as Array<{id:string;tool:Tool;col:number;row:number;seed_id:string|null}>;}
+  async acknowledge(id:string):Promise<void>{const {error}=await supabase!.from('coop_commands').delete().eq('id',id);if(error)throw error;}
   async accountInfo():Promise<{username:string;userId:string;createdAt:string;isAdmin:boolean}> {
     if(!supabase)throw new Error('Supabase is not configured.');
     const {data:{user},error}=await supabase.auth.getUser();if(error)throw error;if(!user)throw new Error('กรุณาเข้าสู่ระบบอีกครั้ง');

@@ -35,6 +35,7 @@ export class FarmScene extends Phaser.Scene {
   private shopTab: 'seeds'|'tools'|'animals'|'factory' = 'seeds';
   private shopCrop: 'turnip'|'carrot'|'potato'|'tomato'|'pumpkin' = 'turnip';
   private hoveredPlot: { col: number; row: number } | null = null;
+  private hoveredAnimal:number|null=null;
   private saveTimer?: number;
   private savePromise?: Promise<void>;
   private saveDirty = false;
@@ -50,6 +51,17 @@ export class FarmScene extends Phaser.Scene {
   private management = new FarmManagement();
   private repository = new FarmRepository();
   private authStatus!: HTMLElement;
+  private coopOwner:string|null=null;
+  private coopGuest=false;
+  private ownSnapshot:FarmSnapshot|null=null;
+  private coopChannel:ReturnType<NonNullable<typeof supabase>['channel']>|null=null;
+  private coopTimer:number|undefined;
+  private coopHeartbeat:number|undefined;
+  private coopBusy=false;
+  private appliedCommands=new Set<string>();
+  private coopId='';
+  private peers=new Map<string,Phaser.GameObjects.Sprite>();
+  private coopLastPosition=0;
   constructor() { super('farm'); }
 
   preload(): void {
@@ -63,6 +75,7 @@ export class FarmScene extends Phaser.Scene {
     this.authStatus=document.querySelector('#auth-status')!;
     this.bindAuthUi();
     this.bindAccountModal();
+    this.bindCoop();
     this.bindRealtime();
     this.refreshHud();
     this.input.keyboard!.on('keydown-SPACE', () => this.useTool());
@@ -171,6 +184,7 @@ export class FarmScene extends Phaser.Scene {
     void supabase.auth.getUser().then(({data})=>{
       if(!data.user||!supabase)return;const ownerId=data.user.id;
       this.farmChannel=supabase.channel(`softfarm-${ownerId}`).on('postgres_changes',{event:'UPDATE',schema:'public',table:'farms',filter:`owner_id=eq.${ownerId}`},payload=>{
+        if(this.coopGuest)return;
         const snapshot=(payload.new as {snapshot?:FarmSnapshot}).snapshot;if(!snapshot)return;
         try{this.restore(snapshot);this.authStatus.textContent='ได้รับข้อมูลฟาร์มล่าสุดจากบัญชีแล้ว';}catch(error){console.error('Could not apply live farm snapshot.',error);}
       }).subscribe();
@@ -178,7 +192,7 @@ export class FarmScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{if(this.catalogChannel)void supabase?.removeChannel(this.catalogChannel);if(this.farmChannel)void supabase?.removeChannel(this.farmChannel);if(this.saveTimer!==undefined)window.clearTimeout(this.saveTimer);void this.flushAutoSave();});
   }
   private scheduleAutoSave():void{
-    if(!supabase||!this.farmReady)return;
+    if(!supabase||!this.farmReady||this.coopGuest)return;
     this.saveDirty=true;
     // Preserve the first pending save deadline during movement so the latest
     // position is written every ~800ms instead of waiting until the player stops.
@@ -186,7 +200,7 @@ export class FarmScene extends Phaser.Scene {
     this.saveTimer=window.setTimeout(()=>{this.saveTimer=undefined;void this.flushAutoSave();},800);
   }
   private async flushAutoSave():Promise<void>{
-    if(!supabase||!this.farmReady)return;
+    if(!supabase||!this.farmReady||this.coopGuest)return;
     if(this.savePromise){await this.savePromise;if(this.saveDirty)await this.flushAutoSave();return;}
     if(!this.saveDirty)return;
     this.saveDirty=false;
@@ -198,11 +212,82 @@ export class FarmScene extends Phaser.Scene {
     if(this.saveDirty&&this.saveTimer===undefined)this.saveTimer=window.setTimeout(()=>{this.saveTimer=undefined;void this.flushAutoSave();},1500);
   }
   private openAccountPanel():void{const modal=document.querySelector<HTMLElement>('#account-modal')!;modal.hidden=false;document.querySelector<HTMLButtonElement>('#account-close')!.focus();void this.refreshAccountDetails();void this.refreshFriends();}
+  private bindCoop():void {
+    for(const selector of ['#auth-save','#auth-load','#auth-logout'])document.querySelector(selector)!.addEventListener('click',event=>{if(this.coopGuest){event.stopImmediatePropagation();this.authStatus.textContent='ออกจากฟาร์มเพื่อนก่อน';}},true);
+    const run=(fn:()=>Promise<void>)=>void fn().catch(error=>{this.authStatus.textContent=error instanceof Error?error.message:String(error.message??error);});
+    document.querySelector<HTMLButtonElement>('#coop-open')!.onclick=()=>run(async()=>{
+      if(this.coopGuest)throw new Error('ออกจากฟาร์มเพื่อนก่อน');
+      const tools:string[]=[];if(document.querySelector<HTMLInputElement>('#coop-plant')!.checked)tools.push('hoe','seed');
+      if(document.querySelector<HTMLInputElement>('#coop-water')!.checked)tools.push('water');
+      if(document.querySelector<HTMLInputElement>('#coop-harvest')!.checked)tools.push('harvest');
+      const id=await this.repository.openRoom(tools);await this.connectCoop(id,false);this.authStatus.textContent='เปิดห้องแล้ว · ใช้ทรัพยากรร่วมกันในฟาร์มเจ้าของ';
+    });
+    document.querySelector<HTMLButtonElement>('#coop-close')!.onclick=()=>run(async()=>{if(this.coopGuest)throw new Error('เฉพาะเจ้าของห้อง');await this.repository.closeRoom();await this.disconnectCoop();this.authStatus.textContent='ปิดห้องแล้ว';});
+    document.querySelector<HTMLButtonElement>('#coop-leave')!.onclick=()=>run(()=>this.leaveCoop());
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{if(this.coopOwner&&!this.coopGuest)void this.repository.closeRoom().catch(console.error);void this.disconnectCoop();});
+  }
+  private async joinCoop(id:string):Promise<void>{
+    if(this.coopOwner)throw new Error('ออกจากห้องเดิมก่อน');
+    const snapshot=await this.repository.joinRoom(id);
+    await this.flushAutoSave();if(this.saveDirty)throw new Error('บันทึกฟาร์มตนเองไม่สำเร็จ');
+    this.ownSnapshot=this.snapshot();this.coopGuest=true;
+    await this.connectCoop(id,true);this.applyGuestSnapshot(snapshot);
+    document.querySelector<HTMLElement>('#account-modal')!.hidden=true;
+    this.farm.message='เข้าฟาร์มเพื่อนแล้ว · ใช้ทรัพยากรของเจ้าของฟาร์ม';
+  }
+  private applyGuestSnapshot(snapshot:FarmSnapshot):void{
+    if(!this.ownSnapshot)return;
+    const local=this.snapshot();this.restore({...snapshot,player:local.player,activeTool:local.activeTool,selectedSeedId:local.selectedSeedId});
+  }
+  private async connectCoop(id:string,guest:boolean):Promise<void>{
+    if(!supabase)throw new Error('Supabase unavailable');
+    await this.disconnectCoop();this.coopOwner=id;this.coopGuest=guest;this.coopId=await this.repository.userId();
+    const channel=supabase.channel('coop-'+id);this.coopChannel=channel;
+    channel.on('broadcast',{event:'position'},({payload})=>{
+      if(!payload||payload.id===this.coopId||typeof payload.id!=='string'||!Number.isFinite(payload.x)||!Number.isFinite(payload.y))return;
+      let sprite=this.peers.get(payload.id);if(!sprite){sprite=this.add.sprite(payload.x,payload.y,'farmer',0).setOrigin(.5,1).setScale(1.5).setTint(0xb4e8ff);this.peers.set(payload.id,sprite);}
+      sprite.setPosition(payload.x,payload.y).setDepth(payload.y);
+    }).on('broadcast',{event:'leave'},({payload})=>{this.peers.get(payload.id)?.destroy();this.peers.delete(payload.id);})
+      .on('postgres_changes',{event:'UPDATE',schema:'public',table:'farms',filter:'owner_id=eq.'+id},({new:row})=>{if(this.coopGuest&&row.snapshot)this.applyGuestSnapshot(row.snapshot as FarmSnapshot);})
+      .subscribe();
+    if(!guest){this.coopTimer=window.setInterval(()=>void this.processCoop(),1200);
+      this.coopHeartbeat=window.setInterval(()=>{void supabase!.rpc('coop_touch');},10000);}
+    if(guest)this.coopHeartbeat=window.setInterval(()=>{void supabase!.rpc('coop_join',{target:id}).then(({error})=>{if(error&&this.coopGuest)void this.leaveCoop();});},10000);
+  }
+  private async disconnectCoop():Promise<void>{
+    if(this.coopHeartbeat!==undefined)window.clearInterval(this.coopHeartbeat);this.coopHeartbeat=undefined;
+    const previous=this.coopOwner;if(previous&&this.coopGuest)void this.repository.leaveRoom(previous).catch(console.error);
+    if(this.coopTimer!==undefined)window.clearInterval(this.coopTimer);this.coopTimer=undefined;
+    if(this.coopChannel){const ch=this.coopChannel;void ch.send({type:'broadcast',event:'leave',payload:{id:this.coopId}});this.coopChannel=null;void supabase?.removeChannel(ch);}
+    this.coopOwner=null;for(const sprite of this.peers.values())sprite.destroy();this.peers.clear();
+  }
+  private async leaveCoop():Promise<void>{
+    const saved=this.ownSnapshot;await this.disconnectCoop();this.coopGuest=false;this.ownSnapshot=null;
+    if(saved)this.restore(saved);this.authStatus.textContent='ออกจากห้องแล้ว';
+  }
+  private async processCoop():Promise<void>{
+    if(this.coopBusy||!this.coopOwner||this.coopGuest)return;this.coopBusy=true;
+    try{for(const command of await this.repository.commands(this.coopOwner)){
+      if(this.appliedCommands.has(command.id)){
+        await this.flushAutoSave();if(this.saveDirty)break;
+        await this.repository.acknowledge(command.id);this.appliedCommands.delete(command.id);continue;
+      }
+      const oldTool=this.farm.activeTool,oldSeed=this.farm.selectedSeedId;
+      const valid=this.isCropTile(command.col,command.row)&&['hoe','seed','water','harvest'].includes(command.tool)
+        &&(command.tool!=='seed'||(SEEDS.some(s=>s.id===command.seed_id)&&[...this.farm.plots.values()].filter(p=>p.plantedAt!==null).length<18));
+      if(valid){this.farm.activeTool=command.tool;if(command.seed_id)this.farm.selectedSeedId=command.seed_id;
+        this.farm.use(command.col,command.row,Date.now());this.farm.activeTool=oldTool;this.farm.selectedSeedId=oldSeed;
+        this.appliedCommands.add(command.id);this.drawPlot(command.col,command.row);this.refreshHud();this.scheduleAutoSave();await this.flushAutoSave();if(this.saveDirty)break;
+      }
+      await this.repository.acknowledge(command.id);
+      this.appliedCommands.delete(command.id);
+    }}catch(error){console.error('Co-op processing failed',error);}finally{this.coopBusy=false;}
+  }
   private async refreshAccountDetails():Promise<void>{const host=document.querySelector<HTMLElement>('#account-details')!;host.textContent='กำลังโหลดข้อมูลบัญชี…';try{const account=await this.repository.accountInfo();host.replaceChildren();for(const [label,value] of [['ชื่อผู้ใช้',account.username],['สถานะ',account.isAdmin?'ผู้ดูแลระบบ':'ผู้เล่น'],['รหัสบัญชี',account.userId],['สร้างบัญชี',new Date(account.createdAt).toLocaleString('th-TH')]]){const term=document.createElement('dt'),description=document.createElement('dd');term.textContent=label;description.textContent=value;host.append(term,description);}}catch(error){host.textContent=error instanceof Error?error.message:'โหลดข้อมูลบัญชีไม่สำเร็จ';}}
   private async refreshFriends():Promise<void>{
     const list=document.querySelector<HTMLElement>('#friend-list')!,requests=await this.repository.pendingRequests(),friends=await this.repository.friends();list.replaceChildren();
     for(const request of requests){const row=document.createElement('div'),label=document.createElement('span'),button=document.createElement('button');label.textContent=`คำขอจาก ${request.username} `;button.textContent='รับ';button.onclick=()=>void this.repository.acceptFriend(request.id).then(()=>this.refreshFriends()).catch(error=>{this.authStatus.textContent=error instanceof Error?error.message:'เกิดข้อผิดพลาด';});row.append(label,button);list.append(row);}
-    for(const friend of friends){const row=document.createElement('div'),label=document.createElement('span'),button=document.createElement('button');label.textContent=`${friend.username} `;button.textContent='เยี่ยมชม';button.onclick=()=>void this.repository.visitFarm(friend.id).then(snapshot=>{this.authStatus.textContent=snapshot?`${friend.username}: Lv.${snapshot.level}, ${snapshot.plots.length} แปลง`:'เพื่อนยังไม่มีฟาร์มบันทึก';}).catch(error=>{this.authStatus.textContent=error instanceof Error?error.message:'เกิดข้อผิดพลาด';});row.append(label,button);list.append(row);}
+    for(const friend of friends){const row=document.createElement('div'),label=document.createElement('span'),button=document.createElement('button');label.textContent=friend.username;button.textContent='Join';button.onclick=()=>void this.joinCoop(friend.id).catch(error=>{this.authStatus.textContent=error instanceof Error?error.message:String(error.message??error);});row.append(label,button);list.append(row);}
     if(!requests.length&&!friends.length)list.textContent='ยังไม่มีคำขอหรือเพื่อน';
   }
   private snapshot():FarmSnapshot {return {version:1,gold:this.management.gold,level:this.management.level,exp:this.management.exp,seeds:this.farm.seedCount('turnip-lv1'),turnips:this.farm.productCount('turnip'),seedInventory:{...this.farm.inventory.seeds},harvestInventory:{...this.farm.inventory.harvest},selectedSeedId:this.farm.selectedSeedId,selectedFeedKind:this.selectedFeedKind,activeTool:this.farm.activeTool,hoeId:this.farm.hoeId,hoeUses:this.farm.hoeUses,hoeInventory:[...this.farm.hoeInventory],hoeCharges:{...this.farm.hoeCharges},animalZoneUnlocked:this.management.animalZoneUnlocked,animalZonesUnlocked:{...this.management.animalZonesUnlocked},player:{...this.position},animals:this.management.animals.map(a=>({...a})),queue:this.management.queue.map(o=>({...o})),plots:[...this.farm.plots.values()].map(plot=>({...plot}))};}
@@ -232,7 +317,7 @@ export class FarmScene extends Phaser.Scene {
     this.farmHud.querySelectorAll<HTMLButtonElement>('[data-select-hoe]').forEach(button=>button.onclick=()=>{const id=button.dataset.selectHoe as 'stone'|'iron'|'diamond';this.farm.equipHoe(id);this.openToolDropdown=null;this.farm.message=`เลือก${HOES[id].name}แล้ว`;this.refreshHud();this.scheduleAutoSave();});
     this.farmHud.querySelectorAll<HTMLButtonElement>('[data-select-seed]').forEach(button=>button.onclick=()=>{this.farm.selectedSeedId=button.dataset.selectSeed!;this.farm.activeTool='seed';this.openToolDropdown=null;this.farm.message=`เลือก ${cropName(this.farm.seedVariants().find(seed=>seed.id===button.dataset.selectSeed)?.cropId??'turnip')} Lv.${this.farm.seedVariants().find(seed=>seed.id===button.dataset.selectSeed)?.level??1} แล้ว`;this.refreshHud();this.scheduleAutoSave();});
     this.farmHud.querySelectorAll<HTMLButtonElement>('[data-select-feed]').forEach(button=>button.onclick=()=>{this.selectedFeedKind=button.dataset.selectFeed as AnimalKind;this.farm.activeTool='feed';this.openToolDropdown=null;this.farm.message=`เลือกอาหาร${this.selectedFeedKind==='chicken'?'ไก่':this.selectedFeedKind==='pig'?'หมู':'วัว'}แล้ว · คลิกสัตว์ในคอก`;this.refreshHud();this.scheduleAutoSave();});
-    document.querySelectorAll<HTMLButtonElement>('#farm-actions [data-action]').forEach(button=>button.onclick=()=>{if(!this.farmReady){this.authStatus.textContent='กำลังโหลดฟาร์ม กรุณารอสักครู่';return;}switch(button.dataset.action){case'shop':this.openPanel('shop');return;case'market':this.openPanel('market');return;case'factory':this.openPanel('factory');return;case'inventory':this.openPanel('inventory');return;case'account':this.openAccountPanel();return;}});
+    document.querySelectorAll<HTMLButtonElement>('#farm-actions [data-action]').forEach(button=>button.onclick=()=>{if(!this.farmReady){this.authStatus.textContent='กำลังโหลดฟาร์ม กรุณารอสักครู่';return;}if(this.coopGuest&&button.dataset.action!=='account'){this.farm.message='ออกจากฟาร์มเพื่อนเพื่อใช้เมนูนี้';this.refreshHud();return;}switch(button.dataset.action){case'shop':this.openPanel('shop');return;case'market':this.openPanel('market');return;case'factory':this.openPanel('factory');return;case'inventory':this.openPanel('inventory');return;case'account':this.openAccountPanel();return;}});
     this.updateCountdown(Date.now());
   }
   private updateCountdown(now:number):void{
@@ -274,9 +359,18 @@ export class FarmScene extends Phaser.Scene {
   private useTool(pointer?: Phaser.Input.Pointer): void {
     if(!this.farmReady){this.farm.message='กำลังโหลดฟาร์ม กรุณารอสักครู่';this.refreshHud();return;}
     const at = pointer ? this.cameras.main.getWorldPoint(pointer.x,pointer.y) : this.position;
+    if(this.coopGuest&&this.coopOwner){
+      const tile=worldToTile(at.x,at.y),tool=this.farm.activeTool;
+      if(!this.isCropTile(tile.x,tile.y)||!['hoe','seed','water','harvest'].includes(tool))return;
+      void this.repository.requestCoop(this.coopOwner,tool,tile.x,tile.y,this.farm.selectedSeedId)
+        .then(()=>{this.farm.message='ส่งคำสั่งให้ฟาร์มแล้ว';this.refreshHud();})
+        .catch(error=>{this.farm.message=error instanceof Error?error.message:String(error.message??error);this.refreshHud();});
+      return;
+    }
     if(this.farm.activeTool==='feed'){this.interactWithAnimal(at.x,at.y,'feed',pointer!==undefined);return;}
     if(this.farm.activeTool==='harvest'&&this.interactWithAnimal(at.x,at.y,'harvest',pointer!==undefined))return;
     const tile = worldToTile(at.x,at.y);
+    if(this.farm.activeTool==='seed'&&!this.farm.get(tile.x,tile.y)?.plantedAt&&[...this.farm.plots.values()].filter(plot=>plot.plantedAt!==null).length>=18){this.farm.message='ปลูกได้สูงสุด 18 ช่องต่อฟาร์ม';this.refreshHud();return;}
     if(!this.isCropTile(tile.x,tile.y)){this.farm.message='ใช้เครื่องมือปลูกได้เฉพาะในเขตแปลงผัก';this.refreshHud();return;}
     const before=this.farm.get(tile.x,tile.y),wasUnwatered=before?.plantedAt!==null&&before?.wateredAt===null&&this.farm.activeTool==='water';
     this.farm.use(tile.x,tile.y,Date.now());
@@ -295,13 +389,24 @@ export class FarmScene extends Phaser.Scene {
 
   private updateHoveredCrop(pointer: Phaser.Input.Pointer | undefined): void {
     const tooltip=document.querySelector<HTMLElement>('#crop-tooltip');if(!tooltip)return;
-    if(!pointer){this.renderCropTooltip(Date.now());return;}
+    if(!pointer){if(this.hoveredAnimal!==null){this.renderAnimalTooltip(tooltip,Date.now());return;}this.renderCropTooltip(Date.now());return;}
     const world=this.cameras.main.getWorldPoint(pointer.x,pointer.y),tile=worldToTile(world.x,world.y),plot=this.farm.get(tile.x,tile.y);
+    this.hoveredAnimal=null;
+    for(const [id,view] of this.animalViews){if(Phaser.Math.Distance.Between(world.x,world.y,view.x,view.y)<27){this.hoveredAnimal=id;break;}}
+    if(this.hoveredAnimal!==null){this.hoveredPlot=null;const rect=this.game.canvas.getBoundingClientRect();tooltip.hidden=false;tooltip.style.left=`${Math.min(rect.left+pointer.x+16,window.innerWidth-200)}px`;tooltip.style.top=`${Math.min(rect.top+pointer.y+16,window.innerHeight-85)}px`;this.renderAnimalTooltip(tooltip,Date.now());return;}
     this.hoveredPlot=plot?.plantedAt!==null&&plot?.plantedAt!==undefined?{col:tile.x,row:tile.y}:null;
     if(!this.hoveredPlot){tooltip.hidden=true;return;}
     const rect=this.game.canvas.getBoundingClientRect(),x=rect.left+pointer.x+16,y=rect.top+pointer.y+16;
     tooltip.hidden=false;tooltip.style.left=`${Math.min(x,window.innerWidth-tooltip.offsetWidth-10)}px`;tooltip.style.top=`${Math.min(y,window.innerHeight-tooltip.offsetHeight-10)}px`;
     this.renderCropTooltip(Date.now());
+  }
+
+  private renderAnimalTooltip(tooltip:HTMLElement,now:number):void {
+    const animal=this.management.animals.find(item=>item.id===this.hoveredAnimal);
+    if(!animal){this.hoveredAnimal=null;tooltip.hidden=true;return;}
+    const name=animal.kind==='chicken'?'ไก่':animal.kind==='pig'?'หมู':'วัว';
+    const remaining=animal.fedAt===null?0:Math.max(0,this.management.animalSettings[animal.kind].productionMinutes*60000-(now-animal.fedAt));
+    tooltip.innerHTML=`<b>${name}</b><span>${animal.fedAt===null?'รออาหาร':remaining?'ผลิตใน '+this.formatDuration(remaining):'พร้อมเก็บผลผลิต'}</span>`;
   }
 
   private renderCropTooltip(now:number):void {
@@ -464,6 +569,7 @@ export class FarmScene extends Phaser.Scene {
     this.player=this.add.sprite(this.position.x,this.position.y,'farmer',0).setOrigin(.5,1).setScale(1.5).setDepth(this.position.y);
   }
   update(_time: number, delta: number): void {
+    if(this.coopChannel&&_time-this.coopLastPosition>=120){this.coopLastPosition=_time;void this.coopChannel.send({type:'broadcast',event:'position',payload:{id:this.coopId,x:this.position.x,y:this.position.y}});}
     for(const kind of ['chicken','pig','cow'] as const)if(this.management.animalZonesUnlocked[kind]){if(this.animalLocks[kind]){this.animalLocks[kind]!.destroy();delete this.animalLocks[kind];}this.animalGateViews[kind]?.destroy();delete this.animalGateViews[kind];const gate=this.animalGateBlockers[kind];if(gate){const index=this.blockers.indexOf(gate);if(index>=0)this.blockers.splice(index,1);delete this.animalGateBlockers[kind];}}
     if(_time>=this.nextHudRefresh){this.nextHudRefresh=_time+500;this.updateCountdown(Date.now());this.updateHoveredCrop(undefined);this.syncAnimalViews();}
     if(_time>=this.nextCropRefresh){
