@@ -5,7 +5,7 @@ import { winter } from '../world/winter';
 import { OUTFITS, isDetailedOutfit, outfitPreview, type Outfit } from '../simulation/outfits';
 const FISHING_ART=new Set(['wooden-rod','fishing-bait','fish-carp','fish-snakehead','fish-tilapia','shop-coupon']);
 const FISHING_ITEMS:Record<string,string>={'wooden-rod':'เบ็ดตกปลาไม้','fishing-bait':'เหยื่อตกปลา','fish-carp':'ปลาตะเพียน','fish-snakehead':'ปลาช่อน','fish-tilapia':'ปลาทับทิม','shop-coupon':'บัตรส่วนลด 10%','chicken-feed':'อาหารไก่','pig-feed':'อาหารหมู','cow-feed':'อาหารวัว'};
-type ObservedPlayer={id:string;name:string;x:number;y:number;gold?:number;outfit?:string;plots?:FarmSnapshot['plots'];items?:Record<string,number>;seeds?:Record<string,number>;hoes?:Record<string,number>};
+type ObservedPlayer={id:string;name:string;online:boolean;x:number|null;y:number|null;gold?:number;outfit?:string;plots?:FarmSnapshot['plots'];items?:Record<string,number>;seeds?:Record<string,number>;hoes?:Record<string,number>};
 type WingId='wing01'|'wing02';
 type WingLayers=[Phaser.GameObjects.Graphics,Phaser.GameObjects.Graphics,Phaser.GameObjects.Graphics?];
 import { readSales } from '../admin/saleSettings';
@@ -282,7 +282,7 @@ export class FarmScene extends Phaser.Scene {
       const {data,error}=await supabase.rpc('farm_observe',{target:id});
       if(this.observingId!==id)return;
       const target=(data as ObservedPlayer[]|null)?.[0];
-      if(error||!target){this.stopObservation();return;}
+      if(error||!target?.online||target.x===null||target.y===null){this.stopObservation();return;}
       const sprite=this.observedSprite!;
       const outfit=target.outfit&&Object.hasOwn(OUTFITS,target.outfit)&&target.outfit!=='gardener-man'?target.outfit:'farmer';
       sprite.setTexture(outfit).setScale(isDetailedOutfit(outfit)?0.75:1.5);
@@ -331,7 +331,7 @@ export class FarmScene extends Phaser.Scene {
     content.replaceChildren();
     if(error){content.textContent=error.message;return;}
     const online=(data??[]) as ObservedPlayer[];
-    if(!online.length){content.textContent='ยังไม่มีผู้เล่นออนไลน์';return;}
+    if(!online.length){content.textContent=playerId?'ไม่พบข้อมูลผู้เล่นที่เลือก หรือบัญชีนี้ไม่ได้อยู่ในขอบเขตการจัดการ':'ยังไม่มีผู้เล่นออนไลน์';return;}
     const select=document.createElement('select');
     for(const target of online)select.add(new Option(target.name,target.id));
     select.setAttribute('aria-label','ผู้เล่นออนไลน์');
@@ -343,7 +343,8 @@ export class FarmScene extends Phaser.Scene {
       const response=await client.rpc('farm_observe',{target:targetId});
       if(panel.hidden||panel.dataset.mode!=='staff'||select.value!==targetId)return;
       const row=(response.data as ObservedPlayer[]|null)?.[0];
-      info.textContent=row?'เหรียญ '+(row.gold??0).toLocaleString():'ผู้เล่นไม่ได้ออนไลน์แล้ว';
+      info.textContent=response.error?response.error.message:row?'เหรียญ '+(row.gold??0).toLocaleString()+(row.online?' · ออนไลน์':' · ข้อมูลล่าสุดที่บันทึกไว้'):'ไม่พบข้อมูลผู้เล่นที่เลือก';
+      follow.disabled=!row?.online;
       stock.replaceChildren();
       if(row)for(const [id,count] of Object.entries({...row.items,...row.seeds,...row.hoes})){
         if(count<=0)continue;
@@ -396,6 +397,7 @@ export class FarmScene extends Phaser.Scene {
       finally{buttons.forEach(button=>button.disabled=false);}
     };
     select.onchange=()=>void refresh();
+    follow.disabled=true;
     follow.hidden=!!this.observingId;
     content.append(select,follow,info,form,stock);
     void refresh();
