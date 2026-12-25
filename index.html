@@ -9,7 +9,7 @@
   </head>
   <body>
     <div id="game"></div>
-    <aside id="coop-growth-bonus" hidden></aside>
+    <div id="farm-status-effects" aria-label="สถานะฟาร์ม"><aside id="coop-growth-bonus" hidden></aside><aside id="shop-discount" hidden></aside></div>
     <div id="farm-load-status" role="status" aria-live="polite" hidden>
       <span id="farm-load-message"></span>
       <button id="farm-load-retry" type="button" hidden>ลองโหลดอีกครั้ง</button>
@@ -86,7 +86,6 @@
         <label class="fishing-auto"><input id="fish-auto" type="checkbox" role="switch"><span>ตกต่ออัตโนมัติ</span></label>
       </div>
     </aside>
-    <aside id="shop-discount" hidden></aside>
     <aside id="staff-follow" hidden><span></span><button type="button">หยุดติดตาม</button></aside>
     <div id="account-modal" class="modal-backdrop" hidden><section class="account-card" role="dialog" aria-modal="true" aria-labelledby="account-title"><header><div><h2 id="account-title">บัญชีฟาร์ม</h2><p>ข้อมูลบัญชี การบันทึก และเพื่อนของคุณ</p></div><button id="account-close" type="button" aria-label="ปิด">✕</button></header><div class="account-layout">
       <section><h3>👤 My Account</h3><dl id="account-details"><dt>กำลังโหลดข้อมูล…</dt></dl></section>

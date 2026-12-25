@@ -86,7 +86,7 @@ export class FarmScene extends Phaser.Scene {
   private coopHeartbeat:number|undefined;
   private coopId='';
   private coopName='';
-  private peerTargets=new Map<string,{x:number;y:number;at:number;moving:boolean;wing:WingId|null}>();
+  private peerTargets=new Map<string,{x:number;y:number;at:number;moving:boolean;fishing:boolean;wing:WingId|null}>();
   private peers=new Map<string,Phaser.GameObjects.Sprite>();
   private peerLabels=new Map<string,Phaser.GameObjects.Text>();
   private coopActBusy=false;
@@ -117,6 +117,7 @@ export class FarmScene extends Phaser.Scene {
   private fishingBusy=false;
   private upgradePriceCatalog:Record<string,number>={};
   private fishingLine?:Phaser.GameObjects.Graphics;
+  private peerFishingLines=new Map<string,Phaser.GameObjects.Graphics>();
   private lastCatch?:{id:string;name:string;visibleUntil:number};
   private staff=false;
   private nextPresence=0;
@@ -185,6 +186,30 @@ export class FarmScene extends Phaser.Scene {
     void this.doFishing(this.fishingReadyAt===null?'cast':'reel');
   }
 
+  private isCasting():boolean {
+    return this.farmReady&&!this.observingId&&this.farm.activeTool==='fish'
+      &&this.fishingReadyAt!==null&&this.nearFishingWater();
+  }
+
+  private removeFishingLine(id:string):void {
+    this.peerFishingLines.get(id)?.destroy();
+    this.peerFishingLines.delete(id);
+  }
+
+  private drawFishingLine(line:Phaser.GameObjects.Graphics,x:number,y:number,time:number):void {
+    const dx=1184-x,dy=592-y,span=Math.hypot(dx,dy)||1;
+    const ux=dx/span,uy=dy/span;
+    const tipX=x+ux*20,tipY=y-24+uy*13+Math.sin(time/145)*1.5;
+    const bobX=x+ux*75,bobY=y+uy*75+Math.sin(time/120)*2;
+    line.clear().setVisible(true).setDepth(y+1);
+    line.lineStyle(3,0x573924).lineBetween(x,y-15,tipX,tipY);
+    line.lineStyle(1,0xffd38a).lineBetween(x,y-16,tipX,tipY);
+    line.lineStyle(1,0xfff0c0,0.82).lineBetween(tipX,tipY,bobX,bobY);
+    line.lineStyle(1,0xb2f2e3,0.55).strokeEllipse(bobX,bobY+1,10,4);
+    line.fillStyle(0xeb6949).fillCircle(bobX,bobY,3);
+    line.fillStyle(0xffe2b2).fillRect(bobX-1,bobY-2,2,2);
+  }
+
   private updateFishingHud():void {
     const hud=document.querySelector<HTMLElement>('#fishing-hud')!;
     hud.hidden=!this.farmReady||this.farm.activeTool!=='fish'||!!this.observingId;
@@ -198,15 +223,6 @@ export class FarmScene extends Phaser.Scene {
     }
     if(hud.hidden){this.fishingLine?.setVisible(false);hud.querySelector<HTMLInputElement>('input')!.checked=false;return;}
     const near=this.nearFishingWater();
-    if(near&&this.fishingReadyAt!==null){
-      this.fishingLine??=this.add.graphics();
-      const {x,y}=this.position;
-      const dx=1184-x,dy=592-y,span=Math.hypot(dx,dy)||1;
-      const bobX=x+dx/span*75,bobY=y+dy/span*75;
-      this.fishingLine.clear().setVisible(true).setDepth(y+1);
-      this.fishingLine.lineStyle(1,0xfff0c0,0.82).lineBetween(x,y-23,bobX,bobY);
-      this.fishingLine.fillStyle(0xeb6949).fillCircle(bobX,bobY,3);
-    }else this.fishingLine?.setVisible(false);
     const bait=this.farm.productCount('fishing-bait');
     const wait=this.fishingReadyAt===null?0:Math.max(0,Math.ceil((this.fishingReadyAt-now)/1000));
     const status=document.querySelector<HTMLElement>('#fishing-status')!;
@@ -697,10 +713,10 @@ export class FarmScene extends Phaser.Scene {
       let label=this.peerLabels.get(payload.id);if(!label){label=this.add.text(0,0,'',{fontSize:'12px',color:'#fff2cb',backgroundColor:'#26392c',padding:{x:4,y:2}}).setOrigin(.5,1);this.peerLabels.set(payload.id,label);}
       label.setText(typeof payload.name==='string'?payload.name.slice(0,20):'ผู้เล่น');
       const previous=this.peerTargets.get(payload.id);
-      this.peerTargets.set(payload.id,{x:Phaser.Math.Clamp(payload.x,0,MAP_WIDTH),y:Phaser.Math.Clamp(payload.y,0,MAP_HEIGHT),at:Date.now(),wing:payload.wing==='wing02'?'wing02':payload.wing==='wing01'||payload.wing===true?'wing01':null,moving:!!previous&&(previous.x!==payload.x||previous.y!==payload.y)});
+      this.peerTargets.set(payload.id,{x:Phaser.Math.Clamp(payload.x,0,MAP_WIDTH),y:Phaser.Math.Clamp(payload.y,0,MAP_HEIGHT),at:Date.now(),fishing:payload.fishing===true,wing:payload.wing==='wing02'?'wing02':payload.wing==='wing01'||payload.wing===true?'wing01':null,moving:!!previous&&(previous.x!==payload.x||previous.y!==payload.y)});
       if(!previous)sprite.setPosition(payload.x,payload.y);
     }).on('broadcast',{event:'action'},({payload})=>{if(payload?.id===this.coopId)return;const sprite=this.peers.get(payload.id);if(sprite)this.playActionMotion(sprite);if(Number.isInteger(payload.col)&&Number.isInteger(payload.row)&&this.isCropTile(payload.col,payload.row))this.playToolFx(payload.tool,payload.col,payload.row);})
-      .on('broadcast',{event:'leave'},({payload})=>{this.peers.get(payload.id)?.destroy();this.peers.delete(payload.id);this.peerLabels.get(payload.id)?.destroy();this.peerLabels.delete(payload.id);this.peerTargets.delete(payload.id);this.removePeerWings(payload.id);})
+      .on('broadcast',{event:'leave'},({payload})=>{this.peers.get(payload.id)?.destroy();this.peers.delete(payload.id);this.peerLabels.get(payload.id)?.destroy();this.peerLabels.delete(payload.id);this.peerTargets.delete(payload.id);this.removePeerWings(payload.id);this.removeFishingLine(payload.id);})
       .on('postgres_changes',{event:'UPDATE',schema:'public',table:'farms',filter:'owner_id=eq.'+id},({new:row})=>{if(this.coopGuest&&row.snapshot)this.applyGuestSnapshot(row.snapshot as FarmSnapshot);})
       .subscribe();
     if(!guest){
@@ -717,6 +733,7 @@ export class FarmScene extends Phaser.Scene {
     document.querySelector<HTMLElement>('#coop-growth-bonus')!.hidden=true;
     this.coopOwner=null;for(const sprite of this.peers.values())sprite.destroy();this.peers.clear();for(const label of this.peerLabels.values())label.destroy();this.peerLabels.clear();this.peerTargets.clear();
     for(const id of this.peerWings.keys())this.removePeerWings(id);
+    for(const id of this.peerFishingLines.keys())this.removeFishingLine(id);
     document.querySelector<HTMLElement>('#coop-location')!.hidden=true;
   }
   private async leaveCoop():Promise<void>{
@@ -1003,22 +1020,25 @@ export class FarmScene extends Phaser.Scene {
       const cropArt:Record<string,string>={turnip:this.itemArt('turnip'),potato:this.itemArt('potato'),carrot:this.itemArt('carrot'),tomato:this.itemArt('tomato'),pumpkin:this.itemArt('pumpkin')};
       const animalNames={chicken:'ไก่',pig:'หมู',cow:'วัว'};
       const animalArt:Record<AnimalKind,string>={chicken:this.itemArt('chicken'),pig:this.itemArt('pig'),cow:this.itemArt('cow')};
-      const inventoryListing=()=>{const wingCard=(['wing01','wing02'] as const).filter(id=>this.farm.productCount(id)>0).map(id=>`<button type="button" class="inventory-card fashion-item" data-wing-toggle="${id}" aria-pressed="${this.equippedWing===id}"><span>🪽</span><div><b>${id==='wing01'?'Wing01':'Wing02'}</b><small>${this.equippedWing===id?'ถอดปีก':'สวมปีก'}</small></div><strong>×${this.farm.productCount(id)}</strong></button>`).join('');const rows:Array<{icon:string;name:string;count:number;detail:string}>=[];for(const seed of this.farm.seedVariants())if(this.farm.seedCount(seed.id)>0)rows.push({icon:this.itemArt(seed.cropId),name:`เมล็ด${cropName(seed.cropId)} Lv.${seed.level}`,count:this.farm.seedCount(seed.id),detail:'เมล็ดพันธุ์'});for(const crop of CROPS)if(this.farm.productCount(crop.id)>0)rows.push({icon:this.itemArt(crop.id),name:crop.name,count:this.farm.productCount(crop.id),detail:'ผลผลิตพืช'});for(const [id,name,kind] of [['egg','ไข่','chicken'],['bacon','เบคอน','pig'],['milk','นมวัว','cow'],['chicken-feed','อาหารไก่','chicken'],['pig-feed','อาหารหมู','pig'],['cow-feed','อาหารวัว','cow']] as const)if(this.farm.productCount(id)>0)rows.push({icon:this.itemArt(id),name,count:this.farm.productCount(id),detail:'ปศุสัตว์'});for(const c of CROPS)if(this.farm.productCount('crop-thief-'+c.id)>0)rows.push({icon:'🧤',name:'ที่ขโมย'+c.name,count:this.farm.productCount('crop-thief-'+c.id),detail:'อุปกรณ์'});for(const id of this.farm.hoeInventory)if(this.farm.hoeCharges[id]>0)rows.push({icon:this.itemArt(`hoe-${id}`),name:HOES[id].name,count:this.farm.hoeCharges[id],detail:`จำนวนใช้คงเหลือ · สูงสุด ${HOES[id].capacity}`});for(const kind of ['chicken','pig','cow'] as const){const count=this.management.animals.filter(animal=>animal.kind===kind).length;if(count)rows.push({icon:animalArt[kind],name:animalNames[kind],count,detail:'สัตว์ในฟาร์ม'});}return `<h3>ไอเทมที่มี</h3>${wingCard}${rows.length?`<div class="inventory-grid">${rows.map(item=>`<article class="inventory-card"><span>${item.icon}</span><div><b>${item.name}</b><small>${item.detail}</small></div><strong>×${item.count}</strong></article>`).join('')}</div>`:'<p class="empty-market">กระเป๋ายังว่าง<br><small>ซื้อเมล็ดหรือผลิตอาหารสัตว์เพื่อเพิ่มไอเทม</small></p>'}`;};
+      const inventoryListing=()=>{const wingCard=(['wing01','wing02'] as const).filter(id=>this.farm.productCount(id)>0).map(id=>`<button type="button" class="inventory-card fashion-item" data-wing-toggle="${id}" aria-pressed="${this.equippedWing===id}"><span>🪽</span><div><b>${id==='wing01'?'Wing01':'Wing02'}</b><small>${this.equippedWing===id?'ถอดปีก':'สวมปีก'}</small></div><strong>×${this.farm.productCount(id)}</strong></button>`).join('');const rows:Array<{icon:string;name:string;count:number;detail:string}>=[];for(const seed of this.farm.seedVariants())if(this.farm.seedCount(seed.id)>0)rows.push({icon:this.itemArt(seed.cropId),name:`เมล็ด${cropName(seed.cropId)} Lv.${seed.level}`,count:this.farm.seedCount(seed.id),detail:'เมล็ดพันธุ์'});for(const crop of CROPS)if(this.farm.productCount(crop.id)>0)rows.push({icon:this.itemArt(crop.id),name:crop.name,count:this.farm.productCount(crop.id),detail:'ผลผลิตพืช'});for(const [id,name,kind] of [['egg','ไข่','chicken'],['bacon','เบคอน','pig'],['milk','นมวัว','cow'],['chicken-feed','อาหารไก่','chicken'],['pig-feed','อาหารหมู','pig'],['cow-feed','อาหารวัว','cow']] as const)if(this.farm.productCount(id)>0)rows.push({icon:this.itemArt(id),name,count:this.farm.productCount(id),detail:'ปศุสัตว์'});for(const c of CROPS)if(this.farm.productCount('crop-thief-'+c.id)>0)rows.push({icon:'🧤',name:'ที่ขโมย'+c.name,count:this.farm.productCount('crop-thief-'+c.id),detail:'อุปกรณ์'});for(const id of this.farm.hoeInventory)if(this.farm.hoeCharges[id]>0)rows.push({icon:this.itemArt(`hoe-${id}`),name:HOES[id].name,count:this.farm.hoeCharges[id],detail:`จำนวนใช้คงเหลือ · สูงสุด ${HOES[id].capacity}`});for(const kind of ['chicken','pig','cow'] as const){const count=this.management.animals.filter(animal=>animal.kind===kind).length;if(count)rows.push({icon:animalArt[kind],name:animalNames[kind],count,detail:'สัตว์ในฟาร์ม'});}return `<h3>ไอเทมที่มี</h3><div class="inventory-grid">${wingCard}${rows.map(item=>`<article class="inventory-card"><span>${item.icon}</span><div><b>${item.name}</b><small>${item.detail}</small></div><strong>×${item.count}</strong></article>`).join('')}</div>`;};
       const listing=mode==='inventory'?inventoryListing():mode==='factory'?`<p class="shop-lead">นำผลผลิตจากการปลูกมาแปรรูป</p><div class="factory-list">${(['chicken','pig','cow'] as const).map(kind=>`<article class="hoe-card"><span>${animalArt[kind]}</span><b>อาหาร${animalNames[kind]}</b><small>${({chicken:'🥔 มันฝรั่ง',pig:'🥕 แครอท',cow:'🥬 หัวผักกาด'})[kind]} ${this.management.animalSettings[kind].feedCropCost} ชิ้น → 1 ถุง · มี ${this.farm.productCount(`${kind}-feed`)}</small><button type="button" data-make-feed="${kind}" ${this.farm.productCount(kind==='chicken'?'potato':kind==='pig'?'carrot':'turnip')<this.management.animalSettings[kind].feedCropCost?'disabled':''}>ผลิตอาหาร</button></article>`).join('')}</div>`:shopTab==='seeds'?`<p class="shop-lead">เลือกซื้อเมล็ด · ระดับเมล็ดยังคงให้ผลผลิตเพิ่มขึ้น</p><nav class="crop-tabs">${CROPS.map(crop=>`<button type="button" data-shop-crop="${crop.id}" class="${shopCrop===crop.id?'active':''}">${cropArt[crop.id]} ${crop.name}</button>`).join('')}</nav>${(()=>{const crop=CROPS.find(item=>item.id===shopCrop)??CROPS[0]!;return `<article class="shop-crop"><header><span class="crop-badge">${cropArt[crop.id]}</span><div><b>${crop.name}</b><small>เมล็ด Lv.1–5 · เก็บผลผลิตเป็นชนิดพืชเดียวกัน</small></div></header><div class="seed-levels">${this.farm.seedVariants(crop.id).map(seed=>`<div class="seed-level"><b>Lv.${seed.level}</b><small>⏱ ${Math.ceil(seed.growthMs/1000)} วิ</small><small>ผลผลิต ×${seed.harvestQuantity}</small><small>มี ${this.farm.seedCount(seed.id)}</small><button type="button" data-buy-seed="${seed.id}">ซื้อ<br>🪙${this.shopPrice(seed.seedPrice)}</button></div>`).join('')}</div></article>`;})()}`:shopTab==='tools'?`<div class="hoe-shop-grid">${(['stone','iron','diamond'] as const).map(id=>`<article class="hoe-card"><span>${this.itemArt(`hoe-${id}`)}</span><b>${HOES[id].name}</b><small>พรวน ${HOES[id].capacity} ช่อง</small><button type="button" data-buy-hoe="${id}">🪙${this.shopPrice(this.hoePrices[id])}</button></article>`).join('')}</div>`:`<div class="animal-zone-list">${(['chicken','pig','cow'] as const).map(kind=>{const unlocked=this.management.animalZonesUnlocked[kind],count=this.management.animals.filter(a=>a.kind===kind).length;return `<article class="animal-zone-card ${unlocked?'unlocked':'locked'}"><header>${animalArt[kind]}<div><b>${ANIMAL_PENS[kind].label}</b><small>${unlocked?'🔓 ปลดล็อกแล้ว':`🔒 ยังล็อก · ปลดล็อกโซนนี้ ${ANIMAL_ZONE_PRICES[kind].toLocaleString("en-US")} เหรียญ`}</small></div></header><p>${count} ตัว · ผลผลิต ${this.management.animalSettings[kind].productionMinutes} นาที</p>${unlocked?`<button type="button" data-buy-animal="${kind}">ซื้อ${animalNames[kind]} 🪙${this.shopPrice(this.animalPrices[kind])}</button>`:`<button type="button" data-unlock-zone="${kind}">ปลดล็อกเล้า 🪙${ANIMAL_ZONE_PRICES[kind].toLocaleString("en-US")}</button>`}</article>`;}).join('')}</div>`;
       content.innerHTML=`${tabs}<div class="shop-balance">เงินของคุณ <b>🪙 ${this.management.gold}</b></div>${listing}`;
       if(mode==='inventory'){
-        const grid=document.createElement('div');grid.className='inventory-grid';
+        const grid=content.querySelector('.inventory-grid')!;
         for(const [id,name] of Object.entries(FISHING_ITEMS)){
           if(id.endsWith('-feed')||this.farm.productCount(id)<1)continue;
-          const row=document.createElement('article');row.className='inventory-card';
+          const coupon=id==='shop-coupon';
+          const row=document.createElement(coupon?'button':'article');row.className='inventory-card'+(coupon?' fashion-item':'');
           const icon=document.createElement('span');icon.innerHTML=this.itemArt(id);
-          const label=document.createElement('b');label.textContent=name;
+          const label=document.createElement('div');
+          const title=document.createElement('b');title.textContent=name;label.append(title);
+          if(coupon){const hint=document.createElement('small');hint.textContent='กดใช้ส่วนลด';label.append(hint);}
           const count=document.createElement('strong');count.textContent='×'+this.farm.productCount(id);
           row.append(icon,label,count);
-          if(id==='shop-coupon'){const use=document.createElement('button');use.textContent='ใช้ส่วนลด';use.onclick=()=>void this.doFishing('coupon');row.append(use);}
+          if(row instanceof HTMLButtonElement){row.type='button';row.onclick=()=>void this.doFishing('coupon');}
           grid.append(row);
         }
-        content.append(grid);
+        if(!grid.childElementCount){const empty=document.createElement('p');empty.className='empty-market';empty.textContent='กระเป๋ายังว่าง';grid.replaceWith(empty);}
       }
       if(mode==='shop'&&shopTab==='tools'&&this.houseLevel>=2){
         const gear=document.createElement('div');gear.className='hoe-shop-grid';
@@ -1644,6 +1664,10 @@ export class FarmScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     this.updateFarmAudio();
     this.updateStaff(_time);
+    if(this.isCasting()){
+      this.fishingLine??=this.add.graphics();
+      this.drawFishingLine(this.fishingLine,this.player.x,this.player.y,_time);
+    }else this.fishingLine?.setVisible(false);
     const wing=!this.observingId && this.equippedWing && this.farm.productCount(this.equippedWing)>0?this.equippedWing:null;
     if(this.renderedWing!==wing){
       this.wingLayers?.forEach(layer=>layer?.destroy());
@@ -1684,10 +1708,15 @@ export class FarmScene extends Phaser.Scene {
     }
     for(const [id,target] of this.peerTargets){
       const sprite=this.peers.get(id);if(!sprite)continue;
-      if(Date.now()-target.at>15000){sprite.destroy();this.peers.delete(id);this.peerLabels.get(id)?.destroy();this.peerLabels.delete(id);this.peerTargets.delete(id);this.removePeerWings(id);continue;}
+      if(Date.now()-target.at>15000){sprite.destroy();this.peers.delete(id);this.peerLabels.get(id)?.destroy();this.peerLabels.delete(id);this.peerTargets.delete(id);this.removePeerWings(id);this.removeFishingLine(id);continue;}
       const dx=target.x-sprite.x,dy=target.y-sprite.y,blend=1-Math.exp(-Math.min(delta,40)/90);
       sprite.x+=dx*blend;sprite.y+=dy*blend;sprite.setDepth(sprite.y);
       this.peerLabels.get(id)?.setPosition(sprite.x,sprite.y-sprite.displayHeight-4).setDepth(sprite.y+2);
+      if(target.fishing){
+        const line=this.peerFishingLines.get(id)??this.add.graphics();
+        this.peerFishingLines.set(id,line);
+        this.drawFishingLine(line,sprite.x,sprite.y,_time);
+      }else this.removeFishingLine(id);
       const moving=Math.abs(dx)+Math.abs(dy)>1;
       const direction=Math.abs(dx)>Math.abs(dy)?(dx<0?2:1):(dy<0?3:0);
       if(target.wing){
@@ -1703,7 +1732,7 @@ export class FarmScene extends Phaser.Scene {
       this.menuBlocked=blocked;this.input.keyboard?.resetKeys();this.touchPointers.clear();this.touchAxes={x:0,y:0};
       if(this.input.keyboard){this.input.keyboard.enabled=true;this.input.keyboard.manager.preventDefault=false;}
     }
-    if(this.coopChannel&&_time-this.coopLastPosition>=120){this.coopLastPosition=_time;void this.coopChannel.send({type:'broadcast',event:'position',payload:{id:this.coopId,name:this.coopName,wing,outfit:this.player.texture.key==='farmer'?'gardener-man':this.player.texture.key,x:this.position.x,y:this.position.y}});}
+    if(this.coopChannel&&_time-this.coopLastPosition>=120){this.coopLastPosition=_time;void this.coopChannel.send({type:'broadcast',event:'position',payload:{id:this.coopId,name:this.coopName,wing,fishing:this.isCasting(),outfit:this.player.texture.key==='farmer'?'gardener-man':this.player.texture.key,x:this.position.x,y:this.position.y}});}
     for(const kind of ['chicken','pig','cow'] as const)if(this.management.animalZonesUnlocked[kind]){if(this.animalLocks[kind]){this.animalLocks[kind]!.destroy();delete this.animalLocks[kind];}this.animalGateViews[kind]?.destroy();delete this.animalGateViews[kind];const gate=this.animalGateBlockers[kind];if(gate){const index=this.blockers.indexOf(gate);if(index>=0)this.blockers.splice(index,1);delete this.animalGateBlockers[kind];}}
     if(_time>=this.nextHudRefresh){this.nextHudRefresh=_time+500;this.updateCountdown(Date.now());this.updateHoveredCrop(undefined);this.syncAnimalViews();this.updateFishingHud();}
     if(_time>=this.nextCropRefresh){

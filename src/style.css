@@ -315,3 +315,19 @@ body.dashboard-ready{overflow:auto;background:#1c2d23}#admin-dashboard{position:
   .fishing-bait {font-size:.68rem;padding:2px 4px}
   .fishing-bait .fishing-icon {width:16px;height:16px}
 }
+#farm-status-effects {
+  position:fixed;z-index:5;left:max(12px,env(safe-area-inset-left));top:190px;
+  display:grid;gap:6px;justify-items:start;pointer-events:none;
+}
+body:not(.game-ready) #farm-status-effects {display:none}
+#farm-status-effects #coop-growth-bonus,#farm-status-effects #shop-discount {
+  position:static;margin:0;
+}
+#farm-status-effects #shop-discount:not([hidden]) {display:flex;align-items:center;gap:4px}
+#shop-panel .inventory-grid {grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));grid-auto-rows:76px;align-items:stretch}
+#shop-panel .inventory-grid>.inventory-card {width:100%;height:100%;margin:0;min-width:0;text-align:start}
+#shop-panel .inventory-grid .inventory-card small {white-space:normal}
+@media(max-width:760px) {
+  #farm-status-effects {top:calc(96px + env(safe-area-inset-top));max-width:calc(100vw - 26px)}
+  #farm-status-effects #shop-discount {font-size:11px;padding:6px 8px}
+}
