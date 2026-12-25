@@ -1,4 +1,4 @@
-export type Tool = 'hoe' | 'seed' | 'water' | 'harvest' | 'feed' | 'steal';
+export type Tool = 'hoe' | 'seed' | 'water' | 'harvest' | 'feed' | 'steal' | 'fish';
 export type CropStage = 'seed' | 'sprout' | 'growing' | 'ready';
 export type CropId = 'turnip' | 'carrot' | 'potato' | 'tomato' | 'pumpkin';
 export type HoeId = 'stone' | 'iron' | 'diamond';

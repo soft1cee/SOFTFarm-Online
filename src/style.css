@@ -280,3 +280,5 @@ body.dashboard-ready{overflow:auto;background:#1c2d23}#admin-dashboard{position:
 @media(max-width:1000px){.admin-house-columns{grid-template-columns:1fr}}
 @media(max-width:540px){.admin-page .admin-price-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.farm-rank-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:350px){.admin-page .admin-price-grid{grid-template-columns:minmax(0,1fr)}}
+
+#fishing-hud,#staff-follow,#shop-discount{position:fixed;z-index:5;background:#304936;color:#fff3cc;border:1px solid #cdae62;border-radius:12px;padding:8px 10px}#fishing-hud,#staff-follow{left:50%;transform:translateX(-50%);top:120px;display:flex;align-items:center;gap:8px;max-width:90vw;flex-wrap:wrap}#shop-discount{left:12px;top:175px}#fishing-hud[hidden],#staff-follow[hidden],#shop-discount[hidden],#farm-actions [data-action=staff][hidden]{display:none}.staff-items{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.staff-items input{max-width:110px}

@@ -22,9 +22,9 @@ export class FarmManagement {
     const price=ANIMAL_ZONE_PRICES[kind];
     if(this.gold<price){this.message=`ต้องมี ${price.toLocaleString('en-US')} เหรียญเพื่อปลดล็อกโซนนี้`;return false;}this.gold-=price;this.animalZonesUnlocked[kind]=true;this.message=`ปลดล็อกเล้า${kind==='chicken'?'ไก่':kind==='pig'?'หมู':'วัว'}แล้ว`;return true;}
   makeFeed(inventory:Inventory,kind:AnimalKind):boolean{const crop=kind==='chicken'?'potato':kind==='pig'?'carrot':'turnip';const cost=this.animalSettings[kind].feedCropCost;if((inventory.harvest[crop]??0)<cost){this.message=`อาหารสัตว์ใช้ผลผลิต${crop} จำนวน ${cost} ชิ้น`;return false;}inventory.harvest[crop]-=cost;const feed=`${kind}-feed`;inventory.harvest[feed]=(inventory.harvest[feed]??0)+1;this.message=`ผลิตอาหาร${kind==='chicken'?'ไก่':kind==='pig'?'หมู':'วัว'} 1 ถุงแล้ว`;return true;}
-  buyAnimal(kind: AnimalKind, _inventory: Inventory, now: number): boolean {
+  buyAnimal(kind: AnimalKind, _inventory: Inventory, now: number,priceFor:(price:number)=>number=price=>price): boolean {
     if(!this.animalZonesUnlocked[kind]){this.message='ปลดล็อกเล้าของสัตว์ชนิดนี้ก่อน';return false;}
-    const price = this.animalSettings[kind].price;
+    const price = priceFor(this.animalSettings[kind].price);
     if (this.animals.filter(a=>a.kind===kind).length >= (kind==='chicken'?4:2)) { this.message='คอกชนิดนี้เต็มแล้ว'; return false; }
     if (this.gold < price) { this.message='เหรียญไม่พอ'; return false; }
     this.gold -= price; this.animals.push({ id: now + this.animals.length, kind, fedAt: null, happy: true }); this.message=`ซื้อ${kind==='chicken'?'ไก่':kind==='pig'?'หมู':'วัว'}แล้ว`; return true;

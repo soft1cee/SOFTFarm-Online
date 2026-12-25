@@ -188,12 +188,14 @@ async function renderUpgradeAdmin():Promise<void>{
   const wardrobe=document.querySelector<HTMLElement>('#admin-wardrobe')!;wardrobe.replaceChildren();wardrobe.className='admin-crops';
   const heading=document.createElement('h3');heading.textContent='ตัวละคร';wardrobe.append(heading);
   document.querySelector('#admin-thief-prices')?.replaceChildren();
-  for(const [key,label] of [['house-2','บ้านระดับ 2'],['house-3','บ้านระดับ 3'],['house-4','บ้านระดับ 4'],['house-5','บ้านระดับ 5'],...Object.entries(OUTFITS).map(([id,name])=>['character-'+id,name]),...CROPS.map(c=>['crop-thief-'+c.id,'ที่ขโมย'+c.name])]){
+  document.querySelector('#admin-fish-prices')?.replaceChildren();
+  for(const [key,label] of [['house-2','บ้านระดับ 2'],['house-3','บ้านระดับ 3'],['house-4','บ้านระดับ 4'],['house-5','บ้านระดับ 5'],...Object.entries(OUTFITS).map(([id,name])=>['character-'+id,name]),...CROPS.map(c=>['crop-thief-'+c.id,'ที่ขโมย'+c.name]),['fish-carp','ปลาตะเพียน'],['fish-snakehead','ปลาช่อน'],['fish-tilapia','ปลาทับทิม']]){
     const form=document.createElement('form');form.className='admin-crop-row';
     const title=document.createElement('strong');title.textContent=label!;
     const field=document.createElement('label');field.textContent='ราคา';
     const input=document.createElement('input');input.type='number';input.min='0';input.step='1';input.required=true;input.value=String(prices[key!]??0);field.append(input);
     const button=document.createElement('button');button.type='submit';button.textContent='บันทึก';
+    if(key!.startsWith('fish-'))form.dataset.sale='product:'+key;
     if(key!.startsWith('crop-thief-'))form.dataset.sale='thief:'+key!.slice(11);
     if(key!.startsWith('character-')){
       const id=key!.slice(10);
@@ -206,7 +208,7 @@ async function renderUpgradeAdmin():Promise<void>{
     }
     form.append(title,field,button);form.onsubmit=event=>{event.preventDefault();button.disabled=true;
       void repository.updateUpgradePrice(key!,Number(input.value)).then(()=>{status.textContent='บันทึกราคาแล้ว';}).catch(error=>{status.textContent=String(error.message??error);}).finally(()=>{button.disabled=false;});};
-    (key!.startsWith('crop-thief-')?document.querySelector<HTMLElement>('#admin-thief-prices')!:key!.startsWith('character-')?wardrobe:host).append(form);
+    (key!.startsWith('fish-')?document.querySelector<HTMLElement>('#admin-fish-prices')!:key!.startsWith('crop-thief-')?document.querySelector<HTMLElement>('#admin-thief-prices')!:key!.startsWith('character-')?wardrobe:host).append(form);
   }
 
 }

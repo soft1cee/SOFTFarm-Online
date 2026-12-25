@@ -8,9 +8,11 @@ export interface HoeSettingRow { hoe_id: HoeId; price: number }
 export interface AnimalSettingRow { animal_id:AnimalKind; price:number; production_minutes:number; sell_price:number; feed_crop_cost:number }
 export interface FarmSnapshot {
   wingEquipped?: boolean;
+  fishingReadyAt?:number|null;
+  discountUntil?:number|null;
   equippedWing?: 'wing01'|'wing02'|null;
   resetToken?:string; adminRevision?:number; adminItem?:string; saveSource?:string; version: 1; houseLevel?:number; gold: number; level: number; exp: number; seeds: number; turnips: number; seedInventory?: Record<string,number>; harvestInventory?: Record<string,number>; selectedSeedId?: string; selectedFeedKind?:AnimalKind; activeTool?: Tool; hoeId?: 'stone'|'iron'|'diamond'; hoeUses?: number; hoeInventory?: Array<'stone'|'iron'|'diamond'>; hoeCharges?: Partial<Record<'stone'|'iron'|'diamond',number>>; animalZoneUnlocked?: boolean; animalZonesUnlocked?:Partial<Record<AnimalKind,boolean>>; player: { x:number; y:number }; animals: Animal[]; queue: Order[]; plots: Array<{ col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: string | null; cropLevel?: number|null; plantedBy?:string }> }
-export interface AdminPlayer {id:string;username:string;created_at:string;banned_until:string|null;snapshot:Partial<FarmSnapshot>}
+export interface AdminPlayer {id:string;username:string;staff?:boolean;created_at:string;banned_until:string|null;snapshot:Partial<FarmSnapshot>}
 export interface AdminOverview {total:number;gold:number;levelled:number;days:Array<{day:string;count:number}>;players:AdminPlayer[]}
 function usernameEmail(username: string): string {
   const normalized=username.trim().toLowerCase();
@@ -30,6 +32,12 @@ export class FarmRepository {
   }
   async adminItem(target:string,item:string,quantity:number):Promise<void>{
     const {error}=await supabase!.rpc('admin_farm_item',{target,item,quantity});if(error)throw error;
+  }
+  async adjustItem(target:string,item:string,delta:number):Promise<void>{
+    const {error}=await supabase!.rpc('farm_adjust_item',{target,item,delta});if(error)throw error;
+  }
+  async setStaff(target:string,enabled:boolean):Promise<void>{
+    const {error}=await supabase!.rpc('farm_set_staff',{target,enabled});if(error)throw error;
   }
   async upgradePrices():Promise<Record<string,number>>{
     const {data,error}=await supabase!.from('farm_upgrade_settings').select('key,price');if(error)throw error;

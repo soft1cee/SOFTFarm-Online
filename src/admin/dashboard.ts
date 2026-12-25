@@ -85,17 +85,25 @@ export function setupAdminDashboard(repository:FarmRepository):void {
   }
   function editPlayer(p:AdminPlayer):void{
     const editor=manager.querySelector<HTMLElement>('.admin-player-editor')!;editor.hidden=false;
-    editor.innerHTML='<div class="admin-editor-heading"><h2 tabindex="-1"></h2><button type="button" data-close>ปิด</button></div><form data-item><label>ไอเทม<select required></select></label><label>จำนวนที่ต้องการ<input type="number" min="0" max="1000000" step="1" required></label><button>ตั้งจำนวน</button></form><form data-gold><label>เพิ่ม / ลดเหรียญ<input type="number" step="1" required></label><button>ปรับเหรียญ</button></form><button type="button" data-ban></button><button type="button" data-reset>รีเซ็ตฟาร์ม</button><button type="button" data-delete>ลบบัญชีผู้เล่น</button>';
+    editor.innerHTML='<div class="admin-editor-heading"><h2 tabindex="-1"></h2><button type="button" data-close>ปิด</button></div><form data-item><label>ไอเทม<select required></select></label><label>จำนวน<input type="number" min="1" max="1000000" step="1" required></label><button type="submit" value="add">เพิ่มไอเทม</button><button type="submit" value="remove">นำไอเทมออก</button></form><button type="button" data-staff></button><form data-gold><label>เพิ่ม / ลดเหรียญ<input type="number" step="1" required></label><button>ปรับเหรียญ</button></form><button type="button" data-ban></button><button type="button" data-reset>รีเซ็ตฟาร์ม</button><button type="button" data-delete>ลบบัญชีผู้เล่น</button>';
     editor.querySelector('h2')!.textContent=p.username;
     editor.querySelector<HTMLButtonElement>('[data-close]')!.onclick=()=>{editor.hidden=true;};
     editor.querySelector<HTMLElement>('h2')!.focus();editor.scrollIntoView({block:'nearest',behavior:'smooth'});
     const select=editor.querySelector('select')!;
     const items=[...CROPS.flatMap(c=>[...Array.from({length:5},(_,i)=>['seed:'+c.id+'-lv'+(i+1),c.name+' เมล็ด Lv.'+(i+1)]),['item:'+c.id,c.name],['item:crop-thief-'+c.id,'ที่ขโมย'+c.name]]),
-      ...[['wing01','Wing01'],['wing02','Wing02'],['egg','ไข่'],['bacon','เบคอน'],['milk','นมวัว'],['chicken-feed','อาหารไก่'],['pig-feed','อาหารหมู'],['cow-feed','อาหารวัว']].map(([id,label])=>['item:'+id,label!]),
+      ...[['fish-carp','ปลาตะเพียน'],['fish-snakehead','ปลาช่อน'],['fish-tilapia','ปลาทับทิม'],['wooden-rod','เบ็ดตกปลาไม้'],['fishing-bait','เหยื่อตกปลา'],['shop-coupon','บัตรส่วนลด 10%'],['wing01','Wing01'],['wing02','Wing02'],['egg','ไข่'],['bacon','เบคอน'],['milk','นมวัว'],['chicken-feed','อาหารไก่'],['pig-feed','อาหารหมู'],['cow-feed','อาหารวัว']].map(([id,label])=>['item:'+id,label!]),
       ...[['stone','จอบหิน'],['iron','จอบเหล็ก'],['diamond','จอบเพชร']].map(([id,label])=>['hoe:'+id,label!])];
     for(const [id,label] of items){const option=document.createElement('option');option.value=id!;option.textContent=label!;select.append(option);}
     const run=async(fn:()=>Promise<unknown>)=>{const buttons=[...editor.querySelectorAll<HTMLButtonElement>('button')];buttons.forEach(b=>b.disabled=true);try{await fn();feedback.textContent='บันทึกแล้ว';announce('บันทึกข้อมูลผู้เล่นแล้ว');editor.hidden=true;await refresh();}catch(error){feedback.textContent=String((error as {message?:string}).message??error);announce(feedback.textContent);}finally{buttons.forEach(b=>b.disabled=false);}};
-    editor.querySelector<HTMLFormElement>('[data-item]')!.onsubmit=e=>{e.preventDefault();void run(()=>repository.adminItem(p.id,select.value,Number(editor.querySelector<HTMLInputElement>('[data-item] input[type=number]')!.value)));};
+    const roleButton=editor.querySelector<HTMLButtonElement>('[data-staff]')!;
+    roleButton.textContent=p.staff?'ถอด Role Admin User':'ตั้งเป็น Admin User';
+    roleButton.onclick=()=>void run(()=>repository.setStaff(p.id,!p.staff));
+    editor.querySelector<HTMLFormElement>('[data-item]')!.onsubmit=e=>{
+      e.preventDefault();
+      const qty=Number(editor.querySelector<HTMLInputElement>('[data-item] input[type=number]')!.value);
+      const remove=(e.submitter as HTMLButtonElement|null)?.value==='remove';
+      void run(()=>repository.adjustItem(p.id,select.value,remove?-qty:qty));
+    };
     editor.querySelector<HTMLFormElement>('[data-gold]')!.onsubmit=e=>{e.preventDefault();void run(()=>repository.adjustPlayerGold(p.username,Number(editor.querySelector<HTMLInputElement>('[data-gold] input')!.value)));};
     for(const [selector,remove] of [['[data-reset]',false],['[data-delete]',true]] as const){
       editor.querySelector<HTMLButtonElement>(selector)!.onclick=()=>{
