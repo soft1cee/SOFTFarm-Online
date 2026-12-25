@@ -8,6 +8,7 @@ export interface HoeSettingRow { hoe_id: HoeId; price: number }
 export interface AnimalSettingRow { animal_id:AnimalKind; price:number; production_minutes:number; sell_price:number; feed_crop_cost:number }
 export interface FarmSnapshot {
   wingEquipped?: boolean;
+  santaHatEquipped?: boolean;
   fishingReadyAt?:number|null;
   discountUntil?:number|null;
   equippedWing?: 'wing01'|'wing02'|null;
