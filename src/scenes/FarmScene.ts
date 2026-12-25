@@ -70,7 +70,6 @@ export class FarmScene extends Phaser.Scene {
   private coopOwner:string|null=null;
   private coopGuest=false;
   private ownSnapshot:FarmSnapshot|null=null;
-  private guestAnimals:FarmSnapshot['animals']=[];
   private coopChannel:ReturnType<NonNullable<typeof supabase>['channel']>|null=null;
   private resetToken?:string;
   private adminRevision=0;
@@ -357,7 +356,6 @@ export class FarmScene extends Phaser.Scene {
   }
   private applyGuestSnapshot(snapshot:FarmSnapshot):void{
     if(!this.ownSnapshot)return;
-    this.guestAnimals=snapshot.animals;
     const level=Math.max(1,Math.min(5,Math.trunc(snapshot.houseLevel??1)));
     if(level!==this.guestHouseLevel){this.guestHouseLevel=level;this.drawHouse();}
     this.applySharedPlots(snapshot.plots);
@@ -410,7 +408,7 @@ export class FarmScene extends Phaser.Scene {
   private async leaveCoop():Promise<void>{
     if(this.coopActBusy)return;
     const saved=this.personalSnapshot();await this.flushAutoSave();if(this.saveDirty)return;
-    await this.disconnectCoop();this.coopGuest=false;this.ownSnapshot=null;this.guestAnimals=[];this.guestHouseLevel=1;this.drawHouse();
+    await this.disconnectCoop();this.coopGuest=false;this.ownSnapshot=null;this.guestHouseLevel=1;this.drawHouse();
     const latest=await this.repository.load().catch(()=>null);
     if(latest)this.restore(latest);else if(saved)this.restore(saved);
     const room=await this.repository.ownRoom().catch(()=>null);if(room)await this.connectCoop(room,false);
@@ -620,7 +618,7 @@ export class FarmScene extends Phaser.Scene {
       }
       content.querySelectorAll<HTMLButtonElement>('[data-unlock-zone]').forEach(button=>button.onclick=()=>{this.management.unlockAnimalZone(button.dataset.unlockZone as AnimalKind,this.houseLevel);this.farm.message=this.management.message;this.refreshHud();this.scheduleAutoSave();this.openPanel('shop','animals',shopCrop);this.showPanelFeedback(this.farm.message);});
       content.querySelectorAll<HTMLButtonElement>('[data-buy-animal]').forEach(button=>button.onclick=()=>{this.management.buyAnimal(button.dataset.buyAnimal as 'chicken'|'pig'|'cow',this.farm.inventory,Date.now());this.farm.message=this.management.message;this.refreshHud();this.scheduleAutoSave();this.openPanel('shop','animals',shopCrop);this.showPanelFeedback(this.farm.message);});
-      content.querySelectorAll<HTMLButtonElement>('[data-make-feed]').forEach(button=>button.onclick=()=>{this.management.makeFeed(this.farm.inventory,button.dataset.makeFeed as AnimalKind);this.farm.message=this.management.message;this.refreshHud();this.scheduleAutoSave();this.openPanel('factory');this.showPanelFeedback(this.farm.message);});
+      content.querySelectorAll<HTMLButtonElement>('[data-make-feed]').forEach(button=>button.onclick=()=>{if(this.coopActBusy)return;this.management.makeFeed(this.farm.inventory,button.dataset.makeFeed as AnimalKind);this.farm.message=this.management.message;this.refreshHud();this.scheduleAutoSave();this.openPanel('factory');this.showPanelFeedback(this.farm.message);});
     }else{
       const available=CROPS.filter(crop=>this.farm.productCount(crop.id)>0);
       const animalProducts=[['egg','ไข่',this.itemArt('egg'),'chicken'],['bacon','เบคอน',this.itemArt('bacon'),'pig'],['milk','นมวัว',this.itemArt('milk'),'cow']] as const;
@@ -645,7 +643,7 @@ export class FarmScene extends Phaser.Scene {
     if(this.isGameMenuOpen())return;
     if(!this.farmReady){this.farm.message='กำลังโหลดฟาร์ม กรุณารอสักครู่';this.refreshHud();return;}
     const at = pointer ? this.cameras.main.getWorldPoint(pointer.x,pointer.y) : this.position;
-    if(!this.coopGuest&&this.farm.activeTool==='harvest'&&this.interactWithAnimal(at.x,at.y,'harvest',pointer!==undefined))return;
+    if(this.farm.activeTool==='harvest'&&this.interactWithAnimal(at.x,at.y,'harvest',pointer!==undefined))return;
     if(this.coopOwner&&this.farm.activeTool!=='feed'){
       const tile=plotAddress(at.x,at.y),tool=this.farm.activeTool;
       if(!this.isCropTile(tile.x,tile.y)||!['hoe','seed','water','harvest','steal'].includes(tool))return;
@@ -659,7 +657,7 @@ export class FarmScene extends Phaser.Scene {
       return;
     }
     if(this.farm.activeTool==='steal')return;
-    if(this.farm.activeTool==='feed'){if(!this.coopGuest)this.interactWithAnimal(at.x,at.y,'feed',pointer!==undefined);return;}
+    if(this.farm.activeTool==='feed'){this.interactWithAnimal(at.x,at.y,'feed',pointer!==undefined);return;}
     const tile = plotAddress(at.x,at.y);
     if(!this.isCropTile(tile.x,tile.y)){this.farm.message='ใช้เครื่องมือปลูกได้เฉพาะในเขตแปลงผัก';this.refreshHud();return;}
     const counts={...this.farm.inventory.harvest};
@@ -769,7 +767,7 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private interactWithAnimal(x:number,y:number,action:'feed'|'harvest',clicked:boolean):boolean {
-    if(this.coopGuest)return false;
+    if(this.coopActBusy)return true;
     const range=clicked?54:78;let target:{id:number;distance:number}|undefined;
     for(const [id,view] of this.animalViews){const distance=Phaser.Math.Distance.Between(x,y,view.x,view.y);if(distance<=range&&(!target||distance<target.distance))target={id,distance};}
     if(!target){if(action==='feed'){this.farm.message='เดินเข้าใกล้สัตว์ในคอกแล้วคลิกเพื่อให้อาหาร';this.refreshHud();}return action==='feed';}
@@ -799,7 +797,7 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private renderAnimalTooltip(tooltip:HTMLElement,now:number):void {
-    const animal=(this.coopGuest?this.guestAnimals:this.management.animals).find(item=>item.id===this.hoveredAnimal);
+    const animal=this.management.animals.find(item=>item.id===this.hoveredAnimal);
     if(!animal){this.hoveredAnimal=null;tooltip.hidden=true;return;}
     const name=animal.kind==='chicken'?'ไก่':animal.kind==='pig'?'หมู':'วัว';
     const remaining=animal.fedAt===null?0:Math.max(0,this.management.animalSettings[animal.kind].productionMinutes*60000-(now-animal.fedAt));
@@ -981,7 +979,7 @@ export class FarmScene extends Phaser.Scene {
     }
   }
   private syncAnimalViews():void{
-    const animals=this.coopGuest?this.guestAnimals:this.management.animals;
+    const animals=this.management.animals;
     const current=new Set(animals.map(animal=>animal.id));
     for(const [id,view] of this.animalViews)if(!current.has(id)){this.tweens.killTweensOf(view);view.destroy();this.animalViews.delete(id);}
     for(const [index,animal] of animals.entries()){
@@ -1032,7 +1030,7 @@ export class FarmScene extends Phaser.Scene {
         if(!badge.hidden)badge.textContent=`🌱 Co-op · พืชโตเร็วขึ้น ${data}%`;
       });
     }
-    const animals=this.coopGuest?this.guestAnimals:this.management.animals;
+    const animals=this.management.animals;
     const now=Date.now();
     for(const animal of animals){
       const view=this.animalViews.get(animal.id);
