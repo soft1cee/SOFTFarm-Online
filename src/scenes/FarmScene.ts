@@ -130,7 +130,7 @@ export class FarmScene extends Phaser.Scene {
         return;
       }
       const tile=plotAddress(p.x,p.y),tool=this.farm.activeTool;
-      if(!pointer.wasTouch && pointer.leftButtonDown() && ['seed','water','harvest'].includes(tool) && this.farmReady && (tool==='water' || this.isCropTile(tile.x,tile.y))){
+      if(!pointer.wasTouch && pointer.leftButtonDown() && ['hoe','seed','water','harvest'].includes(tool) && this.farmReady && (tool==='water' || tool==='hoe' || this.isCropTile(tile.x,tile.y))){
         this.cropDrag={id:pointer.id,x:p.x,y:p.y,tool,seed:this.farm.selectedSeedId,seen:new Set()};
         this.extendCropDrag(pointer);
         return;
@@ -671,10 +671,11 @@ export class FarmScene extends Phaser.Scene {
       const at={x:drag.x+dx*i/steps,y:drag.y+dy*i/steps};
       const tile=plotAddress(at.x,at.y),key=tile.x+','+tile.y;
       const plot=this.farm.get(tile.x,tile.y);
-      if(drag.seen.has(key) || !plot || !this.isCropTile(tile.x,tile.y))continue;
-      const eligible=drag.tool==='seed' ? plot.tilled && plot.plantedAt===null
+      if(drag.seen.has(key) || !this.isCropTile(tile.x,tile.y))continue;
+      const eligible=drag.tool==='hoe' ? !plot?.tilled
+        : !!plot && (drag.tool==='seed' ? plot.tilled && plot.plantedAt===null
         : drag.tool==='water' ? plot.plantedAt!==null && plot.wateredAt===null
-        : this.farm.stage(plot,Date.now())==='ready';
+        : this.farm.stage(plot,Date.now())==='ready');
       if(!eligible)continue;
       drag.seen.add(key);
       this.cropQueue.push({...at,tool:drag.tool,seed:drag.seed});
