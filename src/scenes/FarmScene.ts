@@ -561,10 +561,11 @@ export class FarmScene extends Phaser.Scene {
       };
       this.wingLayers=[draw(),draw()];
     }
-    const backY=this.player.y-this.player.displayHeight*0.5;
+    const backY=this.player.y-this.player.displayHeight*0.5-3;
+    const wingSpacing=this.player.displayWidth*0.24;
     this.wingLayers.forEach((wing,index)=>{
       const side=index===0?-1:1,beat=Math.sin(time/170);
-      wing.setVisible(true).setPosition(this.player.x+side*3,backY)
+      wing.setVisible(true).setPosition(this.player.x+side*wingSpacing,backY)
         .setDepth(this.player.depth-0.1).setScale(side*(0.85+0.12*beat),0.91)
         .setRotation(side*(0.10+0.18*beat)).setAlpha(0.84+0.12*Math.sin(time/280));
     });
