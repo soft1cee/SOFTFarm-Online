@@ -73,7 +73,19 @@
       <button type="button" data-action="settings"><span>⚙️</span><small>ตั้งค่า</small></button>
       <button type="button" data-action="account"><span>☁️</span><small>บัญชี</small></button>
     </nav>
-    <aside id="fishing-hud" hidden><span id="fishing-status" role="status"></span><button type="button" id="fish-cast">ตกปลา (E)</button><label><input id="fish-auto" type="checkbox"> ตกต่ออัตโนมัติ</label></aside>
+    <aside id="fishing-hud" aria-label="ตกปลา" hidden>
+      <div class="fishing-heading">
+        <img class="fishing-icon" src="/assets/fishing/wooden-rod.png" alt="" width="36" height="36">
+        <div><strong>บ่อตกปลา</strong><p id="fishing-status" role="status"></p></div>
+        <div class="fishing-bait"><img class="fishing-icon" src="/assets/fishing/fishing-bait.png" alt="" width="22" height="22"><span id="fishing-bait-count">0</span></div>
+      </div>
+      <progress id="fishing-progress" max="10000" value="0" aria-label="ความคืบหน้าการตกปลา" hidden></progress>
+      <div id="fishing-catch" class="fishing-catch" role="status" hidden></div>
+      <div class="fishing-actions">
+        <button type="button" id="fish-cast" aria-keyshortcuts="E">ตกปลา (E)</button>
+        <label class="fishing-auto"><input id="fish-auto" type="checkbox" role="switch"><span>ตกต่ออัตโนมัติ</span></label>
+      </div>
+    </aside>
     <aside id="shop-discount" hidden></aside>
     <aside id="staff-follow" hidden><span></span><button type="button">หยุดติดตาม</button></aside>
     <div id="account-modal" class="modal-backdrop" hidden><section class="account-card" role="dialog" aria-modal="true" aria-labelledby="account-title"><header><div><h2 id="account-title">บัญชีฟาร์ม</h2><p>ข้อมูลบัญชี การบันทึก และเพื่อนของคุณ</p></div><button id="account-close" type="button" aria-label="ปิด">✕</button></header><div class="account-layout">
@@ -86,6 +98,6 @@
     <section id="shop-panel" hidden aria-live="polite"><header><b id="shop-title">ร้านค้าฟาร์ม</b><button id="shop-close" type="button" aria-label="ปิดร้านค้า">✕</button></header><div id="shop-content"></div></section>
     <aside id="crop-tooltip" aria-live="polite" hidden></aside>
     <script type="module" src="/src/main.ts"></script>
-    <small class="app-version">SOFTFARM v.1.0.0</small>
+    <small class="app-version">SOFTFARM v.1.0.3</small>
   </body>
 </html>

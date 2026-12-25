@@ -3,6 +3,7 @@ import { FarmAudio } from '../services/farmAudio';
 import { ANIMAL_ZONE_PRICES } from '../simulation/management';
 import { winter } from '../world/winter';
 import { OUTFITS, isDetailedOutfit, outfitPreview, type Outfit } from '../simulation/outfits';
+const FISHING_ART=new Set(['wooden-rod','fishing-bait','fish-carp','fish-snakehead','fish-tilapia','shop-coupon']);
 const FISHING_ITEMS:Record<string,string>={'wooden-rod':'เบ็ดตกปลาไม้','fishing-bait':'เหยื่อตกปลา','fish-carp':'ปลาตะเพียน','fish-snakehead':'ปลาช่อน','fish-tilapia':'ปลาทับทิม','shop-coupon':'บัตรส่วนลด 10%','chicken-feed':'อาหารไก่','pig-feed':'อาหารหมู','cow-feed':'อาหารวัว'};
 type ObservedPlayer={id:string;name:string;x:number;y:number;gold?:number;outfit?:string;plots?:FarmSnapshot['plots'];items?:Record<string,number>;seeds?:Record<string,number>;hoes?:Record<string,number>};
 type WingId='wing01'|'wing02';
@@ -116,6 +117,7 @@ export class FarmScene extends Phaser.Scene {
   private fishingBusy=false;
   private upgradePriceCatalog:Record<string,number>={};
   private fishingLine?:Phaser.GameObjects.Graphics;
+  private lastCatch?:{id:string;name:string;visibleUntil:number};
   private staff=false;
   private nextPresence=0;
   private nextRoleCheck=0;
@@ -160,6 +162,7 @@ export class FarmScene extends Phaser.Scene {
       if(result.reward){
         const seed=this.farm.seedVariants().find(item=>item.id===result.reward);
         const name=seed?cropName(seed.cropId)+' Lv.'+seed.level:(FISHING_ITEMS[result.reward]??result.reward);
+        this.lastCatch={id:seed?.cropId??result.reward,name,visibleUntil:Date.now()+5500};
         this.farm.message='ตกได้ '+name+' ×1';
       }else this.farm.message=action==='cast'?'เหวี่ยงเบ็ดแล้ว · รอ 10 วินาที':action==='coupon'?'เปิดส่วนลดร้านค้า 10% แล้ว':'ซื้ออุปกรณ์ตกปลาแล้ว';
       this.refreshHud();
@@ -189,7 +192,10 @@ export class FarmScene extends Phaser.Scene {
     const discount=document.querySelector<HTMLElement>('#shop-discount')!;
     const seconds=Math.max(0,Math.ceil((this.discountUntil-now)/1000));
     discount.hidden=seconds===0;
-    if(seconds)discount.textContent='🎟️ ส่วนลด 10% · '+this.formatDuration(seconds*1000);
+    if(seconds){
+      if(!discount.firstElementChild)discount.innerHTML=this.itemArt('shop-coupon')+'<span></span>';
+      discount.querySelector('span')!.textContent='ส่วนลด 10% · '+this.formatDuration(seconds*1000);
+    }
     if(hud.hidden){this.fishingLine?.setVisible(false);hud.querySelector<HTMLInputElement>('input')!.checked=false;return;}
     const near=this.nearFishingWater();
     if(near&&this.fishingReadyAt!==null){
@@ -203,7 +209,22 @@ export class FarmScene extends Phaser.Scene {
     }else this.fishingLine?.setVisible(false);
     const bait=this.farm.productCount('fishing-bait');
     const wait=this.fishingReadyAt===null?0:Math.max(0,Math.ceil((this.fishingReadyAt-now)/1000));
-    hud.querySelector('span')!.textContent=!near?'เดินไปที่ขอบบ่อตกปลา':wait?'รอปลา '+wait+' วิ · เหยื่อ '+bait:'🎣 เหยื่อ '+bait;
+    const status=document.querySelector<HTMLElement>('#fishing-status')!;
+    const nextStatus=!near?'เดินไปที่ขอบบ่อน้ำ':wait?'รอปลากินเหยื่อ · '+wait+' วิ'
+      :this.fishingReadyAt!==null?'พร้อมเก็บเบ็ด':bait>0?'พร้อมเหวี่ยงเบ็ด':'เหยื่อหมด';
+    if(status.textContent!==nextStatus)status.textContent=nextStatus;
+    document.querySelector('#fishing-bait-count')!.textContent='เหยื่อ '+bait;
+    const progress=document.querySelector<HTMLProgressElement>('#fishing-progress')!;
+    progress.hidden=!near||this.fishingReadyAt===null;
+    progress.value=this.fishingReadyAt===null?0:Math.min(10000,Math.max(0,10000-(this.fishingReadyAt-now)));
+    const caught=document.querySelector<HTMLElement>('#fishing-catch')!;
+    const last=this.lastCatch;
+    caught.hidden=!last||last.visibleUntil<=now;
+    if(last&&!caught.hidden&&caught.dataset.result!==String(last.visibleUntil)){
+      caught.dataset.result=String(last.visibleUntil);
+      caught.innerHTML=this.itemArt(last.id)+'<span></span>';
+      caught.querySelector('span')!.textContent='ตกได้ '+last.name+' ×1';
+    }
     const cast=hud.querySelector<HTMLButtonElement>('button')!;
     cast.textContent=this.fishingReadyAt===null?'ตกปลา (E)':'เก็บเบ็ด (E)';
     cast.disabled=!near||!!wait||this.fishingBusy||(this.fishingReadyAt===null&&bait<1);
@@ -794,7 +815,7 @@ export class FarmScene extends Phaser.Scene {
     const remaining=Math.min(...growing.map(plot=>Math.max(0,this.farm.seedVariant(plot.cropId!,plot.cropLevel!).growthMs/growthRate(plot)-(now-plot.wateredAt!))));
     label.textContent=remaining===0?'พร้อมเก็บเกี่ยว':`โตใน ${Math.ceil(remaining/1000)} วิ`;
   }
-  private itemArt(id:string):string{return `<svg class="item-art" role="img" aria-label="${id}"><use href="/assets/item-art.svg#${id}"></use></svg>`;}
+  private itemArt(id:string):string{if(FISHING_ART.has(id))return `<img class="item-art fishing-icon" src="/assets/fishing/${id}.png" alt="" width="32" height="32">`;return `<svg class="item-art" role="img" aria-label="${id}"><use href="/assets/item-art.svg#${id}"></use></svg>`;}
   private showPanelFeedback(message:string):void{
     const content=document.querySelector<HTMLElement>('#shop-content')!;
     const status=document.createElement('p');status.className='panel-feedback';status.setAttribute('role','status');status.textContent=message;
@@ -990,7 +1011,7 @@ export class FarmScene extends Phaser.Scene {
         for(const [id,name] of Object.entries(FISHING_ITEMS)){
           if(id.endsWith('-feed')||this.farm.productCount(id)<1)continue;
           const row=document.createElement('article');row.className='inventory-card';
-          const icon=document.createElement('span');icon.textContent=id==='shop-coupon'?'🎟️':id==='wooden-rod'?'🎣':id==='fishing-bait'?'🪱':'🐟';
+          const icon=document.createElement('span');icon.innerHTML=this.itemArt(id);
           const label=document.createElement('b');label.textContent=name;
           const count=document.createElement('strong');count.textContent='×'+this.farm.productCount(id);
           row.append(icon,label,count);
@@ -1009,8 +1030,9 @@ export class FarmScene extends Phaser.Scene {
           const name=FISHING_ITEMS[key]!;
           const item=document.createElement('article');item.className='hoe-card';
           const label=document.createElement('b');label.textContent=name;
+          const image=document.createElement('span');image.innerHTML=this.itemArt(key);
           const buy=document.createElement('button');buy.textContent='ซื้อ · 🪙 '+this.shopPrice(price);
-          buy.onclick=()=>void this.doFishing(action);item.append(label,buy);gear.append(item);
+          buy.onclick=()=>void this.doFishing(action);item.append(image,label,buy);gear.append(item);
         }
         content.append(gear);
       }
@@ -1055,7 +1077,7 @@ export class FarmScene extends Phaser.Scene {
       const pricesPending:Array<()=>void>=[];
       for(const id of ['fish-carp','fish-snakehead','fish-tilapia']){
         const card=document.createElement('article');
-        const icon=document.createElement('span');icon.textContent='🐟';
+        const icon=document.createElement('span');icon.innerHTML=this.itemArt(id);
         const label=document.createElement('div');
         const name=FISHING_ITEMS[id]!;
         const quantity=this.farm.productCount(id);
@@ -1302,7 +1324,7 @@ export class FarmScene extends Phaser.Scene {
     if(delta)this.showReward('🪙',(delta>0?'+':'−')+Math.abs(delta).toLocaleString('th-TH')+' เหรียญ');
   }
   private notifyItems(before:Record<string,number>):void{
-    const names:Record<string,string>={...Object.fromEntries(CROPS.map(c=>[c.id,c.name])),wing01:'Wing01',wing02:'Wing02',egg:'ไข่',bacon:'เบคอน',milk:'นมวัว','chicken-feed':'อาหารไก่','pig-feed':'อาหารหมู','cow-feed':'อาหารวัว'};
+    const names:Record<string,string>={...FISHING_ITEMS,...Object.fromEntries(CROPS.map(c=>[c.id,c.name])),wing01:'Wing01',wing02:'Wing02',egg:'ไข่',bacon:'เบคอน',milk:'นมวัว','chicken-feed':'อาหารไก่','pig-feed':'อาหารหมู','cow-feed':'อาหารวัว'};
     for(const [id,count] of Object.entries(this.farm.inventory.harvest)){
       const delta=count-(before[id]??0);
       if(delta>0){

@@ -282,3 +282,36 @@ body.dashboard-ready{overflow:auto;background:#1c2d23}#admin-dashboard{position:
 @media(max-width:350px){.admin-page .admin-price-grid{grid-template-columns:minmax(0,1fr)}}
 
 #fishing-hud,#staff-follow,#shop-discount{position:fixed;z-index:5;background:#304936;color:#fff3cc;border:1px solid #cdae62;border-radius:12px;padding:8px 10px}#fishing-hud,#staff-follow{left:50%;transform:translateX(-50%);top:120px;display:flex;align-items:center;gap:8px;max-width:90vw;flex-wrap:wrap}#shop-discount{left:12px;top:175px}#fishing-hud[hidden],#staff-follow[hidden],#shop-discount[hidden],#farm-actions [data-action=staff][hidden]{display:none}.staff-items{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.staff-items input{max-width:110px}
+.fishing-icon {object-fit:contain;image-rendering:pixelated;vertical-align:middle}
+#fishing-hud {
+  display:grid;gap:8px;width:min(360px,calc(100vw - 120px));max-width:none;
+  top:calc(94px + env(safe-area-inset-top));padding:11px;
+  border:1px solid #b9a574;border-radius:15px;background:#283d31f5;
+  box-shadow:0 4px 0 #18271f,0 9px 30px #17251c50;
+}
+#fishing-hud[hidden],#fishing-hud [hidden] {display:none}
+.fishing-heading {display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:8px;align-items:center}
+.fishing-heading strong {color:#fff1c6;font-size:.97rem}
+#fishing-status {margin:2px 0 0;color:#e3ecd9;font-size:.78rem}
+.fishing-bait {display:flex;align-items:center;gap:3px;padding:3px 6px;border-radius:8px;background:#1b2b23;white-space:nowrap;font-size:.76rem}
+#fishing-progress {width:100%;height:8px;border:0;border-radius:8px;overflow:hidden;accent-color:#a8da9f;background:#16291f}
+#fishing-progress::-webkit-progress-bar {background:#16291f}
+#fishing-progress::-webkit-progress-value {background:linear-gradient(90deg,#6bc4b5,#d8ec9a)}
+.fishing-actions {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+#fish-cast {min-height:36px;border-radius:8px;background:#efcf85;color:#302716;border:1px solid #ffe6a8;font-weight:800}
+#fish-cast:disabled {opacity:.55}
+.fishing-auto {display:flex;align-items:center;gap:6px;cursor:pointer;font-size:.78rem}
+.fishing-auto input {appearance:none;width:32px;height:18px;margin:0;border:1px solid #aac0a5;border-radius:16px;background:#23352b;position:relative}
+.fishing-auto input::after {content:'';position:absolute;width:12px;height:12px;top:2px;left:2px;background:#d1dfcd;border-radius:50%;transition:transform .12s}
+.fishing-auto input:checked {background:#80c094}
+.fishing-auto input:checked::after {transform:translateX(14px);background:#193e29}
+.fishing-auto input:focus-visible,#fish-cast:focus-visible {outline:2px solid #f6d280;outline-offset:3px}
+.fishing-catch {display:flex;align-items:center;gap:7px;background:#405942;padding:4px 7px;border-radius:7px;font-size:.82rem;color:#fbebaa}
+.fishing-catch .fishing-icon,#shop-discount .fishing-icon {width:24px;height:24px;margin-right:4px}
+@media(max-width:480px){
+  #fishing-hud {width:min(295px,calc(100vw - 82px));left:calc(50% - 20px);top:calc(101px + env(safe-area-inset-top))}
+  .fishing-heading {grid-template-columns:26px minmax(0,1fr) auto;gap:5px}
+  .fishing-heading>.fishing-icon {width:26px;height:26px}
+  .fishing-bait {font-size:.68rem;padding:2px 4px}
+  .fishing-bait .fishing-icon {width:16px;height:16px}
+}
