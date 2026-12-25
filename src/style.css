@@ -244,3 +244,5 @@ body.dashboard-ready{overflow:auto;background:#1c2d23}#admin-dashboard{position:
 .market-quantity input[type=range] {width:100%;margin:0;accent-color:#e6bd66}
 .market-quantity .market-total {color:#ffe4a2;font-weight:700}
 .market-quantity-actions button {flex:1}
+
+.sound-settings{display:grid;gap:12px;max-width:440px;margin:12px auto;padding:0 12px}.sound-settings label{display:grid;grid-template-columns:1fr auto;gap:7px;padding:12px;border-radius:10px;background:#342a1d}.sound-settings input{grid-column:1/-1;width:100%;margin:0;accent-color:#e6bd66}.sound-settings output{font-variant-numeric:tabular-nums;color:#ffe4a2}
