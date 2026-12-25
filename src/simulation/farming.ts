@@ -9,6 +9,14 @@ export type CropRuntimeCatalog = Record<CropId, CropRuntimeConfig>;
 export interface CropLevelConfig { seedPrice: number; sellPrice: number; growthMinutes: number; yieldMultiplier: number }
 export type CropLevelCatalog = Record<string, CropLevelConfig>;
 export interface Plot { col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: CropId | null; cropLevel: number | null; plantedBy?:string; tilledBy?:string; growthRate?:number }
+export function ownsTilledPlot(
+  plot: Pick<Plot,'tilled'|'tilledBy'>,playerId:string|undefined,isHomeFarm:boolean,
+):boolean {
+  if(!plot.tilled)return false;
+  // Older saves lack a tiller ID. Their plots belong to the farm owner.
+  return plot.tilledBy ? plot.tilledBy===playerId : isHomeFarm;
+}
+
 export interface Inventory { seeds: Record<string, number>; harvest: Record<string, number> }
 export const CROPS: CropDefinition[] = [
   { id: 'potato', name: 'มันฝรั่ง', baseGrowthMs: 180_000, baseSeedPrice: 28, baseSellPrice: 48 },

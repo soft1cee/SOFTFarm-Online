@@ -15,7 +15,7 @@ import { landscape, oak, daylight } from '../world/landscape';
 import Phaser from 'phaser';
 import { MAP_COLUMNS, MAP_HEIGHT, MAP_ROWS, MAP_WIDTH, TILE_SIZE, tileToWorld, worldToTile } from '../world/topDown';
 import { move, type Rect } from '../simulation/movement';
-import { CROPS, HOES, SEEDS, FarmingState, growthRate, cropName, type CropStage, type Tool } from '../simulation/farming';
+import { CROPS, HOES, SEEDS, FarmingState, growthRate, ownsTilledPlot, cropName, type CropStage, type Tool } from '../simulation/farming';
 import { FarmManagement, type AnimalKind } from '../simulation/management';
 import { FarmRepository, type FarmSnapshot } from '../services/farmRepository';
 import { supabase } from '../services/supabase';
@@ -742,6 +742,7 @@ export class FarmScene extends Phaser.Scene {
     this.catalogChannel=supabase.channel('softfarm-crop-settings').on('postgres_changes',{event:'*',schema:'public',table:'crop_settings'},applyCatalog).on('postgres_changes',{event:'*',schema:'public',table:'crop_level_settings'},applyCatalog).on('postgres_changes',{event:'*',schema:'public',table:'hoe_settings'},applyCatalog).on('postgres_changes',{event:'*',schema:'public',table:'animal_settings'},applyCatalog).subscribe();
     void supabase.auth.getUser().then(({data})=>{
       if(!data.user||!supabase)return;const ownerId=data.user.id;this.accountId=ownerId;
+      for(const plot of this.farm.plots.values())this.drawPlot(plot.col,plot.row);
       this.friendChannel=supabase.channel('friends-'+ownerId)
         .on('postgres_changes',{event:'*',schema:'public',table:'friend_requests',filter:'recipient_id=eq.'+ownerId},()=>this.queueFriendRefresh())
         .on('postgres_changes',{event:'*',schema:'public',table:'friend_requests',filter:'sender_id=eq.'+ownerId},()=>this.queueFriendRefresh()).subscribe();
@@ -1678,9 +1679,22 @@ export class FarmScene extends Phaser.Scene {
     soil.fillStyle(0x77513a).fillRect(-14,-14,28,28).lineStyle(2,0xb88752).strokeRect(-14,-14,28,28);
     for(let i=0;i<5;i++)soil.fillStyle(i%2?0x5f402f:0x93613e).fillRect(-11+i*5,-10+(i%2)*5,3,2);
     container.add(soil);
+    if(ownsTilledPlot(plot,this.accountId??(this.coopId||undefined),!this.coopGuest&&!this.observingId)){
+      this.drawOwnSoilHighlight(soil,plot.plantedAt===null);
+    }
     if(plot.plantedAt!==null){const plant=this.add.graphics();this.drawPlantModel(plant,plot.cropId??'turnip',this.farm.stage(plot,Date.now()));container.add(plant);}
     this.plotViews.set(key,container);this.plotStages.set(key,plot.plantedAt===null?null:this.farm.stage(plot,Date.now()));
   }
+  private drawOwnSoilHighlight(soil:Phaser.GameObjects.Graphics,empty:boolean):void {
+    const alpha=empty?0.95:0.42;
+    soil.lineStyle(4,0xffce6d,empty?0.25:0.12).strokeRoundedRect(-15,-15,30,30,4);
+    soil.lineStyle(1,0xffe59c,alpha).strokeRoundedRect(-14,-14,28,28,3);
+    for(const x of [-1,1])for(const y of [-1,1]){
+      soil.fillStyle(0xffecad,alpha).fillRect(x<0?-14:9,y<0?-14:12,5,2);
+      soil.fillRect(x<0?-14:12,y<0?-14:9,2,5);
+    }
+  }
+
   private drawPlantModel(g:Phaser.GameObjects.Graphics,crop:string,stage:CropStage|null):void{
     const size=stage==='ready'?1:stage==='growing'?.8:stage==='sprout'?.55:.25;
     const h=Math.round(17*size);
