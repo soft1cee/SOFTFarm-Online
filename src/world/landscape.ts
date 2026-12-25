@@ -44,7 +44,7 @@ export function landscape(scene:Phaser.Scene,road:(x:number,y:number)=>boolean,b
     if(x<64||x>=W-64||y<64||y>=H-64)rect(x,y,4,4,'#103d39aa');
   }
   // Sunflower drifts, in clusters with open walking space.
-  for(const [cx,cy] of [[354,460],[366,655],[1050,380],[1250,370],[1070,900],[650,915],[184,1160],[2180,415],[2290,1050],[1290,1220]]){
+  for(const [cx,cy] of [[345,339],[287,869],[1050,380],[1250,370],[1070,900],[371,916],[184,1160],[2180,415],[2290,1050],[1290,1220]]){
     for(let i=0;i<38;i++){
       const x=cx+(rand()+rand()-1)*88,y=cy+(rand()+rand()-1)*48;
       rect(x-5,y,13,3,'#37693866');rect(x,y-12,3,13,'#407d37');
@@ -90,7 +90,7 @@ export function daylight(scene:Phaser.Scene,house:()=>Phaser.GameObjects.Contain
   }
   const glow=(x:number,y:number)=>scene.add.image(x,y,'warm-light').setDepth(H+201).setBlendMode(Phaser.BlendModes.ADD);
   const windows=[glow(0,0),glow(0,0)];
-  const lamps=[[389,280],[693,280],[947,280],[1378,280],[900,539],[898,770],[1450,449],[1788,785],[1430,1180],[1070,765],[394,444],[854,445],[398,738],[852,735],[1510,302],[1988,429],[1834,717],[2300,846],[1480,1126],[1969,1250]].map(([x,y])=>{
+  const lamps=[[389,280],[693,280],[947,280],[1378,280],[900,539],[898,770],[1450,449],[1788,785],[1430,1180],[1070,765],[424,435],[854,445],[428,734],[852,735],[1510,302],[1988,429],[1834,717],[2300,846],[1480,1126],[1969,1250],[53,410],[53,766],[174,572],[298,573]].map(([x,y])=>{
     const g=scene.add.graphics().setDepth(y);
     g.fillStyle(0x452f2b).fillRect(x-4,y-38,8,39).fillRect(x-9,y-48,18,18).fillRect(x-12,y-50,24,4);
     g.fillStyle(0xbd7841).fillRect(x-2,y-30,3,28).fillRect(x-6,y-55,12,5);

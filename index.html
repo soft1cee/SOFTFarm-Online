@@ -48,6 +48,11 @@
     </header>
     <aside class="hint" hidden><b>ฟาร์มแสนอบอุ่น</b><span>W A S D เดิน · Space ใช้เครื่องมือ · คลิกเลือกช่อง</span><span>ปลูกแล้วรดน้ำหนึ่งครั้งเพื่อเริ่มนับเวลา</span></aside>
     <div id="farm-hud"></div>
+    <section id="farm-chat" aria-label="แชตฟาร์ม">
+      <div class="farm-chat-header"><strong>แชตฟาร์ม</strong><small id="farm-chat-scope">ฟาร์มตัวเอง</small><button id="farm-chat-toggle" type="button" aria-expanded="false" aria-controls="farm-chat-log">แสดงข้อความ</button></div>
+      <ol id="farm-chat-log" aria-label="ข้อความล่าสุด" hidden></ol>
+      <form id="farm-chat-form"><input id="farm-chat-input" type="text" maxlength="100" autocomplete="off" placeholder="พิมพ์ข้อความ หรือกด /" aria-label="ข้อความแชต"><button type="submit">ส่ง</button></form>
+    </section>
     <div id="coop-location" hidden><strong id="coop-location-name"></strong><button id="coop-return" type="button">กลับฟาร์มตัวเอง</button></div>
     <div id="item-notices" role="status" aria-live="polite"></div>
     <div id="touch-controls" aria-label="แผงควบคุมสัมผัส">

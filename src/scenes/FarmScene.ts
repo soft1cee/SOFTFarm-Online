@@ -1,3 +1,4 @@
+import { FarmChat, CHAT_SELF } from '../ui/farmChat';
 import { openLeaderboard } from '../ui/leaderboard';
 import { FarmAudio } from '../services/farmAudio';
 import { ANIMAL_ZONE_HOUSE_LEVEL, ANIMAL_ZONE_PRICES } from '../simulation/management';
@@ -24,7 +25,7 @@ import { setupAccountTabs } from '../ui/accountTabs';
 import '../ui/touchLayout.css';
 
 type TouchDirection = 'up'|'down'|'left'|'right';
-import {pens as ANIMAL_PENS,plotAddress,plotPoint,road,cottage,lake} from '../world/valley';
+import {pens as ANIMAL_PENS,isGardenTile,plotAddress,plotPoint,road,cottage,lake} from '../world/valley';
 
 export class FarmScene extends Phaser.Scene {
   private santaDrawRound=-1;
@@ -356,6 +357,15 @@ export class FarmScene extends Phaser.Scene {
     }).catch(console.error);
   }
 
+  private sendFarmChat(message:string):boolean {
+    if(!this.farmReady||this.isGameMenuOpen()||this.observingId)return false;
+    if(!this.chat.show(CHAT_SELF,this.player,'คุณ',message))return false;
+    if(this.coopChannel&&!(this.staff&&this.staffHidden)){
+      void this.coopChannel.send({type:'broadcast',event:'chat',payload:{id:this.coopId,message}});
+    }
+    return true;
+  }
+
   private staffTargetAt(x:number,y:number):string|undefined {
     if(this.observingId&&this.observedSprite?.getBounds().contains(x,y))return this.observingId;
     let frontmost: {id:string;depth:number}|undefined;
@@ -502,6 +512,7 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private farmAudio!:FarmAudio;
+  private chat!:FarmChat;
 
   create(): void {
     this.farmAudio=new FarmAudio();
@@ -519,6 +530,7 @@ export class FarmScene extends Phaser.Scene {
     });
     this.cameras.main.setBackgroundColor('#25452e');
     this.drawGround(); this.drawDecor(); this.drawHouse(); this.createPlayer();
+    this.chat=new FarmChat(this,message=>this.sendFarmChat(message));
     this.winterEffect = winter(this);
     this.holiday=new HolidayEffects(this);
     this.lighting=daylight(this,()=>this.houseView); this.lighting(Date.now());
@@ -586,6 +598,7 @@ export class FarmScene extends Phaser.Scene {
       if(isEditing(event.target)||isEditing(document.activeElement)){resetKeyboard();event.stopPropagation();return;}
       if(event.type!=='keydown'||event.repeat||event.isComposing||event.ctrlKey||event.altKey||event.metaKey||
         !this.farmReady||this.coopActBusy||this.observingId||this.isGameMenuOpen())return;
+      if(event.code==='Slash'){event.preventDefault();this.chat.focus();return;}
       if(event.code==='KeyE'){this.fishWithKey();return;}
       if(event.code==='KeyG'){event.preventDefault();this.showLeaderboard();return;}
       const mode=event.code==='KeyT'?'inventory':event.code==='KeyB'?'shop':null;
@@ -829,6 +842,7 @@ export class FarmScene extends Phaser.Scene {
     await this.disconnectCoop();this.coopOwner=id;this.coopGuest=guest;this.coopId=await this.repository.userId();
     this.coopName=(await this.repository.accountInfo()).username;
     const channel=supabase.channel('coop-'+id);this.coopChannel=channel;
+    this.chat.setRoom(true);
     const playerId=this.coopId;
     channel.on('broadcast',{event:'position'},({payload})=>{
       if(this.coopChannel!==channel||!payload||payload.id===this.coopId||typeof payload.id!=='string')return;
@@ -843,6 +857,11 @@ export class FarmScene extends Phaser.Scene {
       this.peerTargets.set(payload.id,{x:Phaser.Math.Clamp(payload.x,0,MAP_WIDTH),y:Phaser.Math.Clamp(payload.y,0,MAP_HEIGHT),fishing:payload.fishing===true,hat:payload.hat===true,wing:payload.wing==='wing02'?'wing02':payload.wing==='wing01'||payload.wing===true?'wing01':null});
       if(!previous)sprite.setPosition(payload.x,payload.y);
     }).on('broadcast',{event:'action'},({payload})=>{if(payload?.id===this.coopId)return;const sprite=this.peers.get(payload.id);if(sprite)this.playActionMotion(sprite);if(Number.isInteger(payload.col)&&Number.isInteger(payload.row)&&this.isCropTile(payload.col,payload.row))this.playToolFx(payload.tool,payload.col,payload.row);})
+      .on('broadcast',{event:'chat'},({payload})=>{
+        if(this.coopChannel!==channel||typeof payload?.id!=='string'||payload.id===this.coopId)return;
+        const sprite=this.peers.get(payload.id);
+        if(sprite)this.chat.show(payload.id,sprite,this.peerLabels.get(payload.id)?.text??'ผู้เล่น',payload.message);
+      })
       .on('broadcast',{event:'leave'},({payload})=>{
         if(this.coopChannel===channel&&typeof payload?.id==='string'&&!this.hasCoopPresence(channel,payload.id))this.removeCoopPeer(payload.id);
       })
@@ -870,6 +889,7 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private removeCoopPeer(id:string):void {
+    this.chat?.remove(id);
     this.peers.get(id)?.destroy();
     this.peerLabels.get(id)?.destroy();
     this.peers.delete(id);
@@ -882,6 +902,7 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private async disconnectCoop():Promise<void>{
+    this.chat?.reset();
     this.cropDrag=null;
     this.cropQueue=[];
     if(this.coopHeartbeat!==undefined)window.clearInterval(this.coopHeartbeat);this.coopHeartbeat=undefined;
@@ -1649,7 +1670,7 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private isCropTile(col:number,row:number):boolean {
-    return col>=4&&col<=16&&row>=10&&row<=20&&col!==10&&row!==13&&row!==17;
+    return isGardenTile(col,row);
   }
   private drawPlot(col:number,row:number):void {
     const key=`${col},${row}`,plot=this.farm.get(col,row);this.plotViews.get(key)?.destroy();this.plotViews.delete(key);this.plotStages.delete(key);if(!plot)return;
@@ -1723,11 +1744,12 @@ export class FarmScene extends Phaser.Scene {
     this.blockers.push(...lake(this));
     for(let x=0;x<MAP_WIDTH;x+=53){oak(this,x,38+Math.round(14*Math.sin(x)),false);oak(this,x+22,MAP_HEIGHT+32,false);}
     // Group trees around the meadows and leave the farm lanes unobstructed.
-    for(const [cx,cy,r] of [[5,5,3],[14,5,3],[38,5,3],[70,7,5],[5,18,2],[9,31,5],[22,34,5],[37,33,4],[51,19,3],[69,35,5],[76,23,2]]){
+    for(const [cx,cy,r] of [[5,5,3],[14,5,3],[38,5,3],[70,7,5],[5,18,2],[8,33,4],[8,40,3],[37,33,4],[51,19,3],[69,35,5],[76,23,2]]){
       for(let i=0;i<r*3;i++){
         const a=i*2.4,d=Math.sqrt(i/(r*3))*r;
         const x=Math.round((cx+Math.cos(a)*d)*32),y=Math.round((cy+Math.sin(a)*d)*32);
         if(road(x>>5,y>>5)||road(x>>5,(y>>5)-1))continue;
+        if(x>=TILE_SIZE&&x<29*TILE_SIZE&&y>=10*TILE_SIZE&&y<27*TILE_SIZE)continue;
         oak(this,x,y,i%4===0);this.bush(x+28,y+12);
         this.blockers.push({x:x-12,y:y-6,width:24,height:26});
       }
@@ -1774,10 +1796,15 @@ export class FarmScene extends Phaser.Scene {
     }
   }
   private drawGardenFence():void{
-    this.drawFence(13,12,27,12);this.drawFence(13,24,27,24);
-    this.drawFence(13,12,13,24);this.drawFence(27,12,27,16);this.drawFence(27,19,27,24);
-    for(const [x,y,w,h] of [[13,12,15,1],[13,24,15,1],[13,12,1,13],[27,12,1,5],[27,19,1,6]])
-      this.blockers.push({x:x*32,y:y*32,width:w*32,height:h*32});
+    const segments=[
+      [13,12,27,12],[13,24,27,24],[27,12,27,16],[27,19,27,24],
+      [1,11,13,11],[1,25,13,25],[1,11,1,25],[13,11,13,15],[13,21,13,25],
+    ] as const;
+    for(const [x1,y1,x2,y2] of segments){
+      this.drawFence(x1,y1,x2,y2);
+      this.blockers.push({x:x1*TILE_SIZE,y:y1*TILE_SIZE,
+        width:(x2-x1+1)*TILE_SIZE,height:(y2-y1+1)*TILE_SIZE});
+    }
   }
   private drawAnimalPen():void{
     for(const kind of ['chicken','pig','cow'] as const){const zone=ANIMAL_PENS[kind],left=zone.left,right=left+16,top=zone.top,bottom=zone.bottom,gate=top+5;
@@ -1887,6 +1914,7 @@ export class FarmScene extends Phaser.Scene {
       const dx=target.x-sprite.x,dy=target.y-sprite.y,blend=1-Math.exp(-Math.min(delta,40)/90);
       sprite.x+=dx*blend;sprite.y+=dy*blend;sprite.setDepth(sprite.y);
       this.peerLabels.get(id)?.setPosition(sprite.x,sprite.y-sprite.displayHeight-4).setDepth(sprite.y+2);
+      this.chat.position(id,sprite);
       if(target.fishing){
         const line=this.peerFishingLines.get(id)??this.add.graphics();
         this.peerFishingLines.set(id,line);
@@ -1903,7 +1931,7 @@ export class FarmScene extends Phaser.Scene {
       else this.removePeerWings(id);
       sprite.setFrame(direction*3+(moving?1+Math.floor(_time/160)%2:0));
     }
-    const blocked=this.isGameMenuOpen()||!!this.observingId;
+    const blocked=this.isGameMenuOpen()||!!this.observingId||this.chat.isTyping();
     if(blocked!==this.menuBlocked){
       this.menuBlocked=blocked;this.input.keyboard?.resetKeys();this.touchPointers.clear();this.touchAxes={x:0,y:0};
       if(this.input.keyboard){this.input.keyboard.enabled=true;this.input.keyboard.manager.preventDefault=false;}
@@ -1930,6 +1958,7 @@ export class FarmScene extends Phaser.Scene {
     const frame=input.x||input.y?1+Math.floor(_time/160)%2:0;
     this.player.setFrame(facingRow[this.direction]*3+frame);
     this.player.setDepth(this.position.y);
+    this.chat.position(CHAT_SELF,this.player);
     if(input.x||input.y){const currentTile=worldToTile(this.position.x,this.position.y);if(currentTile.x!==previousTile.x||currentTile.y!==previousTile.y)this.scheduleAutoSave();}
   }
 }

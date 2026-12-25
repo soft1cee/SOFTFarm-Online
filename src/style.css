@@ -341,3 +341,30 @@ body:not(.game-ready) #farm-status-effects {display:none}
 .staff-items {padding-top:12px;border-top:1px solid #a5915850}
 
 .staff-visibility-toggle{display:flex;align-items:center;gap:9px;padding:10px 12px;margin:0 0 12px;border:1px solid #a59158;border-radius:9px;background:#304536;color:#fff2d4}.staff-visibility-toggle input{accent-color:#98ce94;width:18px;height:18px;margin:0}
+#farm-chat {
+  position:fixed;z-index:4;
+  left:max(12px,env(safe-area-inset-left));bottom:calc(125px + env(safe-area-inset-bottom));
+  width:min(315px,calc(100vw - 95px));padding:8px;
+  border:1px solid #a99d68;border-radius:12px;color:#fff2d0;
+  background:#24372dee;box-shadow:0 3px 0 #182c23a0;
+}
+body:not(.game-ready) #farm-chat {display:none}
+.farm-chat-header {display:flex;gap:7px;align-items:center;font-size:.8rem;margin-bottom:5px}
+.farm-chat-header small {color:#d3dfbb}
+#farm-chat-toggle {margin-inline-start:auto;padding:3px 5px;font-size:.7rem}
+#farm-chat-log {max-height:126px;overflow:auto;overscroll-behavior:contain;margin:5px 0;padding:4px 7px;list-style:none;background:#1728208c;border-radius:6px;font-size:.76rem}
+#farm-chat-log li {padding:3px 0;overflow-wrap:anywhere}
+#farm-chat-log li strong {color:#f9d489}
+#farm-chat-form {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+#farm-chat-input {min-width:0;min-height:34px;padding:5px 7px;border:1px solid #8b986e;border-radius:7px;background:#182c22;color:#fff4d2}
+#farm-chat-input::placeholder {color:#d1ddc1}
+#farm-chat-form button {padding:4px 10px;border:1px solid #e4ce87;border-radius:7px;background:#d8b56a;color:#312b1d;font-weight:800}
+@media(max-width:720px),(pointer:coarse) {
+  #farm-chat {bottom:calc(247px + env(safe-area-inset-bottom));width:min(285px,calc(100vw - 88px))}
+  #farm-chat-log {max-height:88px}
+  #farm-chat-input {font-size:16px}
+}
+@media(max-height:540px) and (pointer:coarse) {
+  #farm-chat {bottom:auto;top:calc(95px + env(safe-area-inset-top));width:min(240px,38vw)}
+  #farm-chat-log {max-height:65px}
+}
