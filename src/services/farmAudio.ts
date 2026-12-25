@@ -98,7 +98,7 @@ export class FarmAudio {
     switch(effect){
       case 'hoe': rustle(480,0.18,0.32);tone(126,53,0,0.13,0.22);break;
       case 'seed': tone(510,275,0,0.09,0.14);tone(680,410,0.045,0.08,0.1);break;
-      case 'water': rustle(2300,0.32,0.26);tone(1070,680,0.07,0.10,0.07);break;
+      case 'water': rustle(3150,0.23,0.13);tone(1500,890,0.015,0.09,0.09);tone(1210,620,0.079,0.10,0.08);tone(1740,960,0.143,0.07,0.064);break;
       case 'harvest': rustle(1400,0.12,0.13);tone(470,620,0,0.13,0.15);tone(720,870,0.075,0.16,0.12);break;
       case 'feed': rustle(1050,0.23,0.2);tone(270,160,0,0.10,0.12);tone(330,180,0.075,0.09,0.08);break;
       case 'animal': tone(590,570,0,0.15,0.14);tone(785,760,0.07,0.15,0.13);tone(975,940,0.14,0.2,0.1);break;

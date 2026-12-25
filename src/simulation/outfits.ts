@@ -1,9 +1,7 @@
 const detailedOutfits={
-  "owner-trail": "นักสำรวจป่า",
-  "owner-forge": "ช่างตีเหล็ก",
-  "owner-orchard": "นักเก็บผลไม้",
-  "owner-amber": "ผู้ดูแลสวนอำพัน",
-  "owner-ring": "นักมวยฟาร์ม"
+  'owner-monk':'พระ',
+  'owner-volt':'นักสำรวจโวลต์',
+  'owner-woodland':'หุ่นไม้ใบมอส',
 } as const;
 export const OUTFITS={
   'gardener-man':'ชาวสวนชาย','gardener-woman':'ชาวสวนหญิง',

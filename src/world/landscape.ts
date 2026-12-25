@@ -90,7 +90,7 @@ export function daylight(scene:Phaser.Scene,house:()=>Phaser.GameObjects.Contain
   }
   const glow=(x:number,y:number)=>scene.add.image(x,y,'warm-light').setDepth(H+201).setBlendMode(Phaser.BlendModes.ADD);
   const windows=[glow(0,0),glow(0,0)];
-  const lamps=[[389,280],[693,280],[947,280],[1378,280],[900,539],[898,770],[1450,449],[1788,785],[1430,1180],[1070,765]].map(([x,y])=>{
+  const lamps=[[389,280],[693,280],[947,280],[1378,280],[900,539],[898,770],[1450,449],[1788,785],[1430,1180],[1070,765],[394,444],[854,445],[398,738],[852,735],[1510,302],[1988,429],[1834,717],[2300,846],[1480,1126],[1969,1250]].map(([x,y])=>{
     const g=scene.add.graphics().setDepth(y);
     g.fillStyle(0x452f2b).fillRect(x-4,y-38,8,39).fillRect(x-9,y-48,18,18).fillRect(x-12,y-50,24,4);
     g.fillStyle(0xbd7841).fillRect(x-2,y-30,3,28).fillRect(x-6,y-55,12,5);

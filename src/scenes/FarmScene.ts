@@ -1,3 +1,4 @@
+import { openLeaderboard } from '../ui/leaderboard';
 import { FarmAudio } from '../services/farmAudio';
 import { ANIMAL_ZONE_PRICES } from '../simulation/management';
 import { winter } from '../world/winter';
@@ -106,6 +107,7 @@ export class FarmScene extends Phaser.Scene {
     this.load.spritesheet('farmer', '/assets/characters/farmer.png', { frameWidth: 32, frameHeight: 48 });
   }
 
+  private stopLeaderboard?:()=>void;
   private farmAudio!:FarmAudio;
 
   create(): void {
@@ -119,6 +121,7 @@ export class FarmScene extends Phaser.Scene {
     document.addEventListener('visibilitychange',()=>this.updateFarmAudio(),{signal:audioEvents.signal});
     this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{
       audioEvents.abort();
+      this.stopLeaderboard?.();
       this.farmAudio.destroy();
     });
     this.cameras.main.setBackgroundColor('#25452e');
@@ -174,11 +177,13 @@ export class FarmScene extends Phaser.Scene {
       if(event.key==='Escape'&&this.isGameMenuOpen()){
         document.querySelector<HTMLElement>('#account-modal')!.hidden=true;
         document.querySelector<HTMLElement>('#shop-panel')!.hidden=true;this.activePanel=null;
+        this.stopLeaderboard?.();this.stopLeaderboard=undefined;
         (document.activeElement as HTMLElement|null)?.blur();event.stopPropagation();return;
       }
       if(isEditing(event.target)||isEditing(document.activeElement)){resetKeyboard();event.stopPropagation();return;}
       if(event.type!=='keydown'||event.repeat||event.isComposing||event.ctrlKey||event.altKey||event.metaKey||
         !this.farmReady||this.coopActBusy||this.isGameMenuOpen())return;
+      if(event.code==='KeyG'){event.preventDefault();this.showLeaderboard();return;}
       const mode=event.code==='KeyT'?'inventory':event.code==='KeyB'?'shop':null;
       if(mode){event.preventDefault();this.openPanel(mode);}
     };
@@ -525,7 +530,7 @@ export class FarmScene extends Phaser.Scene {
     this.farmHud.querySelectorAll<HTMLButtonElement>('[data-select-hoe]').forEach(button=>button.onclick=()=>{const id=button.dataset.selectHoe as 'stone'|'iron'|'diamond';this.farm.equipHoe(id);this.openToolDropdown=null;this.farm.message=`เลือก${HOES[id].name}แล้ว`;this.refreshHud();this.scheduleAutoSave();});
     this.farmHud.querySelectorAll<HTMLButtonElement>('[data-select-seed]').forEach(button=>button.onclick=()=>{this.farm.selectedSeedId=button.dataset.selectSeed!;this.farm.activeTool='seed';this.openToolDropdown=null;this.farm.message=`เลือก ${cropName(this.farm.seedVariants().find(seed=>seed.id===button.dataset.selectSeed)?.cropId??'turnip')} Lv.${this.farm.seedVariants().find(seed=>seed.id===button.dataset.selectSeed)?.level??1} แล้ว`;this.refreshHud();this.scheduleAutoSave();});
     this.farmHud.querySelectorAll<HTMLButtonElement>('[data-select-feed]').forEach(button=>button.onclick=()=>{this.selectedFeedKind=button.dataset.selectFeed as AnimalKind;this.farm.activeTool='feed';this.openToolDropdown=null;this.farm.message=`เลือกอาหาร${this.selectedFeedKind==='chicken'?'ไก่':this.selectedFeedKind==='pig'?'หมู':'วัว'}แล้ว · คลิกสัตว์ในคอก`;this.refreshHud();this.scheduleAutoSave();});
-    document.querySelectorAll<HTMLButtonElement>('#farm-actions [data-action]').forEach(button=>button.onclick=()=>{if(!this.farmReady){this.authStatus.textContent='กำลังโหลดฟาร์ม กรุณารอสักครู่';return;}switch(button.dataset.action){case'shop':this.openPanel('shop');return;case'market':this.openPanel('market');return;case'factory':this.openPanel('factory');return;case'inventory':this.openPanel('inventory');return;case'account':this.openAccountPanel();return;case'settings':this.openSoundSettings();return;}});
+    document.querySelectorAll<HTMLButtonElement>('#farm-actions [data-action]').forEach(button=>button.onclick=()=>{if(!this.farmReady){this.authStatus.textContent='กำลังโหลดฟาร์ม กรุณารอสักครู่';return;}switch(button.dataset.action){case'shop':this.openPanel('shop');return;case'market':this.openPanel('market');return;case'factory':this.openPanel('factory');return;case'inventory':this.openPanel('inventory');return;case'account':this.openAccountPanel();return;case'settings':this.openSoundSettings();return;case'leaderboard':this.showLeaderboard();return;}});
     this.updateCountdown(Date.now());
   }
   private updateCountdown(now:number):void{
@@ -693,6 +698,18 @@ export class FarmScene extends Phaser.Scene {
       }
     }catch(error){console.error('Upgrade prices unavailable',error);}
   }
+  private showLeaderboard():void {
+    const panel=document.querySelector<HTMLElement>('#shop-panel')!;
+    if(!panel.hidden)return;
+    this.activePanel=null;panel.dataset.mode='leaderboard';panel.hidden=false;
+    document.querySelector<HTMLElement>('#shop-title')!.textContent='อันดับผู้เล่น';
+    const close=document.querySelector<HTMLButtonElement>('#shop-close')!;
+    this.stopLeaderboard?.();
+    this.stopLeaderboard=openLeaderboard(document.querySelector<HTMLElement>('#shop-content')!);
+    close.onclick=()=>{panel.hidden=true;this.stopLeaderboard?.();this.stopLeaderboard=undefined;};
+    close.focus();
+  }
+
   private openSoundSettings():void {
     const panel=document.querySelector<HTMLElement>('#shop-panel')!;
     this.activePanel=null;
