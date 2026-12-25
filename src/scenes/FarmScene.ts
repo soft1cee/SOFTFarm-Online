@@ -114,7 +114,7 @@ export class FarmScene extends Phaser.Scene {
   private discountUntil=0;
   private fishingDelay=0;
   private fishingBusy=false;
-  private fishPrices:Record<string,number>={};
+  private upgradePriceCatalog:Record<string,number>={};
   private fishingLine?:Phaser.GameObjects.Graphics;
   private staff=false;
   private nextPresence=0;
@@ -478,7 +478,6 @@ export class FarmScene extends Phaser.Scene {
       else{await this.repository.save(this.snapshot());this.authStatus.textContent='สร้างฟาร์มใหม่และบันทึกแล้ว';}
       this.farmReady=true;
       void this.loadOutfit().catch(console.error);
-      void this.repository.upgradePrices().then(prices=>{this.fishPrices=prices;}).catch(console.error);
       status.hidden=true;
       const room=await this.repository.ownRoom().catch(()=>null);
       if(room&&!this.coopOwner)await this.connectCoop(room,false);
@@ -554,7 +553,15 @@ export class FarmScene extends Phaser.Scene {
       if(this.activePanel==='shop'||this.activePanel==='market')this.openPanel(this.activePanel);
     }).catch(console.error);
     applySales();
-    const salesChannel=supabase.channel('softfarm-sales').on('postgres_changes',{event:'*',schema:'public',table:'item_sale_settings'},applySales).subscribe();
+    const loadUpgradePrices=()=>void this.repository.upgradePrices().then(prices=>{
+      this.upgradePriceCatalog=prices;
+      if(this.activePanel==='shop'&&this.shopTab==='tools')this.openPanel('shop','tools');
+    }).catch(console.error);
+    loadUpgradePrices();
+    const salesChannel=supabase.channel('softfarm-sales')
+      .on('postgres_changes',{event:'*',schema:'public',table:'item_sale_settings'},applySales)
+      .on('postgres_changes',{event:'*',schema:'public',table:'farm_upgrade_settings'},loadUpgradePrices)
+      .subscribe(state=>{if(state==='SUBSCRIBED'){applySales();loadUpgradePrices();}});
     this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{void supabase?.removeChannel(salesChannel);});
     const applyCatalog=()=>void Promise.all([this.repository.cropCatalog(),this.repository.cropLevelCatalog(),this.repository.hoePrices(),this.repository.animalSettings()]).then(([catalog,levelCatalog,hoePrices,animalSettings])=>{this.farm.catalog=catalog;this.farm.levelCatalog=levelCatalog;this.hoePrices=hoePrices;this.management.animalSettings=animalSettings;this.animalPrices={chicken:animalSettings.chicken.price,pig:animalSettings.pig.price,cow:animalSettings.cow.price};this.refreshHud();for(const plot of this.farm.plots.values())if(plot.plantedAt!==null)this.drawPlot(plot.col,plot.row);if(this.activePanel==='shop')this.openPanel('shop');if(this.activePanel==='market')this.openPanel('market');if(this.activePanel==='factory')this.openPanel('factory');}).catch(error=>console.error('Could not apply live game settings.',error));
     applyCatalog();
@@ -994,8 +1001,12 @@ export class FarmScene extends Phaser.Scene {
       }
       if(mode==='shop'&&shopTab==='tools'&&this.houseLevel>=2){
         const gear=document.createElement('div');gear.className='hoe-shop-grid';
-        for(const [action,name,price] of [['rod','เบ็ดตกปลาไม้',1200],['bait','เหยื่อตกปลา',20]] as const){
-          if(action==='rod'&&this.farm.productCount('wooden-rod'))continue;
+        for(const [action,key] of [['rod','wooden-rod'],['bait','fishing-bait']] as const){
+          if(this.saleSettings['gear:'+key]===false)continue;
+          if(action==='rod'&&this.farm.productCount(key))continue;
+          const price=this.upgradePriceCatalog[key];
+          if(price===undefined)continue;
+          const name=FISHING_ITEMS[key]!;
           const item=document.createElement('article');item.className='hoe-card';
           const label=document.createElement('b');label.textContent=name;
           const buy=document.createElement('button');buy.textContent='ซื้อ · 🪙 '+this.shopPrice(price);
@@ -1048,7 +1059,7 @@ export class FarmScene extends Phaser.Scene {
         const label=document.createElement('div');
         const name=FISHING_ITEMS[id]!;
         const quantity=this.farm.productCount(id);
-        const price=()=>this.fishPrices[id]??0;
+        const price=()=>this.upgradePriceCatalog[id]??0;
         const title=document.createElement('b');title.textContent=name;
         const detail=document.createElement('small');
         const paintPrice=()=>{detail.textContent='มี '+quantity+' ชิ้น · 🪙 '+price()+'/ชิ้น';};
@@ -1064,7 +1075,7 @@ export class FarmScene extends Phaser.Scene {
       }
       content.append(fishList);
       if(supabase)void this.repository.upgradePrices().then(prices=>{
-        this.fishPrices=prices;
+        this.upgradePriceCatalog=prices;
         if(fishList.isConnected)pricesPending.forEach(paint=>paint());
       }).catch(console.error);
       content.querySelectorAll<HTMLButtonElement>('[data-sell-product],[data-sell-animal]').forEach(button=>{
