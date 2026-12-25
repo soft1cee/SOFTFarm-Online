@@ -1,4 +1,4 @@
-import { growthClock } from './rain';
+import { growthClock, raining } from './rain';
 export type Tool = 'hoe' | 'seed' | 'water' | 'harvest' | 'feed' | 'steal' | 'fish';
 export type CropStage = 'seed' | 'sprout' | 'growing' | 'ready';
 export type CropId = 'turnip' | 'carrot' | 'potato' | 'tomato' | 'pumpkin';
@@ -116,8 +116,8 @@ export class FarmingState {
       const seed = this.seedVariants().find(s => s.id === this.selectedSeedId)!;
       this.inventory.seeds[seed.id]!--;
       plot.plantedBy = ownerId;
-      plot.plantedAt = now; plot.wateredAt = null; plot.cropId = seed.cropId; plot.cropLevel = seed.level;
-      this.message = `ปลูก${cropName(seed.cropId)} Lv.${seed.level} แล้ว · รดน้ำหนึ่งครั้งเพื่อเริ่มนับเวลา`; return true;
+      plot.plantedAt = now; plot.wateredAt = raining(now) ? now : null; plot.cropId = seed.cropId; plot.cropLevel = seed.level;
+      this.message = raining(now) ? `ปลูก${cropName(seed.cropId)} Lv.${seed.level} แล้ว · ฝนช่วยรดน้ำ เริ่มเติบโตทันที` : `ปลูก${cropName(seed.cropId)} Lv.${seed.level} แล้ว · รดน้ำหนึ่งครั้งเพื่อเริ่มนับเวลา`; return true;
     }
     if (this.activeTool === 'water') {
       if (plot.plantedAt === null) { this.message = 'ปลูกเมล็ดก่อนรดน้ำ'; return false; }
