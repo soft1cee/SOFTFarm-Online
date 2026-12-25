@@ -185,7 +185,7 @@ const animalHost=document.querySelector<HTMLElement>('#admin-animals')!;
 async function renderUpgradeAdmin():Promise<void>{
   const host=document.querySelector<HTMLElement>('#admin-upgrades')!,status=document.querySelector<HTMLElement>('#upgrade-status')!;
   const {repository}=await authService;const prices=await repository.upgradePrices();host.replaceChildren();
-  const wardrobe=document.createElement('section');wardrobe.className='admin-crops';
+  const wardrobe=document.querySelector<HTMLElement>('#admin-wardrobe')!;wardrobe.replaceChildren();wardrobe.className='admin-crops';
   const heading=document.createElement('h3');heading.textContent='ตัวละคร';wardrobe.append(heading);
   document.querySelector('#admin-thief-prices')?.replaceChildren();
   for(const [key,label] of [['house-2','บ้านระดับ 2'],['house-3','บ้านระดับ 3'],['house-4','บ้านระดับ 4'],['house-5','บ้านระดับ 5'],...Object.entries(OUTFITS).map(([id,name])=>['character-'+id,name]),...CROPS.map(c=>['crop-thief-'+c.id,'ที่ขโมย'+c.name])]){
@@ -208,7 +208,7 @@ async function renderUpgradeAdmin():Promise<void>{
       void repository.updateUpgradePrice(key!,Number(input.value)).then(()=>{status.textContent='บันทึกราคาแล้ว';}).catch(error=>{status.textContent=String(error.message??error);}).finally(()=>{button.disabled=false;});};
     (key!.startsWith('crop-thief-')?document.querySelector<HTMLElement>('#admin-thief-prices')!:key!.startsWith('character-')?wardrobe:host).append(form);
   }
-  host.append(wardrobe);
+
 }
 function renderAnimalRows(settings:AnimalSettings):void{
   animalHost.replaceChildren();

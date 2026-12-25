@@ -248,3 +248,35 @@ body.dashboard-ready{overflow:auto;background:#1c2d23}#admin-dashboard{position:
 .sound-settings{display:grid;gap:12px;max-width:440px;margin:12px auto;padding:0 12px}.sound-settings label{display:grid;grid-template-columns:1fr auto;gap:7px;padding:12px;border-radius:10px;background:#342a1d}.sound-settings input{grid-column:1/-1;width:100%;margin:0;accent-color:#e6bd66}.sound-settings output{font-variant-numeric:tabular-nums;color:#ffe4a2}
 
 .leaderboard-scroll{overflow:auto}.leaderboard-table{width:100%;border-collapse:separate;border-spacing:0 5px;font-variant-numeric:tabular-nums}.leaderboard-table td,.leaderboard-table th{padding:8px;white-space:nowrap;text-align:right}.leaderboard-table td:nth-child(2),.leaderboard-table th:nth-child(2){text-align:left}.leaderboard-table td{background:#203950;color:#f4faff}.leaderboard-table td:last-child{color:#ffe19a;font-weight:700}.leaderboard-note{font-size:.88rem}
+#admin-root .admin-price-grid,.admin-page .admin-price-grid {
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;
+}
+.admin-page .admin-price-grid .admin-crop-row {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:8px;
+  align-content:start;padding:12px;border-radius:14px;
+}
+.admin-price-grid .admin-crop-row input:not([type=checkbox]) {width:100%;min-width:0}
+.admin-house-columns {display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:20px}
+.admin-house-columns>section {min-width:0}
+.admin-house-columns h3 {margin:12px 0 8px}
+.farm-ranks {max-width:640px;margin:0 auto;color:#fff2d4}
+.farm-rank-list {list-style:none;padding:0;margin:12px 0;display:grid;gap:10px}
+.farm-rank-list li {
+  padding:12px 14px;border:1px solid #859263;border-radius:14px;
+  background:linear-gradient(140deg,#354d38,#253a2e);
+  box-shadow:0 3px 0 #172a20;
+}
+.farm-rank-list li:first-child {border-color:#e8bc62;background:linear-gradient(135deg,#65532e,#304437)}
+.farm-rank-heading {display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:9px;align-items:center}
+.farm-rank-heading strong {overflow-wrap:anywhere}
+.farm-rank-medal {display:grid;place-items:center;width:30px;height:30px;border-radius:50%;color:#372413;background:#d6c292;font-weight:900}
+.farm-rank-list li:first-child .farm-rank-medal {background:#ffdb78}
+.farm-rank-list li:nth-child(2) .farm-rank-medal {background:#dce9e2}
+.farm-rank-list li:nth-child(3) .farm-rank-medal {background:#db9f73}
+.farm-rank-total {font-weight:900;color:#ffe196;font-variant-numeric:tabular-nums}
+.farm-rank-stats {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px 10px;margin:9px 0 0;padding-top:8px;border-top:1px solid #f4e3b533}
+.farm-rank-stats dt {font-size:.72rem;color:#ecdfbd}
+.farm-rank-stats dd {margin:1px 0 0;font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+@media(max-width:1000px){.admin-house-columns{grid-template-columns:1fr}}
+@media(max-width:540px){.admin-page .admin-price-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.farm-rank-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:350px){.admin-page .admin-price-grid{grid-template-columns:minmax(0,1fr)}}
