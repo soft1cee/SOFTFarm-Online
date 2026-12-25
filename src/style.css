@@ -331,3 +331,11 @@ body:not(.game-ready) #farm-status-effects {display:none}
   #farm-status-effects {top:calc(96px + env(safe-area-inset-top));max-width:calc(100vw - 26px)}
   #farm-status-effects #shop-discount {font-size:11px;padding:6px 8px}
 }
+.staff-inventory-toolbar {display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px}
+.staff-inventory-toolbar select,.staff-items select,.staff-items input {
+  min-height:36px;padding:5px 8px;color:#fff2d4;background:#25392d;border:1px solid #a59158;border-radius:8px
+}
+.staff-inventory-toolbar select:disabled {opacity:1}
+#shop-panel .staff-inventory-grid .inventory-card {cursor:pointer}
+#shop-panel .staff-inventory-grid .inventory-card:disabled {opacity:1;cursor:default}
+.staff-items {padding-top:12px;border-top:1px solid #a5915850}

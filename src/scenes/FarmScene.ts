@@ -1,6 +1,6 @@
 import { openLeaderboard } from '../ui/leaderboard';
 import { FarmAudio } from '../services/farmAudio';
-import { ANIMAL_ZONE_PRICES } from '../simulation/management';
+import { ANIMAL_ZONE_HOUSE_LEVEL, ANIMAL_ZONE_PRICES } from '../simulation/management';
 import { winter } from '../world/winter';
 import { OUTFITS, isDetailedOutfit, outfitPreview, type Outfit } from '../simulation/outfits';
 const FISHING_ART=new Set(['wooden-rod','fishing-bait','fish-carp','fish-snakehead','fish-tilapia','shop-coupon']);
@@ -337,7 +337,7 @@ export class FarmScene extends Phaser.Scene {
     select.setAttribute('aria-label','ผู้เล่นออนไลน์');
     if(playerId){select.value=playerId;select.disabled=true;}
     const info=document.createElement('p');info.setAttribute('role','status');
-    const stock=document.createElement('ul');
+    const stock=document.createElement('div');stock.className='inventory-grid staff-inventory-grid';
     const refresh=async()=>{
       const targetId=select.value;
       const response=await client.rpc('farm_observe',{target:targetId});
@@ -346,10 +346,41 @@ export class FarmScene extends Phaser.Scene {
       info.textContent=response.error?response.error.message:row?'เหรียญ '+(row.gold??0).toLocaleString()+(row.online?' · ออนไลน์':' · ข้อมูลล่าสุดที่บันทึกไว้'):'ไม่พบข้อมูลผู้เล่นที่เลือก';
       follow.disabled=!row?.online;
       stock.replaceChildren();
-      if(row)for(const [id,count] of Object.entries({...row.items,...row.seeds,...row.hoes})){
-        if(count<=0)continue;
-        const li=document.createElement('li');li.textContent=(FISHING_ITEMS[id]??id)+' ×'+count;stock.append(li);
+      if(row){
+        const inventoryGroups=[
+          ['seed',row.seeds??{}],
+          ['item',row.items??{}],
+          ['hoe',row.hoes??{}],
+        ] as const;
+        const labels=new Map(Array.from(items.options,option=>[option.value,option.textContent??option.value]));
+        const seeds=new Map(this.farm.seedVariants().map(seed=>[seed.id,seed]));
+        for(const [group,entries] of inventoryGroups)for(const [id,count] of Object.entries(entries)){
+          if(count<=0)continue;
+          const key=group+':'+id;
+          const seed=group==='seed'?seeds.get(id):undefined;
+          const fashion=group==='item'&&['wing01','wing02','shop-coupon'].includes(id);
+          const card=document.createElement('button');card.type='button';
+          card.className='inventory-card'+(fashion?' fashion-item':'');
+          const icon=document.createElement('span');
+          if(group==='hoe'&&Object.hasOwn(HOES,id))icon.innerHTML=this.itemArt('hoe-'+id);
+          else if(seed)icon.innerHTML=this.itemArt(seed.cropId);
+          else if(id.startsWith('crop-thief-'))icon.textContent='🧤';
+          else if(id==='wing01'||id==='wing02')icon.textContent='🪽';
+          else if(labels.has(key))icon.innerHTML=this.itemArt(id);
+          else icon.textContent='📦';
+          const detail=document.createElement('div');
+          const name=document.createElement('b');name.textContent=labels.get(key)??id;
+          const category=document.createElement('small');
+          category.textContent=group==='hoe'?'จำนวนใช้คงเหลือ':group==='seed'?'เมล็ดพันธุ์':fashion?'ไอเทมพิเศษ':'ไอเทมในกระเป๋า';
+          detail.append(name,category);
+          const amount=document.createElement('strong');amount.textContent='×'+count;
+          card.append(icon,detail,amount);
+          card.disabled=!labels.has(key);
+          card.onclick=()=>{items.value=key;qty.focus();};
+          stock.append(card);
+        }
       }
+      empty.hidden=stock.childElementCount>0;
     };
     const follow=document.createElement('button');follow.textContent='ติดตามแบบไม่แสดงตัว';
     follow.onclick=async()=>{
@@ -399,7 +430,10 @@ export class FarmScene extends Phaser.Scene {
     select.onchange=()=>void refresh();
     follow.disabled=true;
     follow.hidden=!!this.observingId;
-    content.append(select,follow,info,form,stock);
+    const toolbar=document.createElement('div');toolbar.className='staff-inventory-toolbar';toolbar.append(select,follow);
+    const heading=document.createElement('h3');heading.textContent='กระเป๋าผู้เล่น';
+    const empty=document.createElement('p');empty.className='empty-market';empty.hidden=true;empty.textContent='กระเป๋าว่าง';
+    content.append(toolbar,info,heading,stock,empty,form);
     void refresh();
   }
 
@@ -1134,10 +1168,13 @@ export class FarmScene extends Phaser.Scene {
       content.querySelectorAll<HTMLButtonElement>('[data-shop-crop]').forEach(button=>button.onclick=()=>this.openPanel('shop','seeds',button.dataset.shopCrop as typeof this.shopCrop));
       content.querySelectorAll<HTMLButtonElement>('[data-buy-seed]').forEach(button=>button.onclick=()=>{const seed=this.farm.seedVariants().find(item=>item.id===button.dataset.buySeed)!;this.management.buySeed(this.farm.inventory,{...seed,seedPrice:this.shopPrice(seed.seedPrice)});this.farm.message=this.management.message;this.refreshHud();this.scheduleAutoSave();this.openPanel('shop','seeds',shopCrop);this.showPanelFeedback(this.farm.message);});
       content.querySelectorAll<HTMLButtonElement>('[data-buy-hoe]').forEach(button=>button.onclick=()=>{const id=button.dataset.buyHoe as 'stone'|'iron'|'diamond';this.management.buyHoe(this.farm,id,this.shopPrice(this.hoePrices[id]));this.farm.message=this.management.message;this.refreshHud();this.scheduleAutoSave();this.openPanel('shop','tools',shopCrop);this.showPanelFeedback(this.farm.message);});
-      if(mode==='shop'&&shopTab==='animals'&&this.houseLevel<2){
+      if(mode==='shop'&&shopTab==='animals'){
         content.querySelectorAll<HTMLButtonElement>('[data-unlock-zone]').forEach(button=>{
+          const kind=button.dataset.unlockZone as AnimalKind;
+          const required=ANIMAL_ZONE_HOUSE_LEVEL[kind];
+          if(this.houseLevel>=required)return;
           button.disabled=true;
-          button.textContent='ต้องการบ้านขั้น 2';
+          button.textContent='ต้องการบ้านขั้น '+required;
         });
       }
       content.querySelectorAll<HTMLButtonElement>('[data-unlock-zone]').forEach(button=>button.onclick=()=>{if(this.coopGuest || this.coopActBusy)return;this.management.unlockAnimalZone(button.dataset.unlockZone as AnimalKind,this.houseLevel);this.farm.message=this.management.message;this.refreshHud();this.scheduleAutoSave();this.openPanel('shop','animals',shopCrop);this.showPanelFeedback(this.farm.message);});
