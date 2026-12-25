@@ -73,8 +73,9 @@ export class FarmManagement {
     if(this.gold<price){this.message='เหรียญไม่พอซื้อจอบ';return false;}
     this.gold-=price;farm.hoeInventory.push(hoeId);farm.hoeCharges[hoeId]=hoe.capacity;farm.equipHoe(hoeId);this.message=`ซื้อ${hoe.name}แล้ว · ${hoe.capacity} ครั้ง`;return true;
   }
-  sellProducts(inventory:Inventory,productId?:string,liveSeeds:SeedVariant[]=SEEDS):number {
-    let count=0,value=0;const crops=[...new Set(liveSeeds.map(seed=>seed.cropId))];for(const cropId of crops){if(productId&&cropId!==productId)continue;const quantity=inventory.harvest[cropId]??0;if(quantity){const price=liveSeeds.find(seed=>seed.cropId===cropId&&seed.level===1)?.sellPrice??0;count+=quantity;value+=quantity*price;inventory.harvest[cropId]=0;}}
+  sellProducts(inventory:Inventory,productId?:string,liveSeeds:SeedVariant[]=SEEDS,requested?:number):number {
+    if(requested!==undefined&&(!productId||!Number.isSafeInteger(requested)||requested<1||requested>(inventory.harvest[productId]??0)))return 0;
+    let count=0,value=0;const crops=[...new Set(liveSeeds.map(seed=>seed.cropId))];for(const cropId of crops){if(productId&&cropId!==productId)continue;const quantity=requested??(inventory.harvest[cropId]??0);if(quantity){const price=liveSeeds.find(seed=>seed.cropId===cropId&&seed.level===1)?.sellPrice??0;count+=quantity;value+=quantity*price;inventory.harvest[cropId]=(inventory.harvest[cropId]??0)-quantity;}}
     if(!count){this.message='ไม่มีผลผลิตพืชให้ขาย';return 0;}this.gold+=value;this.exp+=count*3;while(this.exp>=this.level*50){this.exp-=this.level*50;this.level++;}this.message=`ขายผลผลิต ${count} ชิ้น ได้ ${value} เหรียญ`;return count;
   }
 }

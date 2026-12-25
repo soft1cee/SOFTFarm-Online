@@ -236,3 +236,11 @@ body.dashboard-ready{overflow:auto;background:#1c2d23}#admin-dashboard{position:
   image-rendering:pixelated;
 }
 .admin-character-preview.full {background-size:contain;background-position:center}
+
+.market-quantity {max-width:420px;margin:12px auto;padding:18px;display:grid;gap:12px;border:1px solid #b99760;border-radius:16px;background:#302b21}
+.market-quantity h3,.market-quantity p {margin:0}
+.market-quantity-value,.market-quantity-actions {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.market-quantity-value {padding:6px 10px;background:#201f18;border-radius:10px;font-variant-numeric:tabular-nums}
+.market-quantity input[type=range] {width:100%;margin:0;accent-color:#e6bd66}
+.market-quantity .market-total {color:#ffe4a2;font-weight:700}
+.market-quantity-actions button {flex:1}
