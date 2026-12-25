@@ -1,3 +1,4 @@
+import { OUTFITS, isDetailedOutfit, outfitPreview } from './simulation/outfits';
 import { mountSaleSettings } from './admin/saleSettings';
 import './style.css';
 import { CROPS, type CropId, type CropLevelCatalog } from './simulation/farming';
@@ -187,13 +188,22 @@ async function renderUpgradeAdmin():Promise<void>{
   const wardrobe=document.createElement('section');wardrobe.className='admin-crops';
   const heading=document.createElement('h3');heading.textContent='ตัวละคร';wardrobe.append(heading);
   document.querySelector('#admin-thief-prices')?.replaceChildren();
-  for(const [key,label] of [['house-2','บ้านระดับ 2'],['house-3','บ้านระดับ 3'],['house-4','บ้านระดับ 4'],['house-5','บ้านระดับ 5'],['character-owner-woman','ตัวละคร · เจ้าของฟาร์มหญิง'],['character-owner-man','ตัวละคร · เจ้าของฟาร์มชาย'],...CROPS.map(c=>['crop-thief-'+c.id,'ที่ขโมย'+c.name])]){
+  for(const [key,label] of [['house-2','บ้านระดับ 2'],['house-3','บ้านระดับ 3'],['house-4','บ้านระดับ 4'],['house-5','บ้านระดับ 5'],...Object.entries(OUTFITS).map(([id,name])=>['character-'+id,name]),...CROPS.map(c=>['crop-thief-'+c.id,'ที่ขโมย'+c.name])]){
     const form=document.createElement('form');form.className='admin-crop-row';
     const title=document.createElement('strong');title.textContent=label!;
     const field=document.createElement('label');field.textContent='ราคา';
     const input=document.createElement('input');input.type='number';input.min='0';input.step='1';input.required=true;input.value=String(prices[key!]??0);field.append(input);
     const button=document.createElement('button');button.type='submit';button.textContent='บันทึก';
     if(key!.startsWith('crop-thief-'))form.dataset.sale='thief:'+key!.slice(11);
+    if(key!.startsWith('character-')){
+      const id=key!.slice(10);
+      const preview=document.createElement('span');preview.className='admin-character-preview';
+      preview.style.backgroundImage='url('+outfitPreview(id)+')';
+      if(isDetailedOutfit(id))preview.classList.add('full');
+      title.prepend(preview);
+      if(id.startsWith('owner-'))form.dataset.sale='character:'+id;
+      else { title.append(' · ฟรี'); wardrobe.append(title); continue; }
+    }
     form.append(title,field,button);form.onsubmit=event=>{event.preventDefault();button.disabled=true;
       void repository.updateUpgradePrice(key!,Number(input.value)).then(()=>{status.textContent='บันทึกราคาแล้ว';}).catch(error=>{status.textContent=String(error.message??error);}).finally(()=>{button.disabled=false;});};
     (key!.startsWith('crop-thief-')?document.querySelector<HTMLElement>('#admin-thief-prices')!:key!.startsWith('character-')?wardrobe:host).append(form);

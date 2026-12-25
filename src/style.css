@@ -223,3 +223,16 @@ body.dashboard-ready{overflow:auto;background:#1c2d23}#admin-dashboard{position:
   padding:2px 5px; border-radius:4px; background:#17291ee8;
   color:#f3e8cb; font-size:10px; line-height:1.2; pointer-events:none;
 }
+
+#shop-panel .fashion-item {
+  width: 100%; text-align: start; margin-bottom: 8px;
+  color: #382509; background: linear-gradient(145deg,#fff1ac,#d49a3e);
+  border-color: #ffe4a5;
+}
+#shop-panel .fashion-item small {color:#583a12}
+.admin-character-preview {
+  display:inline-block;width:48px;height:66px;vertical-align:middle;
+  margin-inline-end:8px;background-repeat:no-repeat;background-size:144px auto;
+  image-rendering:pixelated;
+}
+.admin-character-preview.full {background-size:contain;background-position:center}
