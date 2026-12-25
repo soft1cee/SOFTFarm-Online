@@ -574,7 +574,7 @@ export class FarmScene extends Phaser.Scene {
   private async addThiefShopCard(panel:HTMLElement,content:HTMLElement):Promise<void>{
     try{
       const prices=await this.repository.upgradePrices();
-      if(panel.hidden||panel.dataset.mode!=='shop'||this.shopTab!=='tools'||this.houseLevel<2)return;
+      if(panel.hidden||panel.dataset.mode!=='shop'||this.shopTab!=='tools'||this.houseLevel<3)return;
       for(const crop of CROPS){
         if(this.saleSettings['thief:'+crop.id]===false)continue;
         const card=document.createElement('article');card.className='hoe-card';
@@ -612,7 +612,13 @@ export class FarmScene extends Phaser.Scene {
       content.querySelectorAll<HTMLButtonElement>('[data-shop-crop]').forEach(button=>button.onclick=()=>this.openPanel('shop','seeds',button.dataset.shopCrop as typeof this.shopCrop));
       content.querySelectorAll<HTMLButtonElement>('[data-buy-seed]').forEach(button=>button.onclick=()=>{const seed=this.farm.seedVariants().find(item=>item.id===button.dataset.buySeed)!;this.management.buySeed(this.farm.inventory,seed);this.farm.message=this.management.message;this.refreshHud();this.scheduleAutoSave();this.openPanel('shop','seeds',shopCrop);this.showPanelFeedback(this.farm.message);});
       content.querySelectorAll<HTMLButtonElement>('[data-buy-hoe]').forEach(button=>button.onclick=()=>{const id=button.dataset.buyHoe as 'stone'|'iron'|'diamond';this.management.buyHoe(this.farm,id,this.hoePrices[id]);this.farm.message=this.management.message;this.refreshHud();this.scheduleAutoSave();this.openPanel('shop','tools',shopCrop);this.showPanelFeedback(this.farm.message);});
-      content.querySelectorAll<HTMLButtonElement>('[data-unlock-zone]').forEach(button=>button.onclick=()=>{this.management.unlockAnimalZone(button.dataset.unlockZone as AnimalKind);this.farm.message=this.management.message;this.refreshHud();this.scheduleAutoSave();this.openPanel('shop','animals',shopCrop);this.showPanelFeedback(this.farm.message);});
+      if(mode==='shop'&&shopTab==='animals'&&this.houseLevel<2){
+        content.querySelectorAll<HTMLButtonElement>('[data-unlock-zone]').forEach(button=>{
+          button.disabled=true;
+          button.textContent='ต้องการบ้านขั้น 2';
+        });
+      }
+      content.querySelectorAll<HTMLButtonElement>('[data-unlock-zone]').forEach(button=>button.onclick=()=>{this.management.unlockAnimalZone(button.dataset.unlockZone as AnimalKind,this.houseLevel);this.farm.message=this.management.message;this.refreshHud();this.scheduleAutoSave();this.openPanel('shop','animals',shopCrop);this.showPanelFeedback(this.farm.message);});
       content.querySelectorAll<HTMLButtonElement>('[data-buy-animal]').forEach(button=>button.onclick=()=>{this.management.buyAnimal(button.dataset.buyAnimal as 'chicken'|'pig'|'cow',this.farm.inventory,Date.now());this.farm.message=this.management.message;this.refreshHud();this.scheduleAutoSave();this.openPanel('shop','animals',shopCrop);this.showPanelFeedback(this.farm.message);});
       content.querySelectorAll<HTMLButtonElement>('[data-make-feed]').forEach(button=>button.onclick=()=>{this.management.makeFeed(this.farm.inventory,button.dataset.makeFeed as AnimalKind);this.farm.message=this.management.message;this.refreshHud();this.scheduleAutoSave();this.openPanel('factory');this.showPanelFeedback(this.farm.message);});
     }else{
@@ -632,7 +638,7 @@ export class FarmScene extends Phaser.Scene {
     if(this.coopGuest){
       const note=document.createElement('p');note.className='shop-lead';note.textContent='ซื้อขายด้วยเงินและกระเป๋าของคุณ';content.prepend(note);
     }
-    if(mode==='shop'&&shopTab==='tools'&&this.houseLevel>=2)void this.addThiefShopCard(panel,content);
+    if(mode==='shop'&&shopTab==='tools'&&this.houseLevel>=3)void this.addThiefShopCard(panel,content);
     document.querySelector<HTMLButtonElement>('#shop-close')!.onclick=()=>{panel.hidden=true;this.activePanel=null;};
   }
   private useTool(pointer?: Phaser.Input.Pointer): void {
