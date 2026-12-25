@@ -74,9 +74,9 @@ export class FarmScene extends Phaser.Scene {
   private coopChannel:ReturnType<NonNullable<typeof supabase>['channel']>|null=null;
   private resetToken?:string;
   private adminRevision=0;
-  private waterDrag: { id:number;x:number;y:number;seen:Set<string> } | null=null;
-  private waterQueue: Array<{x:number;y:number}>=[];
-  private drainingWater=false;
+  private cropDrag: { id:number;x:number;y:number;tool:Tool;seed:string;seen:Set<string> } | null=null;
+  private cropQueue: Array<{x:number;y:number;tool:Tool;seed:string}>=[];
+  private drainingCrops=false;
   private coopBonusPoll=0;
   private accountId?:string;
   private cropOwnerNames=new Map<string,string>();
@@ -129,19 +129,20 @@ export class FarmScene extends Phaser.Scene {
         if(this.farmReady&&!this.coopGuest)void this.openHousePanel();
         return;
       }
-      if(!pointer.wasTouch && pointer.leftButtonDown() && this.farm.activeTool==='water' && this.farmReady){
-        this.waterDrag={id:pointer.id,x:p.x,y:p.y,seen:new Set()};
-        this.extendWaterDrag(pointer);
+      const tile=plotAddress(p.x,p.y),tool=this.farm.activeTool;
+      if(!pointer.wasTouch && pointer.leftButtonDown() && ['seed','water','harvest'].includes(tool) && this.farmReady && (tool==='water' || this.isCropTile(tile.x,tile.y))){
+        this.cropDrag={id:pointer.id,x:p.x,y:p.y,tool,seed:this.farm.selectedSeedId,seen:new Set()};
+        this.extendCropDrag(pointer);
         return;
       }
       void this.useTool(pointer);
     });
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
       this.updateHoveredCrop(pointer);
-      this.extendWaterDrag(pointer);
+      this.extendCropDrag(pointer);
     });
     for(const event of ['pointerup','pointerupoutside','gameout']){
-      this.input.on(event,()=>{this.waterDrag=null;});
+      this.input.on(event,()=>{this.cropDrag=null;});
     }
     // Capture the movement keys so arrow keys never scroll the browser, and
     // clear held keys if the tab loses focus before Phaser receives keyup.
@@ -413,8 +414,8 @@ export class FarmScene extends Phaser.Scene {
     if(guest)this.coopHeartbeat=window.setInterval(()=>{void (async()=>{const {error}=await supabase!.rpc('coop_join',{target:id});if(error&&this.coopGuest&&/Room closed|Friends only|Room full/.test(error.message))await this.leaveCoop();})().catch(console.error);},10000);
   }
   private async disconnectCoop():Promise<void>{
-    this.waterDrag=null;
-    this.waterQueue=[];
+    this.cropDrag=null;
+    this.cropQueue=[];
     if(this.coopHeartbeat!==undefined)window.clearInterval(this.coopHeartbeat);this.coopHeartbeat=undefined;
     const previous=this.coopOwner;if(previous&&this.coopGuest)void this.repository.leaveRoom(previous).catch(console.error);
     if(this.coopChannel){const ch=this.coopChannel;void ch.send({type:'broadcast',event:'leave',payload:{id:this.coopId}});this.coopChannel=null;void supabase?.removeChannel(ch);}
@@ -637,9 +638,9 @@ export class FarmScene extends Phaser.Scene {
       content.querySelectorAll<HTMLButtonElement>('[data-buy-animal]').forEach(button=>button.onclick=()=>{if(this.coopActBusy)return;this.management.buyAnimal(button.dataset.buyAnimal as 'chicken'|'pig'|'cow',this.farm.inventory,Date.now());this.farm.message=this.management.message;this.refreshHud();this.scheduleAutoSave();this.openPanel('shop','animals',shopCrop);this.showPanelFeedback(this.farm.message);});
       content.querySelectorAll<HTMLButtonElement>('[data-make-feed]').forEach(button=>button.onclick=()=>{if(this.coopActBusy)return;this.management.makeFeed(this.farm.inventory,button.dataset.makeFeed as AnimalKind);this.farm.message=this.management.message;this.refreshHud();this.scheduleAutoSave();this.openPanel('factory');this.showPanelFeedback(this.farm.message);});
     }else{
-      const available=CROPS.filter(crop=>this.farm.productCount(crop.id)>0);
+      const products=CROPS;
       const animalProducts=[['egg','ไข่',this.itemArt('egg'),'chicken'],['bacon','เบคอน',this.itemArt('bacon'),'pig'],['milk','นมวัว',this.itemArt('milk'),'cow']] as const;
-      content.innerHTML=`<div class="market-note">ผลผลิตพืชแสดงเป็นชนิดธรรมดา · ปริมาณยังรวมผลจาก Lv.เมล็ด</div>${available.length?`<div class="market-list">${available.map(crop=>`<article><span>${({turnip:'🥬',potato:'🥔',carrot:'🥕',tomato:'🍅',pumpkin:'🎃'} as Record<string,string>)[crop.id]}</span><div><b>${crop.name}</b><small>มี ${this.farm.productCount(crop.id)} ชิ้น · 🪙${this.farm.seedVariant(crop.id,1).sellPrice}/ชิ้น</small></div><button type="button" data-sell-product="${crop.id}">ขายทั้งหมด</button></article>`).join('')}</div>`:''}<div class="market-list">${animalProducts.map(([id,name,icon,kind])=>`<article><span>${icon}</span><div><b>${name}</b><small>มี ${this.farm.productCount(id)} ชิ้น</small></div><button type="button" data-sell-animal="${id}" ${this.farm.productCount(id)===0?'disabled':''}>ขายทั้งหมด · 🪙${this.management.animalSettings[kind].sellPrice}/ชิ้น</button></article>`).join('')}</div>`;
+      content.innerHTML=`<div class="market-note">ผลผลิตพืชแสดงเป็นชนิดธรรมดา · ปริมาณยังรวมผลจาก Lv.เมล็ด</div><div class="market-list">${products.map(crop=>`<article><span>${({turnip:'🥬',potato:'🥔',carrot:'🥕',tomato:'🍅',pumpkin:'🎃'} as Record<string,string>)[crop.id]}</span><div><b>${crop.name}</b><small>มี ${this.farm.productCount(crop.id)} ชิ้น · 🪙${this.farm.seedVariant(crop.id,1).sellPrice}/ชิ้น</small></div><button type="button" data-sell-product="${crop.id}" ${this.farm.productCount(crop.id)===0?'disabled':''}>ขายทั้งหมด</button></article>`).join('')}</div><div class="market-list">${animalProducts.map(([id,name,icon,kind])=>`<article><span>${icon}</span><div><b>${name}</b><small>มี ${this.farm.productCount(id)} ชิ้น</small></div><button type="button" data-sell-animal="${id}" ${this.farm.productCount(id)===0?'disabled':''}>ขายทั้งหมด · 🪙${this.management.animalSettings[kind].sellPrice}/ชิ้น</button></article>`).join('')}</div>`;
       content.querySelectorAll<HTMLButtonElement>('[data-sell-product],[data-sell-animal]').forEach(button=>{
         const id=button.dataset.sellProduct??button.dataset.sellAnimal;
         if(this.saleSettings['product:'+id]===false)button.disabled=true;
@@ -656,11 +657,11 @@ export class FarmScene extends Phaser.Scene {
     if(mode==='shop'&&shopTab==='tools'&&this.houseLevel>=3)void this.addThiefShopCard(panel,content);
     document.querySelector<HTMLButtonElement>('#shop-close')!.onclick=()=>{panel.hidden=true;this.activePanel=null;};
   }
-  private extendWaterDrag(pointer: Phaser.Input.Pointer): void {
-    const drag=this.waterDrag;
+  private extendCropDrag(pointer: Phaser.Input.Pointer): void {
+    const drag=this.cropDrag;
     if(!drag || drag.id!==pointer.id)return;
-    if(!pointer.leftButtonDown() || this.farm.activeTool!=='water' || this.isGameMenuOpen()){
-      this.waterDrag=null;
+    if(!pointer.leftButtonDown() || this.farm.activeTool!==drag.tool || this.farm.selectedSeedId!==drag.seed || this.isGameMenuOpen()){
+      this.cropDrag=null;
       return;
     }
     const point=this.cameras.main.getWorldPoint(pointer.x,pointer.y);
@@ -670,34 +671,39 @@ export class FarmScene extends Phaser.Scene {
       const at={x:drag.x+dx*i/steps,y:drag.y+dy*i/steps};
       const tile=plotAddress(at.x,at.y),key=tile.x+','+tile.y;
       const plot=this.farm.get(tile.x,tile.y);
-      if(drag.seen.has(key) || plot?.plantedAt==null || plot.wateredAt!==null || !this.isCropTile(tile.x,tile.y))continue;
+      if(drag.seen.has(key) || !plot || !this.isCropTile(tile.x,tile.y))continue;
+      const eligible=drag.tool==='seed' ? plot.tilled && plot.plantedAt===null
+        : drag.tool==='water' ? plot.plantedAt!==null && plot.wateredAt===null
+        : this.farm.stage(plot,Date.now())==='ready';
+      if(!eligible)continue;
       drag.seen.add(key);
-      this.waterQueue.push(at);
+      this.cropQueue.push({...at,tool:drag.tool,seed:drag.seed});
     }
     drag.x=point.x;
     drag.y=point.y;
-    void this.drainWaterQueue();
+    void this.drainCropQueue();
   }
 
-  private async drainWaterQueue(): Promise<void> {
-    if(this.drainingWater)return;
-    this.drainingWater=true;
+  private async drainCropQueue(): Promise<void> {
+    if(this.drainingCrops)return;
+    this.drainingCrops=true;
     try{
-      while(this.waterQueue.length){
-        if(this.farm.activeTool!=='water' || this.isGameMenuOpen()){
-          this.waterQueue=[];
+      while(this.cropQueue.length){
+        const next=this.cropQueue.shift()!;
+        if(this.farm.activeTool!==next.tool || this.farm.selectedSeedId!==next.seed || this.isGameMenuOpen()){
+          this.cropQueue=[];
           break;
         }
-        await this.useTool(undefined,this.waterQueue.shift());
+        await this.useTool(undefined,next);
       }
-    }finally{this.drainingWater=false;}
+    }finally{this.drainingCrops=false;}
   }
 
   private async useTool(pointer?: Phaser.Input.Pointer, worldPoint?: {x:number;y:number}): Promise<void> {
     if(this.isGameMenuOpen())return;
     if(!this.farmReady){this.farm.message='กำลังโหลดฟาร์ม กรุณารอสักครู่';this.refreshHud();return;}
     const at = worldPoint ?? (pointer ? this.cameras.main.getWorldPoint(pointer.x,pointer.y) : this.position);
-    if(this.farm.activeTool==='harvest'&&this.interactWithAnimal(at.x,at.y,'harvest',pointer!==undefined))return;
+    if(this.farm.activeTool==='harvest'&&!worldPoint&&this.interactWithAnimal(at.x,at.y,'harvest',pointer!==undefined))return;
     if(this.coopOwner&&this.farm.activeTool!=='feed'){
       const tile=plotAddress(at.x,at.y),tool=this.farm.activeTool;
       if(!this.isCropTile(tile.x,tile.y)||!['hoe','seed','water','harvest','steal'].includes(tool))return;
