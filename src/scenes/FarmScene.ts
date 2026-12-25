@@ -1022,7 +1022,7 @@ export class FarmScene extends Phaser.Scene {
       if(!room||!supabase)badge.hidden=true;
       else void supabase.rpc('coop_growth_percent',{target:room}).then(({data,error})=>{
         if(this.coopOwner!==room)return;
-        badge.hidden=!!error || (data!==20 && data!==25);
+        badge.hidden=!!error || (data!==20 && data!==25 && data!==30);
         if(!badge.hidden)badge.textContent=`🌱 Co-op · พืชโตเร็วขึ้น ${data}%`;
       });
     }
