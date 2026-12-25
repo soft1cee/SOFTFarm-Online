@@ -5,7 +5,7 @@ import { CROPS, DEFAULT_CROP_CATALOG, HOES, type CropId, type CropLevelCatalog, 
 export interface CropSettingRow { crop_id: CropId; seed_price: number; sell_price: number; growth_minutes: number; yield_multiplier: number }
 export interface CropLevelSettingRow { crop_id: CropId; level: number; seed_price: number; sell_price: number; growth_minutes: number; yield_multiplier: number }
 export interface HoeSettingRow { hoe_id: HoeId; price: number }
-export interface AnimalSettingRow { animal_id:AnimalKind; price:number; production_minutes:number; sell_price:number }
+export interface AnimalSettingRow { animal_id:AnimalKind; price:number; production_minutes:number; sell_price:number; feed_crop_cost:number }
 export interface FarmSnapshot {
   resetToken?:string; adminRevision?:number; adminItem?:string; saveSource?:string; version: 1; houseLevel?:number; gold: number; level: number; exp: number; seeds: number; turnips: number; seedInventory?: Record<string,number>; harvestInventory?: Record<string,number>; selectedSeedId?: string; selectedFeedKind?:AnimalKind; activeTool?: Tool; hoeId?: 'stone'|'iron'|'diamond'; hoeUses?: number; hoeInventory?: Array<'stone'|'iron'|'diamond'>; hoeCharges?: Partial<Record<'stone'|'iron'|'diamond',number>>; animalZoneUnlocked?: boolean; animalZonesUnlocked?:Partial<Record<AnimalKind,boolean>>; player: { x:number; y:number }; animals: Animal[]; queue: Order[]; plots: Array<{ col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: string | null; cropLevel?: number|null; plantedBy?:string }> }
 export interface AdminPlayer {id:string;username:string;created_at:string;banned_until:string|null;snapshot:Partial<FarmSnapshot>}
@@ -111,15 +111,15 @@ export class FarmRepository {
   }
   async animalSettings():Promise<AnimalSettings>{
     if(!supabase)throw new Error('Supabase is not configured.');
-    const {data,error}=await supabase.from('animal_settings').select('animal_id,price,production_minutes,sell_price');if(error)throw error;
+    const {data,error}=await supabase.from('animal_settings').select('animal_id,price,production_minutes,sell_price,feed_crop_cost');if(error)throw error;
     const result=structuredClone(DEFAULT_ANIMAL_SETTINGS);
-    for(const row of (data??[]) as AnimalSettingRow[])if(row.animal_id in result)result[row.animal_id]={price:Number(row.price),productionMinutes:Number(row.production_minutes),sellPrice:Number(row.sell_price)};
+    for(const row of (data??[]) as AnimalSettingRow[])if(row.animal_id in result)result[row.animal_id]={price:Number(row.price),productionMinutes:Number(row.production_minutes),sellPrice:Number(row.sell_price),feedCropCost:Number(row.feed_crop_cost)};
     return result;
   }
-  async updateAnimalSetting(kind:AnimalKind,setting:{price:number;productionMinutes:number;sellPrice:number}):Promise<void>{
+  async updateAnimalSetting(kind:AnimalKind,setting:{price:number;productionMinutes:number;sellPrice:number;feedCropCost:number}):Promise<void>{
     if(!supabase)throw new Error('Supabase is not configured.');
-    if(!Number.isSafeInteger(setting.price)||setting.price<0||!Number.isSafeInteger(setting.sellPrice)||setting.sellPrice<0||!Number.isFinite(setting.productionMinutes)||setting.productionMinutes<=0)throw new Error('กรุณากรอกราคาเป็นจำนวนเต็มและเวลาผลผลิตมากกว่า 0 นาที');
-    const {error}=await supabase.from('animal_settings').upsert({animal_id:kind,price:setting.price,production_minutes:setting.productionMinutes,sell_price:setting.sellPrice,updated_at:new Date().toISOString()},{onConflict:'animal_id'});if(error)throw error;
+    if(!Number.isSafeInteger(setting.feedCropCost)||setting.feedCropCost<1||setting.feedCropCost>2147483647||!Number.isSafeInteger(setting.price)||setting.price<0||!Number.isSafeInteger(setting.sellPrice)||setting.sellPrice<0||!Number.isFinite(setting.productionMinutes)||setting.productionMinutes<=0)throw new Error('กรุณากรอกราคาเป็นจำนวนเต็มและเวลาผลผลิตมากกว่า 0 นาที');
+    const {error}=await supabase.from('animal_settings').upsert({animal_id:kind,price:setting.price,production_minutes:setting.productionMinutes,sell_price:setting.sellPrice,feed_crop_cost:setting.feedCropCost,updated_at:new Date().toISOString()},{onConflict:'animal_id'});if(error)throw error;
   }
   async adjustPlayerGold(username:string,delta:number):Promise<number>{
     if(!supabase)throw new Error('Supabase is not configured.');if(!Number.isSafeInteger(delta)||delta===0)throw new Error('ระบุจำนวนเหรียญเป็นจำนวนเต็มที่ไม่ใช่ศูนย์');

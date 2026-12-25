@@ -204,7 +204,7 @@ function renderAnimalRows(settings:AnimalSettings):void{
   animalHost.replaceChildren();
   const labels:Record<AnimalKind,string>={chicken:'🐔 ไก่ → ไข่',pig:'🐖 หมู → เบคอน',cow:'🐄 วัว → นมวัว'};
   for(const kind of ['chicken','pig','cow'] as const){const row=document.createElement('form');row.className='admin-crop-row';const title=document.createElement('strong');title.textContent=labels[kind];row.dataset.sale='animal:'+kind+' product:'+({chicken:'egg',pig:'bacon',cow:'milk'})[kind];row.append(title);
-    for(const [key,label,value,step] of [['price','ราคาซื้อ',settings[kind].price,'1'],['productionMinutes','ผลิต (นาที)',settings[kind].productionMinutes,'0.01'],['sellPrice','ราคาขาย',settings[kind].sellPrice,'1']] as const){const field=document.createElement('label'),input=document.createElement('input');field.textContent=label;input.type='number';input.min=key==='productionMinutes'?'0.01':'0';input.step=step;input.required=true;input.value=String(value);input.dataset.animalSetting=key;field.append(input);row.append(field);}
+    for(const [key,label,value,step] of [['price','ราคาซื้อ',settings[kind].price,'1'],['productionMinutes','ผลิต (นาที)',settings[kind].productionMinutes,'0.01'],['sellPrice','ราคาขาย',settings[kind].sellPrice,'1'],['feedCropCost','วัตถุดิบต่ออาหาร 1 ถุง',settings[kind].feedCropCost,'1']] as const){const field=document.createElement('label'),input=document.createElement('input');field.textContent=label;input.type='number';input.min=key==='productionMinutes'?'0.01':key==='feedCropCost'?'1':'0';input.step=step;input.required=true;input.value=String(value);input.dataset.animalSetting=key;field.append(input);row.append(field);}
     const save=document.createElement('button');save.type='submit';save.textContent='บันทึก';row.append(save);row.onsubmit=event=>{event.preventDefault();void saveAnimalSetting(row,kind);};animalHost.append(row);
   }
 }
@@ -232,7 +232,7 @@ async function refreshAdminData():Promise<void>{
 }
 async function saveAnimalSetting(row:HTMLFormElement,kind:AnimalKind):Promise<void>{
   const button=row.querySelector<HTMLButtonElement>('button[type=submit]')!,input=(key:string)=>Number(row.querySelector<HTMLInputElement>(`[data-animal-setting="${key}"]`)!.value);button.disabled=true;
-  try{const {repository}=await authService;await repository.updateAnimalSetting(kind,{price:input('price'),productionMinutes:input('productionMinutes'),sellPrice:input('sellPrice')});adminStatus.textContent='บันทึกการตั้งค่าสัตว์แล้ว';}
+  try{const {repository}=await authService;await repository.updateAnimalSetting(kind,{price:input('price'),productionMinutes:input('productionMinutes'),sellPrice:input('sellPrice'),feedCropCost:input('feedCropCost')});adminStatus.textContent='บันทึกการตั้งค่าสัตว์แล้ว';}
   catch(error){adminStatus.textContent=error instanceof Error?error.message:'บันทึกการตั้งค่าสัตว์ไม่สำเร็จ';}finally{button.disabled=false;}
 }
 async function saveHoePrice(row:HTMLFormElement,hoeId:'stone'|'iron'|'diamond'):Promise<void>{
