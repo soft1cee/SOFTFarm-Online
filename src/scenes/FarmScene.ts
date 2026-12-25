@@ -2,7 +2,7 @@ import { openLeaderboard } from '../ui/leaderboard';
 import { FarmAudio } from '../services/farmAudio';
 import { ANIMAL_ZONE_HOUSE_LEVEL, ANIMAL_ZONE_PRICES } from '../simulation/management';
 import { HolidayEffects, preloadHoliday, SANTA_HAT, SANTA_HAT_ART } from '../world/holiday';
-import { winter } from '../world/winter';
+import { winter, winterPhase } from '../world/winter';
 import { OUTFITS, isDetailedOutfit, outfitPreview, type Outfit } from '../simulation/outfits';
 const FISHING_ART=new Set(['wooden-rod','fishing-bait','fish-carp','fish-snakehead','fish-tilapia','shop-coupon']);
 const FISHING_ITEMS:Record<string,string>={'wooden-rod':'เบ็ดตกปลาไม้','fishing-bait':'เหยื่อตกปลา','fish-carp':'ปลาตะเพียน','fish-snakehead':'ปลาช่อน','fish-tilapia':'ปลาทับทิม','shop-coupon':'บัตรส่วนลด 10%','chicken-feed':'อาหารไก่','pig-feed':'อาหารหมู','cow-feed':'อาหารวัว'};
@@ -27,6 +27,39 @@ type TouchDirection = 'up'|'down'|'left'|'right';
 import {pens as ANIMAL_PENS,plotAddress,plotPoint,road,cottage,lake} from '../world/valley';
 
 export class FarmScene extends Phaser.Scene {
+  private santaDrawRound=-1;
+  private santaDrawBusy=false;
+  private nextSantaDraw=0;
+
+  private async trySantaDraw(now:number):Promise<void> {
+    const round=Math.floor(now/1_800_000);
+    if(!supabase||!this.farmReady||this.santaDrawBusy||this.coopActBusy||this.fishingBusy
+      ||now<this.nextSantaDraw||round===this.santaDrawRound||!winterPhase(now))return;
+    this.santaDrawBusy=true;
+    let ownsActionLock=false;
+    try{
+      await this.flushAutoSave();
+      if(this.saveDirty||this.coopActBusy)return;
+      this.coopActBusy=true;
+      ownsActionLock=true;
+      const {data,error}=await supabase.rpc('farm_santa_hat_draw',{requested_round:round});
+      if(error)throw error;
+      const result=data as {status:string;state?:FarmSnapshot};
+      if(['owned','already_drawn','missed','won'].includes(result.status))this.santaDrawRound=round;
+      if(result.status==='won'&&result.state){
+        this.applyAdminUpdate(result.state);
+        this.farm.message='เลื่อนซานต้าส่ง Santa hat มาให้คุณ 🎅';
+        this.refreshHud();
+      }
+    }catch(error){console.error('Santa hat delivery failed',error);}
+    finally{
+      if(ownsActionLock)this.coopActBusy=false;
+      this.santaDrawBusy=false;
+      this.nextSantaDraw=Date.now()+7500;
+      if(this.saveDirty)this.scheduleAutoSave();
+    }
+  }
+
   private holiday!:HolidayEffects;
   private santaHatEquipped=false;
   private winterEffect!: (now: number) => void;
@@ -1816,6 +1849,7 @@ export class FarmScene extends Phaser.Scene {
     if(wing)this.wingLayers=this.animateWing(_time,this.player,wing,this.wingLayers);
     const winterNow=Date.now();
     this.winterEffect(winterNow);this.holiday.updateSleigh(winterNow);
+    void this.trySantaDraw(winterNow);
     const hat=!this.observingId&&this.santaHatEquipped&&this.farm.productCount(SANTA_HAT)>0;
     this.holiday.updateHat('self',this.player,hat,_time);
     this.lighting(Date.now());
