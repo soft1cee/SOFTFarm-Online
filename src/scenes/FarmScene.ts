@@ -22,7 +22,7 @@ import { FarmManagement, type AnimalKind } from '../simulation/management';
 import { FarmRepository, type FarmSnapshot } from '../services/farmRepository';
 import { supabase } from '../services/supabase';
 import { normalizeFarmSnapshot } from '../services/normalizeFarm';
-import { toolSlots, hasThief, toolChoices } from '../ui/toolSlots';
+import { toolSlots, hasThief, toolChoices, visibleTools } from '../ui/toolSlots';
 import { setupAccountTabs } from '../ui/accountTabs';
 import '../ui/touchLayout.css';
 
@@ -565,13 +565,13 @@ export class FarmScene extends Phaser.Scene {
     this.bindRealtime();
     this.refreshHud();
     this.input.keyboard!.on('keydown-SPACE', () => this.useTool());
-    this.input.keyboard!.on('keydown-ONE', () => this.selectTool('hoe'));
-    this.input.keyboard!.on('keydown-TWO', () => this.selectTool('seed'));
-    this.input.keyboard!.on('keydown-THREE', () => this.selectTool('water'));
-    this.input.keyboard!.on('keydown-FOUR', () => this.selectTool('harvest'));
-    this.input.keyboard!.on('keydown-FIVE', () => this.selectTool('feed'));
-    this.input.keyboard!.on('keydown-SIX', () => this.selectTool('steal'));
-    this.input.keyboard!.on('keydown-SEVEN', () => this.selectTool('fish'));
+    for(const [index,key] of ['ONE','TWO','THREE','FOUR','FIVE','SIX','SEVEN'].entries()){
+      this.input.keyboard!.on('keydown-'+key,()=>{
+        const unlocked=Object.values(this.management.animalZonesUnlocked).some(Boolean);
+        const tool=visibleTools(this.farm,unlocked)[index];
+        if(tool)this.selectTool(tool);
+      });
+    }
     this.input.mouse?.disableContextMenu();
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       if(pointer.rightButtonDown()||this.isGameMenuOpen())return;

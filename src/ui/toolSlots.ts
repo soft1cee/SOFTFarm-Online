@@ -13,6 +13,12 @@ export function toolChoices(farm:FarmingState) {
   };
 }
 
+export function visibleTools(farm:FarmingState,animalsUnlocked:boolean):Tool[]{
+  return (['hoe','seed','water','harvest','feed','steal','fish'] as Tool[]).filter(tool=>
+    (tool!=='fish'||farm.productCount('wooden-rod')>0) &&
+    (tool!=='steal'||hasThief(farm)) && (tool!=='feed'||animalsUnlocked));
+}
+
 export function toolSlots(farm:FarmingState,feed:AnimalKind,thief:CropId,open:Tool|null, animalsUnlocked:boolean):string {
   const seed=farm.seedVariants().find(s=>s.id===farm.selectedSeedId)??farm.seedVariants()[0]!;
   const feedName=(kind:AnimalKind)=>kind==='chicken'?'ไก่':kind==='pig'?'หมู':'วัว';
@@ -27,5 +33,5 @@ export function toolSlots(farm:FarmingState,feed:AnimalKind,thief:CropId,open:To
     {tool:'steal',icon:'🧤',label:`ขโมย ${thiefCount(thief)>0?cropName(thief):'พืช'}`,menu:CROPS.filter(c=>thiefCount(c.id)>0).map(c=>`<button data-select-thief="${c.id}">ขโมย${c.name}<small>เหลือ ${thiefCount(c.id)}</small></button>`).join('')||'<small>ซื้อที่ขโมยพืชในร้านค้า</small>'},
     {tool:'fish',icon:'<img class="fishing-icon" src="/assets/fishing/wooden-rod.png" alt="" width="24" height="24">',label:'เบ็ดตกปลา',menu:''}
   ];
-  return `<div class="tools" aria-label="อุปกรณ์ฟาร์ม">${slots.map((s,i)=>({...s,i,menu:s.tool in choices && choices[s.tool as keyof typeof choices].length>1?s.menu:''})).filter(s=>(s.tool!=="fish"||farm.productCount("wooden-rod")>0)&&(s.tool!=="steal"||hasThief(farm))&&(s.tool!=="feed"||animalsUnlocked)).map(s=>`<div class="tool-slot ${open===s.tool?'open':''}"><button type="button" class="tool ${farm.activeTool===s.tool?'active':''}" data-tool="${s.tool}" aria-label="${s.label} ช่อง ${s.i+1}" aria-pressed="${farm.activeTool===s.tool}" ${s.menu?`aria-expanded="${open===s.tool}" title="ชี้หรือกดเพื่อเลือก"`:''}><span aria-hidden="true">${s.icon}</span><small>${s.label} <kbd>${s.i+1}</kbd></small></button>${s.menu?`<div class="tool-dropdown" aria-label="เลือก${s.label}">${s.menu}</div>`:''}</div>`).join('')}</div>`;
+  return `<div class="tools" aria-label="อุปกรณ์ฟาร์ม">${slots.map((s,i)=>({...s,i,menu:s.tool in choices && choices[s.tool as keyof typeof choices].length>1?s.menu:''})).filter(s=>(s.tool!=="fish"||farm.productCount("wooden-rod")>0)&&(s.tool!=="steal"||hasThief(farm))&&(s.tool!=="feed"||animalsUnlocked)).map((s,index)=>`<div class="tool-slot ${open===s.tool?'open':''}"><button type="button" class="tool ${farm.activeTool===s.tool?'active':''}" data-tool="${s.tool}" aria-label="${s.label} ช่อง ${index+1}" aria-pressed="${farm.activeTool===s.tool}" ${s.menu?`aria-expanded="${open===s.tool}" title="ชี้หรือกดเพื่อเลือก"`:''}><span aria-hidden="true">${s.icon}</span><small>${s.label} <kbd>${index+1}</kbd></small></button>${s.menu?`<div class="tool-dropdown" aria-label="เลือก${s.label}">${s.menu}</div>`:''}</div>`).join('')}</div>`;
 }
