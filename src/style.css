@@ -339,3 +339,5 @@ body:not(.game-ready) #farm-status-effects {display:none}
 #shop-panel .staff-inventory-grid .inventory-card {cursor:pointer}
 #shop-panel .staff-inventory-grid .inventory-card:disabled {opacity:1;cursor:default}
 .staff-items {padding-top:12px;border-top:1px solid #a5915850}
+
+.staff-visibility-toggle{display:flex;align-items:center;gap:9px;padding:10px 12px;margin:0 0 12px;border:1px solid #a59158;border-radius:9px;background:#304536;color:#fff2d4}.staff-visibility-toggle input{accent-color:#98ce94;width:18px;height:18px;margin:0}

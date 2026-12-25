@@ -124,6 +124,7 @@ export class FarmScene extends Phaser.Scene {
   private peerFishingLines=new Map<string,Phaser.GameObjects.Graphics>();
   private lastCatch?:{id:string;name:string;visibleUntil:number};
   private staff=false;
+  private staffHidden=false;
   private nextPresence=0;
   private nextRoleCheck=0;
   private rolePending=false;
@@ -265,6 +266,7 @@ export class FarmScene extends Phaser.Scene {
       void Promise.resolve(supabase.rpc('farm_is_staff')).then(({data,error})=>{
         if(error)return;
         this.staff=data===true;
+        if(!this.staff)this.staffHidden=false;
         const button=document.querySelector<HTMLButtonElement>('[data-action="staff"]')!;
         button.hidden=!this.staff;
         if(!this.staff&&this.observingId)this.stopObservation();
@@ -341,9 +343,16 @@ export class FarmScene extends Phaser.Scene {
     const {data,error}=await client.rpc('farm_observe',playerId?{target:playerId}:undefined);
     if(panel.hidden||panel.dataset.mode!=='staff')return;
     content.replaceChildren();
-    if(error){content.textContent=error.message;return;}
+    const visibility=document.createElement('label');
+    visibility.className='staff-visibility-toggle';
+    const toggle=document.createElement('input');
+    toggle.type='checkbox';toggle.checked=this.staffHidden;toggle.setAttribute('role','switch');
+    toggle.onchange=()=>{this.staffHidden=this.staff&&toggle.checked;};
+    visibility.append(toggle,'ซ่อนตัวจากผู้เล่นใน Co-op');
+    content.append(visibility);
+    if(error){const message=document.createElement('p');message.textContent=error.message;content.append(message);return;}
     const online=(data??[]) as ObservedPlayer[];
-    if(!online.length){content.textContent=playerId?'ไม่พบข้อมูลผู้เล่นที่เลือก หรือบัญชีนี้ไม่ได้อยู่ในขอบเขตการจัดการ':'ยังไม่มีผู้เล่นออนไลน์';return;}
+    if(!online.length){const message=document.createElement('p');message.textContent=playerId?'ไม่พบข้อมูลผู้เล่นที่เลือก หรือบัญชีนี้ไม่ได้อยู่ในขอบเขตการจัดการ':'ยังไม่มีผู้เล่นออนไลน์';content.append(message);return;}
     const select=document.createElement('select');
     for(const target of online)select.add(new Option(target.name,target.id));
     select.setAttribute('aria-label','ผู้เล่นออนไลน์');
@@ -1438,7 +1447,7 @@ export class FarmScene extends Phaser.Scene {
       if(actor.hoeCharges){this.farm.hoeCharges={stone:actor.hoeCharges.stone??0,iron:actor.hoeCharges.iron??0,diamond:actor.hoeCharges.diamond??0};this.farm.hoeUses=this.farm.hoeCharges[this.farm.hoeId];}
       this.applySharedPlots(plots);this.notifyItems(before);
       this.playActionMotion(this.player);this.playToolFx(tool,col,row);this.playFarmEffect(tool);
-      if(this.coopChannel)void this.coopChannel.send({type:'broadcast',event:'action',payload:{id:this.coopId,tool,col,row}});
+      if(this.coopChannel&&!(this.staff&&this.staffHidden))void this.coopChannel.send({type:'broadcast',event:'action',payload:{id:this.coopId,tool,col,row}});
       this.farm.message=tool==='harvest'&& !Object.entries(this.farm.inventory.harvest).some(([id,count])=>count>(before[id]??0))?'เก็บพืชของเพื่อนแล้ว · ไม่ได้รับผลผลิต':'ทำรายการแล้ว';this.refreshHud();
     }catch(error){this.farm.message=error instanceof Error?error.message:String((error as {message?:string}).message??error);this.refreshHud();}
     finally{this.coopActBusy=false;if(this.saveDirty)this.scheduleAutoSave();}
@@ -1446,7 +1455,7 @@ export class FarmScene extends Phaser.Scene {
 
   private broadcastAction(tool:Tool,col:number,row:number):void{
     this.playActionMotion(this.player);
-    if(this.coopChannel)void this.coopChannel.send({type:'broadcast',event:'action',payload:{id:this.coopId,tool,col,row}});
+    if(this.coopChannel&&!(this.staff&&this.staffHidden))void this.coopChannel.send({type:'broadcast',event:'action',payload:{id:this.coopId,tool,col,row}});
   }
   private playActionMotion(sprite:Phaser.GameObjects.Sprite):void {
     this.tweens.killTweensOf(sprite);sprite.setAlpha(1).setRotation(0);
@@ -1865,7 +1874,7 @@ export class FarmScene extends Phaser.Scene {
       this.menuBlocked=blocked;this.input.keyboard?.resetKeys();this.touchPointers.clear();this.touchAxes={x:0,y:0};
       if(this.input.keyboard){this.input.keyboard.enabled=true;this.input.keyboard.manager.preventDefault=false;}
     }
-    if(this.coopChannel&&_time-this.coopLastPosition>=120){this.coopLastPosition=_time;void this.coopChannel.send({type:'broadcast',event:'position',payload:this.observingCoopPeer?{id:this.coopId,hidden:true}:{id:this.coopId,name:this.coopName,wing,hat,fishing:this.isCasting(),outfit:this.player.texture.key==='farmer'?'gardener-man':this.player.texture.key,x:this.position.x,y:this.position.y}});}
+    if(this.coopChannel&&_time-this.coopLastPosition>=120){this.coopLastPosition=_time;void this.coopChannel.send({type:'broadcast',event:'position',payload:(this.observingCoopPeer||(this.staff&&this.staffHidden))?{id:this.coopId,hidden:true}:{id:this.coopId,name:this.coopName,wing,hat,fishing:this.isCasting(),outfit:this.player.texture.key==='farmer'?'gardener-man':this.player.texture.key,x:this.position.x,y:this.position.y}});}
     for(const kind of ['chicken','pig','cow'] as const)if(this.management.animalZonesUnlocked[kind]){if(this.animalLocks[kind]){this.animalLocks[kind]!.destroy();delete this.animalLocks[kind];}this.animalGateViews[kind]?.destroy();delete this.animalGateViews[kind];const gate=this.animalGateBlockers[kind];if(gate){const index=this.blockers.indexOf(gate);if(index>=0)this.blockers.splice(index,1);delete this.animalGateBlockers[kind];}}
     if(_time>=this.nextHudRefresh){this.nextHudRefresh=_time+500;this.updateCountdown(Date.now());this.updateHoveredCrop(undefined);this.syncAnimalViews();this.updateFishingHud();}
     if(_time>=this.nextCropRefresh){
