@@ -86,7 +86,7 @@ export class FarmScene extends Phaser.Scene {
   private coopHeartbeat:number|undefined;
   private coopId='';
   private coopName='';
-  private peerTargets=new Map<string,{x:number;y:number;at:number;moving:boolean;fishing:boolean;wing:WingId|null}>();
+  private peerTargets=new Map<string,{x:number;y:number;fishing:boolean;wing:WingId|null}>();
   private peers=new Map<string,Phaser.GameObjects.Sprite>();
   private peerLabels=new Map<string,Phaser.GameObjects.Text>();
   private coopActBusy=false;
@@ -309,14 +309,24 @@ export class FarmScene extends Phaser.Scene {
     }).catch(console.error);
   }
 
-  private async openStaffPanel():Promise<void>{
-    if(!supabase||!this.staff||this.coopGuest||this.observingId)return;
+  private staffTargetAt(x:number,y:number):string|undefined {
+    if(this.observingId&&this.observedSprite?.getBounds().contains(x,y))return this.observingId;
+    let frontmost: {id:string;depth:number}|undefined;
+    for(const [id,sprite] of this.peers){
+      if(!sprite.visible||!sprite.getBounds().contains(x,y))continue;
+      if(!frontmost||sprite.depth>frontmost.depth)frontmost={id,depth:sprite.depth};
+    }
+    return frontmost?.id;
+  }
+
+  private async openStaffPanel(playerId?:string):Promise<void>{
+    if(!supabase||!this.staff||(this.observingId&&playerId!==this.observingId))return;
     const client=supabase,panel=document.querySelector<HTMLElement>('#shop-panel')!,content=document.querySelector<HTMLElement>('#shop-content')!;
     this.activePanel=null;panel.hidden=false;panel.dataset.mode='staff';
     document.querySelector('#shop-title')!.textContent='ผู้ดูแลผู้เล่นออนไลน์';
     document.querySelector<HTMLButtonElement>('#shop-close')!.onclick=()=>{panel.hidden=true;};
     content.textContent='กำลังโหลดผู้เล่นออนไลน์…';
-    const {data,error}=await client.rpc('farm_observe');
+    const {data,error}=await client.rpc('farm_observe',playerId?{target:playerId}:undefined);
     if(panel.hidden||panel.dataset.mode!=='staff')return;
     content.replaceChildren();
     if(error){content.textContent=error.message;return;}
@@ -325,11 +335,13 @@ export class FarmScene extends Phaser.Scene {
     const select=document.createElement('select');
     for(const target of online)select.add(new Option(target.name,target.id));
     select.setAttribute('aria-label','ผู้เล่นออนไลน์');
+    if(playerId){select.value=playerId;select.disabled=true;}
     const info=document.createElement('p');info.setAttribute('role','status');
     const stock=document.createElement('ul');
     const refresh=async()=>{
-      const response=await client.rpc('farm_observe',{target:select.value});
-      if(panel.hidden||panel.dataset.mode!=='staff')return;
+      const targetId=select.value;
+      const response=await client.rpc('farm_observe',{target:targetId});
+      if(panel.hidden||panel.dataset.mode!=='staff'||select.value!==targetId)return;
       const row=(response.data as ObservedPlayer[]|null)?.[0];
       info.textContent=row?'เหรียญ '+(row.gold??0).toLocaleString():'ผู้เล่นไม่ได้ออนไลน์แล้ว';
       stock.replaceChildren();
@@ -341,11 +353,16 @@ export class FarmScene extends Phaser.Scene {
     const follow=document.createElement('button');follow.textContent='ติดตามแบบไม่แสดงตัว';
     follow.onclick=async()=>{
       follow.disabled=true;
+      const targetId=select.value;
       await this.flushAutoSave();
-      if(this.saveDirty||this.coopActBusy||this.fishingBusy||panel.hidden){follow.disabled=false;return;}
+      if(this.saveDirty||this.coopActBusy||this.fishingBusy||panel.hidden||panel.dataset.mode!=='staff'){follow.disabled=false;return;}
+      if(this.coopGuest){
+        await this.leaveCoop();
+        if(this.coopGuest||panel.hidden){follow.disabled=false;return;}
+      }
       await this.disconnectCoop();
       this.observationPlots=this.snapshot().plots;
-      this.observingId=select.value;
+      this.observingId=targetId;
       this.player.setVisible(false);
       this.observedSprite=this.add.sprite(this.position.x,this.position.y,'farmer',0).setOrigin(.5,1);
       this.cameras.main.startFollow(this.observedSprite,true,.14,.14);
@@ -353,7 +370,7 @@ export class FarmScene extends Phaser.Scene {
       banner.hidden=false;
       banner.querySelector('button')!.onclick=()=>this.stopObservation();
       panel.hidden=true;
-      void this.refreshObservation(select.value);
+      void this.refreshObservation(targetId);
     };
     const items=document.createElement('select');
     const choices=[
@@ -379,6 +396,7 @@ export class FarmScene extends Phaser.Scene {
       finally{buttons.forEach(button=>button.disabled=false);}
     };
     select.onchange=()=>void refresh();
+    follow.hidden=!!this.observingId;
     content.append(select,follow,info,form,stock);
     void refresh();
   }
@@ -423,8 +441,13 @@ export class FarmScene extends Phaser.Scene {
     this.input.keyboard!.on('keydown-SEVEN', () => this.selectTool('fish'));
     this.input.mouse?.disableContextMenu();
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      if(pointer.rightButtonDown()||this.isGameMenuOpen()||this.observingId)return;
+      if(pointer.rightButtonDown()||this.isGameMenuOpen())return;
       const p=this.cameras.main.getWorldPoint(pointer.x,pointer.y);
+      if(this.staff){
+        const target=this.staffTargetAt(p.x,p.y);
+        if(target){void this.openStaffPanel(target);return;}
+      }
+      if(this.observingId)return;
       if(this.houseView?.getBounds().contains(p.x,p.y)){
         if(this.farmReady&&!this.coopGuest)void this.openHousePanel();
         return;
@@ -705,25 +728,54 @@ export class FarmScene extends Phaser.Scene {
     await this.disconnectCoop();this.coopOwner=id;this.coopGuest=guest;this.coopId=await this.repository.userId();
     this.coopName=(await this.repository.accountInfo()).username;
     const channel=supabase.channel('coop-'+id);this.coopChannel=channel;
+    const playerId=this.coopId;
     channel.on('broadcast',{event:'position'},({payload})=>{
-      if(!payload||payload.id===this.coopId||typeof payload.id!=='string'||!Number.isFinite(payload.x)||!Number.isFinite(payload.y))return;
+      if(this.coopChannel!==channel||!payload||payload.id===this.coopId||typeof payload.id!=='string'||!Number.isFinite(payload.x)||!Number.isFinite(payload.y))return;
       let sprite=this.peers.get(payload.id);if(!sprite){sprite=this.add.sprite(payload.x,payload.y,'farmer',0).setOrigin(.5,1).setScale(1.5);this.peers.set(payload.id,sprite);}
       const texture=typeof payload.outfit==='string'&&payload.outfit!=='gardener-man'&&Object.hasOwn(OUTFITS,payload.outfit)?payload.outfit:'farmer';
       if(sprite.texture.key!==texture)sprite.setTexture(texture,0).setScale(isDetailedOutfit(texture)?0.75:1.5);
       let label=this.peerLabels.get(payload.id);if(!label){label=this.add.text(0,0,'',{fontSize:'12px',color:'#fff2cb',backgroundColor:'#26392c',padding:{x:4,y:2}}).setOrigin(.5,1);this.peerLabels.set(payload.id,label);}
       label.setText(typeof payload.name==='string'?payload.name.slice(0,20):'ผู้เล่น');
       const previous=this.peerTargets.get(payload.id);
-      this.peerTargets.set(payload.id,{x:Phaser.Math.Clamp(payload.x,0,MAP_WIDTH),y:Phaser.Math.Clamp(payload.y,0,MAP_HEIGHT),at:Date.now(),fishing:payload.fishing===true,wing:payload.wing==='wing02'?'wing02':payload.wing==='wing01'||payload.wing===true?'wing01':null,moving:!!previous&&(previous.x!==payload.x||previous.y!==payload.y)});
+      this.peerTargets.set(payload.id,{x:Phaser.Math.Clamp(payload.x,0,MAP_WIDTH),y:Phaser.Math.Clamp(payload.y,0,MAP_HEIGHT),fishing:payload.fishing===true,wing:payload.wing==='wing02'?'wing02':payload.wing==='wing01'||payload.wing===true?'wing01':null});
       if(!previous)sprite.setPosition(payload.x,payload.y);
     }).on('broadcast',{event:'action'},({payload})=>{if(payload?.id===this.coopId)return;const sprite=this.peers.get(payload.id);if(sprite)this.playActionMotion(sprite);if(Number.isInteger(payload.col)&&Number.isInteger(payload.row)&&this.isCropTile(payload.col,payload.row))this.playToolFx(payload.tool,payload.col,payload.row);})
-      .on('broadcast',{event:'leave'},({payload})=>{this.peers.get(payload.id)?.destroy();this.peers.delete(payload.id);this.peerLabels.get(payload.id)?.destroy();this.peerLabels.delete(payload.id);this.peerTargets.delete(payload.id);this.removePeerWings(payload.id);this.removeFishingLine(payload.id);})
+      .on('broadcast',{event:'leave'},({payload})=>{
+        if(this.coopChannel===channel&&typeof payload?.id==='string'&&!this.hasCoopPresence(channel,payload.id))this.removeCoopPeer(payload.id);
+      })
+      .on('presence',{event:'leave'},({leftPresences})=>{
+        // Presence listeners run while the channel is applying its diff.
+        queueMicrotask(()=>{
+          if(this.coopChannel!==channel)return;
+          for(const presence of leftPresences){
+            const id=presence.playerId;
+            if(typeof id==='string'&&id!==playerId&&!this.hasCoopPresence(channel,id))this.removeCoopPeer(id);
+          }
+        });
+      })
       .on('postgres_changes',{event:'UPDATE',schema:'public',table:'farms',filter:'owner_id=eq.'+id},({new:row})=>{if(this.coopGuest&&row.snapshot)this.applyGuestSnapshot(row.snapshot as FarmSnapshot);})
-      .subscribe();
+      .subscribe(status=>{
+        if(status==='SUBSCRIBED'&&this.coopChannel===channel)void channel.track({playerId});
+      });
     if(!guest){
       void supabase.rpc('coop_touch').then(({error})=>{if(error)console.error(error);});
       this.coopHeartbeat=window.setInterval(()=>{void supabase!.rpc('coop_touch').then(({error})=>{if(error)console.error(error);});},10000);}
     if(guest)this.coopHeartbeat=window.setInterval(()=>{void (async()=>{const {error}=await supabase!.rpc('coop_join',{target:id});if(error&&this.coopGuest&&/Room closed|Friends only|Room full/.test(error.message))await this.leaveCoop();})().catch(console.error);},10000);
   }
+  private hasCoopPresence(channel:NonNullable<typeof this.coopChannel>,id:string):boolean {
+    return Object.values(channel.presenceState<{playerId?:string}>()).some(sessions=>sessions.some(session=>session.playerId===id));
+  }
+
+  private removeCoopPeer(id:string):void {
+    this.peers.get(id)?.destroy();
+    this.peerLabels.get(id)?.destroy();
+    this.peers.delete(id);
+    this.peerLabels.delete(id);
+    this.peerTargets.delete(id);
+    this.removePeerWings(id);
+    this.removeFishingLine(id);
+  }
+
   private async disconnectCoop():Promise<void>{
     this.cropDrag=null;
     this.cropQueue=[];
@@ -1708,7 +1760,6 @@ export class FarmScene extends Phaser.Scene {
     }
     for(const [id,target] of this.peerTargets){
       const sprite=this.peers.get(id);if(!sprite)continue;
-      if(Date.now()-target.at>15000){sprite.destroy();this.peers.delete(id);this.peerLabels.get(id)?.destroy();this.peerLabels.delete(id);this.peerTargets.delete(id);this.removePeerWings(id);this.removeFishingLine(id);continue;}
       const dx=target.x-sprite.x,dy=target.y-sprite.y,blend=1-Math.exp(-Math.min(delta,40)/90);
       sprite.x+=dx*blend;sprite.y+=dy*blend;sprite.setDepth(sprite.y);
       this.peerLabels.get(id)?.setPosition(sprite.x,sprite.y-sprite.displayHeight-4).setDepth(sprite.y+2);
