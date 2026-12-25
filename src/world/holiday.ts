@@ -43,7 +43,7 @@ export class HolidayEffects {
       entry={hat:this.scene.add.image(0,0,SANTA_HAT).setOrigin(.5,.86).setScale(1.14),snow:this.scene.add.graphics()};
       this.hats.set(id,entry);
     }
-    const x=sprite.x,y=sprite.y-sprite.displayHeight*.80;
+    const x=sprite.x+3,y=sprite.y-sprite.displayHeight*.80;
     entry.hat.setPosition(x,y).setDepth(sprite.depth+.14);
     entry.snow.clear().setPosition(x,y-8).setDepth(sprite.depth+.12);
     const pulse=.12+Math.sin(time/290)*.035;
