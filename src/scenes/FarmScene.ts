@@ -144,12 +144,14 @@ export class FarmScene extends Phaser.Scene {
   private async doFishing(action:'cast'|'reel'|'rod'|'bait'|'coupon'):Promise<void>{
     if(!supabase||!this.farmReady||this.observingId||this.fishingBusy||this.coopActBusy)return;
     this.fishingBusy=true;
+    let ownsActionLock=false;
     try{
       if((action==='cast'||action==='reel')&&!this.nearFishingWater())throw new Error('เดินไปใกล้ขอบบ่อน้ำก่อน');
       this.scheduleAutoSave();
       await this.flushAutoSave();
-      if(this.saveDirty||this.coopActBusy)throw new Error('กำลังบันทึก กรุณาลองใหม่');
+      if(this.saveDirty||this.coopActBusy||this.observingId)throw new Error('กำลังบันทึก กรุณาลองใหม่');
       this.coopActBusy=true;
+      ownsActionLock=true;
       const {data,error}=await supabase.rpc('farm_fishing',{action,spot_x:Math.round(this.position.x),spot_y:Math.round(this.position.y)});
       if(error)throw error;
       const result=data as {state:FarmSnapshot;reward:string|null;waitMs:number};
@@ -168,7 +170,7 @@ export class FarmScene extends Phaser.Scene {
       this.refreshHud();
       if(this.activePanel)this.showPanelFeedback(this.farm.message);
     }finally{
-      this.coopActBusy=false;
+      if(ownsActionLock)this.coopActBusy=false;
       this.fishingBusy=false;
       if(this.saveDirty)this.scheduleAutoSave();
     }
@@ -263,7 +265,11 @@ export class FarmScene extends Phaser.Scene {
     if(this.observationPlots)this.applySharedPlots(this.observationPlots);
     this.observationPlots=undefined;
     document.querySelector<HTMLElement>('#staff-follow')!.hidden=true;
-    void this.repository.ownRoom().then(room=>{if(room&&!this.observingId&&!this.coopOwner)return this.connectCoop(room,false);}).catch(console.error);
+    void Promise.all([this.repository.ownRoom(),this.repository.load()]).then(async ([room,state])=>{
+      if(this.observingId||this.coopOwner)return;
+      if(state&&!this.saveDirty)this.applySharedPlots(state.plots);
+      if(room)await this.connectCoop(room,false);
+    }).catch(console.error);
   }
 
   private async openStaffPanel():Promise<void>{
@@ -299,7 +305,7 @@ export class FarmScene extends Phaser.Scene {
     follow.onclick=async()=>{
       follow.disabled=true;
       await this.flushAutoSave();
-      if(this.saveDirty||this.coopActBusy||panel.hidden){follow.disabled=false;return;}
+      if(this.saveDirty||this.coopActBusy||this.fishingBusy||panel.hidden){follow.disabled=false;return;}
       await this.disconnectCoop();
       this.observationPlots=this.snapshot().plots;
       this.observingId=select.value;
@@ -418,7 +424,7 @@ export class FarmScene extends Phaser.Scene {
       }
       if(isEditing(event.target)||isEditing(document.activeElement)){resetKeyboard();event.stopPropagation();return;}
       if(event.type!=='keydown'||event.repeat||event.isComposing||event.ctrlKey||event.altKey||event.metaKey||
-        !this.farmReady||this.coopActBusy||this.isGameMenuOpen())return;
+        !this.farmReady||this.coopActBusy||this.observingId||this.isGameMenuOpen())return;
       if(event.code==='KeyE'){this.fishWithKey();return;}
       if(event.code==='KeyG'){event.preventDefault();this.showLeaderboard();return;}
       const mode=event.code==='KeyT'?'inventory':event.code==='KeyB'?'shop':null;
