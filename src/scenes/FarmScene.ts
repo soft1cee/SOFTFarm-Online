@@ -83,12 +83,13 @@ export class FarmScene extends Phaser.Scene {
   private coopHeartbeat:number|undefined;
   private coopId='';
   private coopName='';
-  private peerTargets=new Map<string,{x:number;y:number;at:number;moving:boolean}>();
+  private peerTargets=new Map<string,{x:number;y:number;at:number;moving:boolean;wing:boolean}>();
   private peers=new Map<string,Phaser.GameObjects.Sprite>();
   private peerLabels=new Map<string,Phaser.GameObjects.Text>();
   private coopActBusy=false;
   private houseLevel=1;
   private wingEquipped=false;
+  private peerWings=new Map<string,[Phaser.GameObjects.Graphics,Phaser.GameObjects.Graphics]>();
   private wingLayers?: [Phaser.GameObjects.Graphics,Phaser.GameObjects.Graphics];
   private outfit:Outfit='gardener-man';
   private unlockedOutfits:string[]=[];
@@ -404,10 +405,10 @@ export class FarmScene extends Phaser.Scene {
       let label=this.peerLabels.get(payload.id);if(!label){label=this.add.text(0,0,'',{fontSize:'12px',color:'#fff2cb',backgroundColor:'#26392c',padding:{x:4,y:2}}).setOrigin(.5,1);this.peerLabels.set(payload.id,label);}
       label.setText(typeof payload.name==='string'?payload.name.slice(0,20):'ผู้เล่น');
       const previous=this.peerTargets.get(payload.id);
-      this.peerTargets.set(payload.id,{x:Phaser.Math.Clamp(payload.x,0,MAP_WIDTH),y:Phaser.Math.Clamp(payload.y,0,MAP_HEIGHT),at:Date.now(),moving:!!previous&&(previous.x!==payload.x||previous.y!==payload.y)});
+      this.peerTargets.set(payload.id,{x:Phaser.Math.Clamp(payload.x,0,MAP_WIDTH),y:Phaser.Math.Clamp(payload.y,0,MAP_HEIGHT),at:Date.now(),wing:payload.wing===true,moving:!!previous&&(previous.x!==payload.x||previous.y!==payload.y)});
       if(!previous)sprite.setPosition(payload.x,payload.y);
     }).on('broadcast',{event:'action'},({payload})=>{if(payload?.id===this.coopId)return;const sprite=this.peers.get(payload.id);if(sprite)this.playActionMotion(sprite);if(Number.isInteger(payload.col)&&Number.isInteger(payload.row)&&this.isCropTile(payload.col,payload.row))this.playToolFx(payload.tool,payload.col,payload.row);})
-      .on('broadcast',{event:'leave'},({payload})=>{this.peers.get(payload.id)?.destroy();this.peers.delete(payload.id);this.peerLabels.get(payload.id)?.destroy();this.peerLabels.delete(payload.id);this.peerTargets.delete(payload.id);})
+      .on('broadcast',{event:'leave'},({payload})=>{this.peers.get(payload.id)?.destroy();this.peers.delete(payload.id);this.peerLabels.get(payload.id)?.destroy();this.peerLabels.delete(payload.id);this.peerTargets.delete(payload.id);this.removePeerWings(payload.id);})
       .on('postgres_changes',{event:'UPDATE',schema:'public',table:'farms',filter:'owner_id=eq.'+id},({new:row})=>{if(this.coopGuest&&row.snapshot)this.applyGuestSnapshot(row.snapshot as FarmSnapshot);})
       .subscribe();
     if(!guest){
@@ -423,6 +424,7 @@ export class FarmScene extends Phaser.Scene {
     if(this.coopChannel){const ch=this.coopChannel;void ch.send({type:'broadcast',event:'leave',payload:{id:this.coopId}});this.coopChannel=null;void supabase?.removeChannel(ch);}
     document.querySelector<HTMLElement>('#coop-growth-bonus')!.hidden=true;
     this.coopOwner=null;for(const sprite of this.peers.values())sprite.destroy();this.peers.clear();for(const label of this.peerLabels.values())label.destroy();this.peerLabels.clear();this.peerTargets.clear();
+    for(const id of this.peerWings.keys())this.removePeerWings(id);
     document.querySelector<HTMLElement>('#coop-location')!.hidden=true;
   }
   private async leaveCoop():Promise<void>{
@@ -531,13 +533,15 @@ export class FarmScene extends Phaser.Scene {
     }catch(error){this.farm.message=String((error as {message?:string}).message??error);this.refreshHud();}
     finally{this.coopActBusy=false;if(this.saveDirty)this.scheduleAutoSave();}
   }
-  private animateWing(time:number):void {
-    const visible=this.wingEquipped && this.farm.productCount('wing01')>0;
-    if(!visible){
-      this.wingLayers?.forEach(layer=>layer.setVisible(false));
-      return;
-    }
-    if(!this.wingLayers){
+  private removePeerWings(id:string):void {
+    this.peerWings.get(id)?.forEach(layer=>layer.destroy());
+    this.peerWings.delete(id);
+  }
+
+  private animateWing(time:number, sprite:Phaser.GameObjects.Sprite,
+    layers?:[Phaser.GameObjects.Graphics,Phaser.GameObjects.Graphics]
+  ):[Phaser.GameObjects.Graphics,Phaser.GameObjects.Graphics] {
+    if(!layers){
       const draw=()=>{
         const wing=this.add.graphics();
         const polygon=(color:number,alpha:number,points:number[][])=>{
@@ -559,16 +563,17 @@ export class FarmScene extends Phaser.Scene {
         wing.fillRect(32,-13,2,2).fillRect(26,-5,2,1).fillRect(16,6,2,1);
         return wing;
       };
-      this.wingLayers=[draw(),draw()];
+      layers=[draw(),draw()];
     }
-    const backY=this.player.y-this.player.displayHeight*0.5-3;
-    const wingSpacing=this.player.displayWidth*0.24;
-    this.wingLayers.forEach((wing,index)=>{
+    const backY=sprite.y-sprite.displayHeight*0.5-3;
+    const wingSpacing=sprite.displayWidth*0.24;
+    layers.forEach((wing,index)=>{
       const side=index===0?-1:1,beat=Math.sin(time/170);
-      wing.setVisible(true).setPosition(this.player.x+side*wingSpacing,backY)
-        .setDepth(this.player.depth-0.1).setScale(side*(0.85+0.12*beat),0.91)
+      wing.setVisible(true).setPosition(sprite.x+side*wingSpacing,backY)
+        .setDepth(sprite.depth-0.1).setScale(side*(0.85+0.12*beat),0.91)
         .setRotation(side*(0.10+0.18*beat)).setAlpha(0.84+0.12*Math.sin(time/280));
     });
+    return layers;
   }
 
   private applyOutfit(outfit:Outfit):void{
@@ -1130,7 +1135,9 @@ export class FarmScene extends Phaser.Scene {
     this.player=this.add.sprite(this.position.x,this.position.y,'farmer',0).setOrigin(.5,1).setScale(1.5).setDepth(this.position.y);
   }
   update(_time: number, delta: number): void {
-    this.animateWing(_time);
+    const wingVisible=this.wingEquipped && this.farm.productCount('wing01')>0;
+    if(wingVisible)this.wingLayers=this.animateWing(_time,this.player,this.wingLayers);
+    else this.wingLayers?.forEach(layer=>layer.setVisible(false));
     this.winterEffect(Date.now());
     this.lighting(Date.now());
     if(_time>=this.coopBonusPoll){
@@ -1164,12 +1171,14 @@ export class FarmScene extends Phaser.Scene {
     }
     for(const [id,target] of this.peerTargets){
       const sprite=this.peers.get(id);if(!sprite)continue;
-      if(Date.now()-target.at>15000){sprite.destroy();this.peers.delete(id);this.peerLabels.get(id)?.destroy();this.peerLabels.delete(id);this.peerTargets.delete(id);continue;}
+      if(Date.now()-target.at>15000){sprite.destroy();this.peers.delete(id);this.peerLabels.get(id)?.destroy();this.peerLabels.delete(id);this.peerTargets.delete(id);this.removePeerWings(id);continue;}
       const dx=target.x-sprite.x,dy=target.y-sprite.y,blend=1-Math.exp(-Math.min(delta,40)/90);
       sprite.x+=dx*blend;sprite.y+=dy*blend;sprite.setDepth(sprite.y);
       this.peerLabels.get(id)?.setPosition(sprite.x,sprite.y-sprite.displayHeight-4).setDepth(sprite.y+2);
       const moving=Math.abs(dx)+Math.abs(dy)>1;
       const direction=Math.abs(dx)>Math.abs(dy)?(dx<0?2:1):(dy<0?3:0);
+      if(target.wing)this.peerWings.set(id,this.animateWing(_time,sprite,this.peerWings.get(id)));
+      else this.removePeerWings(id);
       sprite.setFrame(direction*3+(moving?1+Math.floor(_time/160)%2:0));
     }
     const blocked=this.isGameMenuOpen();
@@ -1177,7 +1186,7 @@ export class FarmScene extends Phaser.Scene {
       this.menuBlocked=blocked;this.input.keyboard?.resetKeys();this.touchPointers.clear();this.touchAxes={x:0,y:0};
       if(this.input.keyboard){this.input.keyboard.enabled=true;this.input.keyboard.manager.preventDefault=false;}
     }
-    if(this.coopChannel&&_time-this.coopLastPosition>=120){this.coopLastPosition=_time;void this.coopChannel.send({type:'broadcast',event:'position',payload:{id:this.coopId,name:this.coopName,outfit:this.player.texture.key==='farmer'?'gardener-man':this.player.texture.key,x:this.position.x,y:this.position.y}});}
+    if(this.coopChannel&&_time-this.coopLastPosition>=120){this.coopLastPosition=_time;void this.coopChannel.send({type:'broadcast',event:'position',payload:{id:this.coopId,name:this.coopName,wing:wingVisible,outfit:this.player.texture.key==='farmer'?'gardener-man':this.player.texture.key,x:this.position.x,y:this.position.y}});}
     for(const kind of ['chicken','pig','cow'] as const)if(this.management.animalZonesUnlocked[kind]){if(this.animalLocks[kind]){this.animalLocks[kind]!.destroy();delete this.animalLocks[kind];}this.animalGateViews[kind]?.destroy();delete this.animalGateViews[kind];const gate=this.animalGateBlockers[kind];if(gate){const index=this.blockers.indexOf(gate);if(index>=0)this.blockers.splice(index,1);delete this.animalGateBlockers[kind];}}
     if(_time>=this.nextHudRefresh){this.nextHudRefresh=_time+500;this.updateCountdown(Date.now());this.updateHoveredCrop(undefined);this.syncAnimalViews();}
     if(_time>=this.nextCropRefresh){
