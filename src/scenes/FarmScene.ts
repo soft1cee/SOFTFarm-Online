@@ -9,7 +9,7 @@ import { landscape, oak, daylight } from '../world/landscape';
 import Phaser from 'phaser';
 import { MAP_COLUMNS, MAP_HEIGHT, MAP_ROWS, MAP_WIDTH, TILE_SIZE, tileToWorld, worldToTile } from '../world/topDown';
 import { move, type Rect } from '../simulation/movement';
-import { CROPS, HOES, SEEDS, FarmingState, cropName, type CropStage, type Tool } from '../simulation/farming';
+import { CROPS, HOES, SEEDS, FarmingState, growthRate, cropName, type CropStage, type Tool } from '../simulation/farming';
 import { FarmManagement, type AnimalKind } from '../simulation/management';
 import { FarmRepository, type FarmSnapshot } from '../services/farmRepository';
 import { supabase } from '../services/supabase';
@@ -396,13 +396,14 @@ export class FarmScene extends Phaser.Scene {
       .subscribe();
     if(!guest){
       void supabase.rpc('coop_touch').then(({error})=>{if(error)console.error(error);});
-      this.coopHeartbeat=window.setInterval(()=>{void supabase!.rpc('coop_touch');},10000);}
-    if(guest)this.coopHeartbeat=window.setInterval(()=>{void (async()=>{const {error}=await supabase!.rpc('coop_join',{target:id});if(error&&this.coopGuest&&/Room closed|Friends only/.test(error.message))await this.leaveCoop();})().catch(console.error);},10000);
+      this.coopHeartbeat=window.setInterval(()=>{void supabase!.rpc('coop_touch').then(({error})=>{if(error)console.error(error);});},10000);}
+    if(guest)this.coopHeartbeat=window.setInterval(()=>{void (async()=>{const {error}=await supabase!.rpc('coop_join',{target:id});if(error&&this.coopGuest&&/Room closed|Friends only|Room full/.test(error.message))await this.leaveCoop();})().catch(console.error);},10000);
   }
   private async disconnectCoop():Promise<void>{
     if(this.coopHeartbeat!==undefined)window.clearInterval(this.coopHeartbeat);this.coopHeartbeat=undefined;
     const previous=this.coopOwner;if(previous&&this.coopGuest)void this.repository.leaveRoom(previous).catch(console.error);
     if(this.coopChannel){const ch=this.coopChannel;void ch.send({type:'broadcast',event:'leave',payload:{id:this.coopId}});this.coopChannel=null;void supabase?.removeChannel(ch);}
+    document.querySelector<HTMLElement>('#coop-growth-bonus')!.hidden=true;
     this.coopOwner=null;for(const sprite of this.peers.values())sprite.destroy();this.peers.clear();for(const label of this.peerLabels.values())label.destroy();this.peerLabels.clear();this.peerTargets.clear();
     document.querySelector<HTMLElement>('#coop-location')!.hidden=true;
   }
@@ -488,7 +489,7 @@ export class FarmScene extends Phaser.Scene {
     const growing=[...this.farm.plots.values()].filter(plot=>plot.plantedAt!==null);
     if(!growing.length){label.textContent='ไม่มีพืชกำลังโต';return;}
     if(growing.some(plot=>plot.wateredAt===null)){label.textContent='มีพืชรดน้ำเพื่อเริ่มเวลา';return;}
-    const remaining=Math.min(...growing.map(plot=>Math.max(0,this.farm.seedVariant(plot.cropId!,plot.cropLevel!).growthMs/(plot.growthRate===1.2?1.2:1)-(now-plot.wateredAt!))));
+    const remaining=Math.min(...growing.map(plot=>Math.max(0,this.farm.seedVariant(plot.cropId!,plot.cropLevel!).growthMs/growthRate(plot)-(now-plot.wateredAt!))));
     label.textContent=remaining===0?'พร้อมเก็บเกี่ยว':`โตใน ${Math.ceil(remaining/1000)} วิ`;
   }
   private itemArt(id:string):string{return `<svg class="item-art" role="img" aria-label="${id}"><use href="/assets/item-art.svg#${id}"></use></svg>`;}
@@ -803,7 +804,7 @@ export class FarmScene extends Phaser.Scene {
     if(!this.hoveredPlot)return;
     const tooltip=document.querySelector<HTMLElement>('#crop-tooltip'),plot=this.farm.get(this.hoveredPlot.col,this.hoveredPlot.row);if(!tooltip||!plot?.cropId||!plot.cropLevel||plot.plantedAt===null){if(tooltip)tooltip.hidden=true;this.hoveredPlot=null;return;}
     const seed=this.farm.seedVariant(plot.cropId,plot.cropLevel),stage=this.farm.stage(plot,now);let progress='ยังไม่รดน้ำ';
-    if(plot.wateredAt!==null){const remaining=Math.max(0,seed.growthMs/(plot.growthRate===1.2?1.2:1)-(now-plot.wateredAt));progress=remaining===0?'พร้อมเก็บเกี่ยว':`โตใน ${this.formatDuration(remaining)}`;}
+    if(plot.wateredAt!==null){const remaining=Math.max(0,seed.growthMs/growthRate(plot)-(now-plot.wateredAt));progress=remaining===0?'พร้อมเก็บเกี่ยว':`โตใน ${this.formatDuration(remaining)}`;}
     tooltip.innerHTML=`<b>🌱 ${cropName(plot.cropId)} · Lv.${plot.cropLevel}</b><span>${stage==='ready'?'พร้อมเก็บเกี่ยว':`กำลังเติบโต · ${progress}`}</span>`;
     const owner=plot.plantedBy??(this.coopGuest?this.coopOwner:null);
     if(owner&&owner!==(this.accountId??this.coopId)){

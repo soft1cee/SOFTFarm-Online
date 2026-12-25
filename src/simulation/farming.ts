@@ -45,6 +45,11 @@ export const seedVariant = (cropId: CropId, level: number, catalog: CropRuntimeC
 };
 export const cropName = (cropId: CropId): string => CROPS.find(c => c.id === cropId)!.name;
 
+// Crops watered before the six-player update retain their saved rate.
+export function growthRate(plot: Plot): number {
+  return plot.growthRate === 1.3 || plot.growthRate === 1.2 ? plot.growthRate : 1;
+}
+
 export class FarmingState {
   readonly plots = new Map<string, Plot>();
   readonly inventory: Inventory = { seeds: { 'potato-lv1': 6 }, harvest: {} };
@@ -69,7 +74,7 @@ export class FarmingState {
   }
   stage(plot: Plot, now: number): CropStage | null {
     if (plot.plantedAt === null || plot.wateredAt === null || !plot.cropId || !plot.cropLevel) return plot.plantedAt === null ? null : 'seed';
-    const elapsed = now - plot.wateredAt, duration = this.seedVariant(plot.cropId, plot.cropLevel).growthMs/(plot.growthRate===1.2?1.2:1);
+    const elapsed = now - plot.wateredAt, duration = this.seedVariant(plot.cropId, plot.cropLevel).growthMs/growthRate(plot);
     if (elapsed >= duration) return 'ready';
     if (elapsed >= duration * .55) return 'growing';
     if (elapsed >= duration * .2) return 'sprout';
