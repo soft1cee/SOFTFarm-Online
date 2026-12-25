@@ -45,9 +45,9 @@ export const seedVariant = (cropId: CropId, level: number, catalog: CropRuntimeC
 };
 export const cropName = (cropId: CropId): string => CROPS.find(c => c.id === cropId)!.name;
 
-// Crops watered before the six-player update retain their saved rate.
+// Crops watered before the tier update retain their saved rate.
 export function growthRate(plot: Plot): number {
-  return plot.growthRate === 1.3 || plot.growthRate === 1.2 ? plot.growthRate : 1;
+  return plot.growthRate === 1.3 || plot.growthRate === 1.25 || plot.growthRate === 1.2 ? plot.growthRate : 1;
 }
 
 export class FarmingState {

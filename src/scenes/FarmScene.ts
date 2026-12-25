@@ -1020,8 +1020,10 @@ export class FarmScene extends Phaser.Scene {
       this.coopBonusPoll=_time+2500;
       const room=this.coopOwner, badge=document.querySelector<HTMLElement>('#coop-growth-bonus')!;
       if(!room||!supabase)badge.hidden=true;
-      else void supabase.rpc('coop_growth_bonus',{target:room}).then(({data,error})=>{
-        if(this.coopOwner===room)badge.hidden=!!error||data!==true;
+      else void supabase.rpc('coop_growth_percent',{target:room}).then(({data,error})=>{
+        if(this.coopOwner!==room)return;
+        badge.hidden=!!error || (data!==20 && data!==25);
+        if(!badge.hidden)badge.textContent=`🌱 Co-op · พืชโตเร็วขึ้น ${data}%`;
       });
     }
     const animals=this.coopGuest?this.guestAnimals:this.management.animals;
