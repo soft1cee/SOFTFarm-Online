@@ -1,5 +1,6 @@
 import { HOES, SEEDS, type FarmingState, type Inventory, type HoeId, type SeedVariant } from './farming';
 export type AnimalKind = 'chicken' | 'pig' | 'cow';
+export const ANIMAL_ZONE_PRICES: Record<AnimalKind, number> = { chicken: 5000, pig: 20000, cow: 50000 };
 export interface AnimalSetting { price:number; productionMinutes:number; sellPrice:number; feedCropCost:number }
 export type AnimalSettings = Record<AnimalKind,AnimalSetting>;
 export const DEFAULT_ANIMAL_SETTINGS:AnimalSettings={chicken:{price:100,productionMinutes:0.5,sellPrice:25,feedCropCost:5},pig:{price:300,productionMinutes:0.5,sellPrice:80,feedCropCost:5},cow:{price:180,productionMinutes:0.5,sellPrice:45,feedCropCost:5}};
@@ -17,7 +18,9 @@ export class FarmManagement {
   message = 'ซื้อสัตว์หรือเริ่มผลิตขนมปัง';
   unlockAnimalZone(kind:AnimalKind, houseLevel:number):boolean{
     if(this.animalZonesUnlocked[kind])return true;
-    if(houseLevel<2){this.message='ต้องอัปเกรดบ้านเป็นขั้น 2 ก่อนปลดล็อกโซนเลี้ยงสัตว์';return false;}if(this.gold<50000){this.message='ต้องมี 50,000 เหรียญเพื่อปลดล็อกโซนนี้';return false;}this.gold-=50000;this.animalZonesUnlocked[kind]=true;this.message=`ปลดล็อกเล้า${kind==='chicken'?'ไก่':kind==='pig'?'หมู':'วัว'}แล้ว`;return true;}
+    if(houseLevel<2){this.message='ต้องอัปเกรดบ้านเป็นขั้น 2 ก่อนปลดล็อกโซนเลี้ยงสัตว์';return false;}
+    const price=ANIMAL_ZONE_PRICES[kind];
+    if(this.gold<price){this.message=`ต้องมี ${price.toLocaleString('en-US')} เหรียญเพื่อปลดล็อกโซนนี้`;return false;}this.gold-=price;this.animalZonesUnlocked[kind]=true;this.message=`ปลดล็อกเล้า${kind==='chicken'?'ไก่':kind==='pig'?'หมู':'วัว'}แล้ว`;return true;}
   makeFeed(inventory:Inventory,kind:AnimalKind):boolean{const crop=kind==='chicken'?'potato':kind==='pig'?'carrot':'turnip';const cost=this.animalSettings[kind].feedCropCost;if((inventory.harvest[crop]??0)<cost){this.message=`อาหารสัตว์ใช้ผลผลิต${crop} จำนวน ${cost} ชิ้น`;return false;}inventory.harvest[crop]-=cost;const feed=`${kind}-feed`;inventory.harvest[feed]=(inventory.harvest[feed]??0)+1;this.message=`ผลิตอาหาร${kind==='chicken'?'ไก่':kind==='pig'?'หมู':'วัว'} 1 ถุงแล้ว`;return true;}
   buyAnimal(kind: AnimalKind, _inventory: Inventory, now: number): boolean {
     if(!this.animalZonesUnlocked[kind]){this.message='ปลดล็อกเล้าของสัตว์ชนิดนี้ก่อน';return false;}
