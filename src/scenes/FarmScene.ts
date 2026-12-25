@@ -540,26 +540,31 @@ export class FarmScene extends Phaser.Scene {
     if(!this.wingLayers){
       const draw=()=>{
         const wing=this.add.graphics();
-        // Rounded, stepped feathers give the original silhouette a pixel-art edge.
-        for(let i=0;i<5;i++){
-          const x=7+i*3,y=-3-i*2,w=19+i*3;
-          wing.fillStyle(0x75cfff,0.14).fillRect(x-3,y-3,w+6,10);
+        const polygon=(color:number,alpha:number,points:number[][])=>{
+          wing.fillStyle(color,alpha);
+          wing.fillPoints(points.map(([x,y])=>({x,y})),true);
+        };
+        polygon(0x70bfff,0.24,[[0,4],[9,-7],[25,-16],[43,-31],[49,-31],[48,-15],[41,0],[28,15],[14,19],[2,12]]);
+        const tips=[[44,-27],[43,-16],[38,-6],[31,4],[24,11]];
+        for(const [x,y] of tips){
+          polygon(0x263d6c,1,[[4,3],[x-9,y+1],[x-3,y],[x,y-3],[x+1,y+4],[x-3,y+10],[x-8,y+12],[9,15]]);
+          polygon(0x79a2ce,1,[[7,4],[x-8,y+3],[x-2,y],[x-1,y+4],[x-5,y+9],[10,13]]);
+          polygon(0xc4e4f9,1,[[8,4],[x-7,y+4],[x-2,y+1],[x-3,y+5],[x-8,y+8],[10,10]]);
+          polygon(0xf2faff,1,[[12,4],[x-9,y+4],[x-4,y+2],[x-7,y+5],[14,7]]);
         }
-        for(let i=4;i>=0;i--){
-          const x=5+i*3,y=9-i*5,w=17+i*4;
-          wing.fillStyle(0x315680).fillRect(x,y,w,7);
-          wing.fillStyle(0xa1d7ff).fillRect(x+1,y+1,w-2,5);
-          wing.fillStyle(0xf2fbff).fillRect(x+3,y+1,w-6,2);
-        }
-        wing.fillStyle(0xc3ecff).fillRect(2,-1,13,9);
+        polygon(0x52799e,1,[[1,0],[8,-5],[17,-6],[24,-9],[25,-4],[21,3],[15,8],[8,9],[2,6]]);
+        polygon(0xdfedf9,1,[[2,0],[8,-4],[16,-5],[23,-8],[21,-2],[15,2],[8,5],[3,4]]);
+        polygon(0xffffff,0.9,[[5,-1],[10,-4],[18,-5],[14,-2],[8,1]]);
+        wing.fillStyle(0xe5faff,0.82);
+        wing.fillRect(32,-13,2,2).fillRect(26,-5,2,1).fillRect(16,6,2,1);
         return wing;
       };
       this.wingLayers=[draw(),draw()];
     }
     this.wingLayers.forEach((wing,index)=>{
       const side=index===0?-1:1,beat=Math.sin(time/170);
-      wing.setVisible(true).setPosition(this.player.x+side*3,this.player.y-20)
-        .setDepth(this.player.depth-0.1).setScale(side*(0.73+0.12*beat),0.8)
+      wing.setVisible(true).setPosition(this.player.x+side*3,this.player.y-27)
+        .setDepth(this.player.depth-0.1).setScale(side*(0.85+0.12*beat),0.91)
         .setRotation(side*(0.10+0.18*beat)).setAlpha(0.84+0.12*Math.sin(time/280));
     });
   }
