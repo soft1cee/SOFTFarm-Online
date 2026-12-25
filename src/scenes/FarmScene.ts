@@ -74,6 +74,9 @@ export class FarmScene extends Phaser.Scene {
   private coopChannel:ReturnType<NonNullable<typeof supabase>['channel']>|null=null;
   private resetToken?:string;
   private adminRevision=0;
+  private waterDrag: { id:number;x:number;y:number;seen:Set<string> } | null=null;
+  private waterQueue: Array<{x:number;y:number}>=[];
+  private drainingWater=false;
   private coopBonusPoll=0;
   private accountId?:string;
   private cropOwnerNames=new Map<string,string>();
@@ -126,9 +129,20 @@ export class FarmScene extends Phaser.Scene {
         if(this.farmReady&&!this.coopGuest)void this.openHousePanel();
         return;
       }
-      this.useTool(pointer);
+      if(!pointer.wasTouch && pointer.leftButtonDown() && this.farm.activeTool==='water' && this.farmReady){
+        this.waterDrag={id:pointer.id,x:p.x,y:p.y,seen:new Set()};
+        this.extendWaterDrag(pointer);
+        return;
+      }
+      void this.useTool(pointer);
     });
-    this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => this.updateHoveredCrop(pointer));
+    this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
+      this.updateHoveredCrop(pointer);
+      this.extendWaterDrag(pointer);
+    });
+    for(const event of ['pointerup','pointerupoutside','gameout']){
+      this.input.on(event,()=>{this.waterDrag=null;});
+    }
     // Capture the movement keys so arrow keys never scroll the browser, and
     // clear held keys if the tab loses focus before Phaser receives keyup.
     this.keys = this.input.keyboard!.addKeys({ up: 'W', down: 'S', left: 'A', right: 'D', up2: 'UP', down2: 'DOWN', left2: 'LEFT', right2: 'RIGHT' }, true) as Record<string, Phaser.Input.Keyboard.Key>;
@@ -399,6 +413,8 @@ export class FarmScene extends Phaser.Scene {
     if(guest)this.coopHeartbeat=window.setInterval(()=>{void (async()=>{const {error}=await supabase!.rpc('coop_join',{target:id});if(error&&this.coopGuest&&/Room closed|Friends only|Room full/.test(error.message))await this.leaveCoop();})().catch(console.error);},10000);
   }
   private async disconnectCoop():Promise<void>{
+    this.waterDrag=null;
+    this.waterQueue=[];
     if(this.coopHeartbeat!==undefined)window.clearInterval(this.coopHeartbeat);this.coopHeartbeat=undefined;
     const previous=this.coopOwner;if(previous&&this.coopGuest)void this.repository.leaveRoom(previous).catch(console.error);
     if(this.coopChannel){const ch=this.coopChannel;void ch.send({type:'broadcast',event:'leave',payload:{id:this.coopId}});this.coopChannel=null;void supabase?.removeChannel(ch);}
@@ -640,15 +656,52 @@ export class FarmScene extends Phaser.Scene {
     if(mode==='shop'&&shopTab==='tools'&&this.houseLevel>=3)void this.addThiefShopCard(panel,content);
     document.querySelector<HTMLButtonElement>('#shop-close')!.onclick=()=>{panel.hidden=true;this.activePanel=null;};
   }
-  private useTool(pointer?: Phaser.Input.Pointer): void {
+  private extendWaterDrag(pointer: Phaser.Input.Pointer): void {
+    const drag=this.waterDrag;
+    if(!drag || drag.id!==pointer.id)return;
+    if(!pointer.leftButtonDown() || this.farm.activeTool!=='water' || this.isGameMenuOpen()){
+      this.waterDrag=null;
+      return;
+    }
+    const point=this.cameras.main.getWorldPoint(pointer.x,pointer.y);
+    const dx=point.x-drag.x,dy=point.y-drag.y;
+    const steps=Math.max(1,Math.ceil(Math.hypot(dx,dy)/(TILE_SIZE/4)));
+    for(let i=0;i<=steps;i++){
+      const at={x:drag.x+dx*i/steps,y:drag.y+dy*i/steps};
+      const tile=plotAddress(at.x,at.y),key=tile.x+','+tile.y;
+      const plot=this.farm.get(tile.x,tile.y);
+      if(drag.seen.has(key) || plot?.plantedAt==null || plot.wateredAt!==null || !this.isCropTile(tile.x,tile.y))continue;
+      drag.seen.add(key);
+      this.waterQueue.push(at);
+    }
+    drag.x=point.x;
+    drag.y=point.y;
+    void this.drainWaterQueue();
+  }
+
+  private async drainWaterQueue(): Promise<void> {
+    if(this.drainingWater)return;
+    this.drainingWater=true;
+    try{
+      while(this.waterQueue.length){
+        if(this.farm.activeTool!=='water' || this.isGameMenuOpen()){
+          this.waterQueue=[];
+          break;
+        }
+        await this.useTool(undefined,this.waterQueue.shift());
+      }
+    }finally{this.drainingWater=false;}
+  }
+
+  private async useTool(pointer?: Phaser.Input.Pointer, worldPoint?: {x:number;y:number}): Promise<void> {
     if(this.isGameMenuOpen())return;
     if(!this.farmReady){this.farm.message='กำลังโหลดฟาร์ม กรุณารอสักครู่';this.refreshHud();return;}
-    const at = pointer ? this.cameras.main.getWorldPoint(pointer.x,pointer.y) : this.position;
+    const at = worldPoint ?? (pointer ? this.cameras.main.getWorldPoint(pointer.x,pointer.y) : this.position);
     if(this.farm.activeTool==='harvest'&&this.interactWithAnimal(at.x,at.y,'harvest',pointer!==undefined))return;
     if(this.coopOwner&&this.farm.activeTool!=='feed'){
       const tile=plotAddress(at.x,at.y),tool=this.farm.activeTool;
       if(!this.isCropTile(tile.x,tile.y)||!['hoe','seed','water','harvest','steal'].includes(tool))return;
-      void this.performCoopAction(this.coopOwner,tool,tile.x,tile.y);
+      await this.performCoopAction(this.coopOwner,tool,tile.x,tile.y);
       return;
     }
     const localTile=plotAddress(at.x,at.y);
