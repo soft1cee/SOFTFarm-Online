@@ -1,3 +1,4 @@
+import { growthClock } from './rain';
 export type Tool = 'hoe' | 'seed' | 'water' | 'harvest' | 'feed' | 'steal' | 'fish';
 export type CropStage = 'seed' | 'sprout' | 'growing' | 'ready';
 export type CropId = 'turnip' | 'carrot' | 'potato' | 'tomato' | 'pumpkin';
@@ -82,7 +83,7 @@ export class FarmingState {
   }
   stage(plot: Plot, now: number): CropStage | null {
     if (plot.plantedAt === null || plot.wateredAt === null || !plot.cropId || !plot.cropLevel) return plot.plantedAt === null ? null : 'seed';
-    const elapsed = now - plot.wateredAt, duration = this.seedVariant(plot.cropId, plot.cropLevel).growthMs/growthRate(plot);
+    const elapsed = growthClock(now) - growthClock(plot.wateredAt), duration = this.seedVariant(plot.cropId, plot.cropLevel).growthMs/growthRate(plot);
     if (elapsed >= duration) return 'ready';
     if (elapsed >= duration * .55) return 'growing';
     if (elapsed >= duration * .2) return 'sprout';

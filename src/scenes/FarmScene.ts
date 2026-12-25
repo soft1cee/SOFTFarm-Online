@@ -1,3 +1,5 @@
+import { growthRemaining } from '../simulation/rain';
+import { farmNature } from '../world/nature';
 import { FarmChat, CHAT_SELF } from '../ui/farmChat';
 import { openLeaderboard } from '../ui/leaderboard';
 import { FarmAudio } from '../services/farmAudio';
@@ -63,6 +65,9 @@ export class FarmScene extends Phaser.Scene {
 
   private holiday!:HolidayEffects;
   private santaHatEquipped=false;
+  private showNames=localStorage.getItem('farm.showNames')!=='off';
+  private nature!:(now:number)=>void;
+  private readonly trees:{x:number;y:number}[]=[];
   private winterEffect!: (now: number) => void;
   private lighting!:(now:number)=>void;
   private player!: Phaser.GameObjects.Sprite;
@@ -195,10 +200,12 @@ export class FarmScene extends Phaser.Scene {
       if(this.saveDirty||this.coopActBusy||this.observingId)throw new Error('กำลังบันทึก กรุณาลองใหม่');
       this.coopActBusy=true;
       ownsActionLock=true;
-      const {data,error}=await supabase.rpc('farm_fishing',{action,spot_x:Math.round(this.position.x),spot_y:Math.round(this.position.y)});
+      const auto=action==='reel'&&document.querySelector<HTMLInputElement>('#fish-auto')!.checked;
+      const {data,error}=await supabase.rpc('farm_fishing',{action:auto?'auto':action,spot_x:Math.round(this.position.x),spot_y:Math.round(this.position.y)});
       if(error)throw error;
       const result=data as {state:FarmSnapshot;reward:string|null;waitMs:number};
       this.applyAdminUpdate(result.state);
+      if(this.activePanel&&(action==='rod'||action==='bait'||action==='coupon'))this.openPanel(this.activePanel);
       this.fishingDelay=Date.now()+Math.max(350,result.waitMs+100);
       if(result.reward){
         const seed=this.farm.seedVariants().find(item=>item.id===result.reward);
@@ -250,6 +257,18 @@ export class FarmScene extends Phaser.Scene {
     line.fillStyle(0xffe2b2).fillRect(bobX-1,bobY-2,2,2);
   }
 
+  private watchFishing(signal:AbortSignal):void {
+    document.addEventListener('visibilitychange',()=>{
+      this.updateFarmAudio();
+      if(this.farmReady)this.updateFishingHud();
+    },{signal});
+    // Timers may be suspended. The server settles missed automatic rounds on resume.
+    const background=window.setInterval(()=>{
+      if(document.hidden&&this.farmReady&&this.farm.activeTool==='fish')this.updateFishingHud();
+    },1000);
+    signal.addEventListener('abort',()=>window.clearInterval(background));
+  }
+
   private updateFishingHud():void {
     const hud=document.querySelector<HTMLElement>('#fishing-hud')!;
     hud.hidden=!this.farmReady||this.farm.activeTool!=='fish'||!!this.observingId;
@@ -286,7 +305,7 @@ export class FarmScene extends Phaser.Scene {
     cast.disabled=!near||!!wait||this.fishingBusy||(this.fishingReadyAt===null&&bait<1);
     const auto=hud.querySelector<HTMLInputElement>('input')!;
     if(!near||(bait<1&&this.fishingReadyAt===null))auto.checked=false;
-    if(near&&!this.isGameMenuOpen()&&!this.fishingBusy&&now>=this.fishingDelay){
+    if(near&&!this.fishingBusy&&now>=this.fishingDelay){
       // A manually started cast also completes automatically.
       if(this.fishingReadyAt!==null&&!wait)void this.doFishing('reel');
       else if(auto.checked&&this.fishingReadyAt===null&&bait>0)void this.doFishing('cast');
@@ -522,7 +541,7 @@ export class FarmScene extends Phaser.Scene {
     };
     window.addEventListener('pointerdown',startAudio,{capture:true,signal:audioEvents.signal});
     window.addEventListener('keydown',startAudio,{capture:true,signal:audioEvents.signal});
-    document.addEventListener('visibilitychange',()=>this.updateFarmAudio(),{signal:audioEvents.signal});
+    this.watchFishing(audioEvents.signal);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{
       audioEvents.abort();
       this.stopLeaderboard?.();
@@ -531,6 +550,7 @@ export class FarmScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor('#25452e');
     this.drawGround(); this.drawDecor(); this.drawHouse(); this.createPlayer();
     this.chat=new FarmChat(this,message=>this.sendFarmChat(message));
+    this.nature=farmNature(this,this.trees);
     this.winterEffect = winter(this);
     this.holiday=new HolidayEffects(this);
     this.lighting=daylight(this,()=>this.houseView); this.lighting(Date.now());
@@ -1009,7 +1029,7 @@ export class FarmScene extends Phaser.Scene {
     const growing=[...this.farm.plots.values()].filter(plot=>plot.plantedAt!==null);
     if(!growing.length){label.textContent='ไม่มีพืชกำลังโต';return;}
     if(growing.some(plot=>plot.wateredAt===null)){label.textContent='มีพืชรดน้ำเพื่อเริ่มเวลา';return;}
-    const remaining=Math.min(...growing.map(plot=>Math.max(0,this.farm.seedVariant(plot.cropId!,plot.cropLevel!).growthMs/growthRate(plot)-(now-plot.wateredAt!))));
+    const remaining=Math.min(...growing.map(plot=>growthRemaining(plot.wateredAt!,this.farm.seedVariant(plot.cropId!,plot.cropLevel!).growthMs/growthRate(plot),now)));
     label.textContent=remaining===0?'พร้อมเก็บเกี่ยว':`โตใน ${Math.ceil(remaining/1000)} วิ`;
   }
   private itemArt(id:string):string{if(id===SANTA_HAT)return `<img class="item-art fishing-icon" src="${SANTA_HAT_ART}" alt="" width="32" height="24">`;if(FISHING_ART.has(id))return `<img class="item-art fishing-icon" src="/assets/fishing/${id}.png" alt="" width="32" height="32">`;return `<svg class="item-art" role="img" aria-label="${id}"><use href="/assets/item-art.svg#${id}"></use></svg>`;}
@@ -1185,8 +1205,20 @@ export class FarmScene extends Phaser.Scene {
     const panel=document.querySelector<HTMLElement>('#shop-panel')!;
     this.activePanel=null;
     panel.dataset.mode='settings';
-    document.querySelector<HTMLElement>('#shop-title')!.textContent='ตั้งค่าเสียง';
-    this.farmAudio.renderSettings(document.querySelector<HTMLElement>('#shop-content')!);
+    document.querySelector<HTMLElement>('#shop-title')!.textContent='ตั้งค่า';
+    const content=document.querySelector<HTMLElement>('#shop-content')!;
+    this.farmAudio.renderSettings(content);
+    const label=document.createElement('label');
+    label.className='name-preference';
+    const toggle=document.createElement('input');
+    toggle.type='checkbox';
+    toggle.checked=this.showNames;
+    toggle.onchange=()=>{
+      this.showNames=toggle.checked;
+      localStorage.setItem('farm.showNames',this.showNames?'on':'off');
+    };
+    label.append(toggle,'แสดงชื่อผู้เล่นบนหัวตัวละคร');
+    content.append(label);
     document.querySelector<HTMLButtonElement>('#shop-close')!.onclick=()=>{panel.hidden=true;};
     panel.hidden=false;
   }
@@ -1549,7 +1581,7 @@ export class FarmScene extends Phaser.Scene {
 
   private applyAdminUpdate(snapshot:FarmSnapshot):boolean{
     const revision=snapshot.adminRevision??0;
-    if(revision<=this.adminRevision)return snapshot.saveSource==='admin'||snapshot.saveSource==='admin-gold';
+    if(revision<=this.adminRevision)return snapshot.saveSource==='admin'||snapshot.saveSource==='admin-gold'||snapshot.saveSource==='fishing';
     const full=revision!==this.adminRevision+1||!['admin','admin-gold'].includes(snapshot.saveSource??'');
     this.adminRevision=revision;
     this.updateSpecialState(snapshot);
@@ -1582,7 +1614,7 @@ export class FarmScene extends Phaser.Scene {
       if(delta>0)this.showReward(this.itemArt('hoe-'+hoe),HOES[hoe].name+' +'+delta+' ครั้ง');
     }
     this.refreshHud();
-    if(this.activePanel)this.openPanel(this.activePanel);
+    if(this.activePanel&&(snapshot.saveSource!=='fishing'||this.activePanel==='inventory'))this.openPanel(this.activePanel);
     return true;
   }
 
@@ -1642,7 +1674,7 @@ export class FarmScene extends Phaser.Scene {
     if(!this.hoveredPlot)return;
     const tooltip=document.querySelector<HTMLElement>('#crop-tooltip'),plot=this.farm.get(this.hoveredPlot.col,this.hoveredPlot.row);if(!tooltip||!plot?.cropId||!plot.cropLevel||plot.plantedAt===null){if(tooltip)tooltip.hidden=true;this.hoveredPlot=null;return;}
     const seed=this.farm.seedVariant(plot.cropId,plot.cropLevel),stage=this.farm.stage(plot,now);let progress='ยังไม่รดน้ำ';
-    if(plot.wateredAt!==null){const remaining=Math.max(0,seed.growthMs/growthRate(plot)-(now-plot.wateredAt));progress=remaining===0?'พร้อมเก็บเกี่ยว':`โตใน ${this.formatDuration(remaining)}`;}
+    if(plot.wateredAt!==null){const remaining=growthRemaining(plot.wateredAt,seed.growthMs/growthRate(plot),now);progress=remaining===0?'พร้อมเก็บเกี่ยว':`โตใน ${this.formatDuration(remaining)}`;}
     tooltip.innerHTML=`<b>🌱 ${cropName(plot.cropId)} · Lv.${plot.cropLevel}</b><span>${stage==='ready'?'พร้อมเก็บเกี่ยว':`กำลังเติบโต · ${progress}`}</span>`;
     const owner=plot.plantedBy??(this.coopGuest?this.coopOwner:null);
     if(owner&&owner!==(this.accountId??this.coopId)){
@@ -1764,7 +1796,7 @@ export class FarmScene extends Phaser.Scene {
         const x=Math.round((cx+Math.cos(a)*d)*32),y=Math.round((cy+Math.sin(a)*d)*32);
         if(road(x>>5,y>>5)||road(x>>5,(y>>5)-1))continue;
         if(x>=TILE_SIZE&&x<29*TILE_SIZE&&y>=10*TILE_SIZE&&y<27*TILE_SIZE)continue;
-        oak(this,x,y,i%4===0);this.bush(x+28,y+12);
+        this.trees?.push({x,y});oak(this,x,y,i%4===0);this.bush(x+28,y+12);
         this.blockers.push({x:x-12,y:y-6,width:24,height:26});
       }
     }
@@ -1889,7 +1921,7 @@ export class FarmScene extends Phaser.Scene {
     }
     if(wing)this.wingLayers=this.animateWing(_time,this.player,wing,this.wingLayers);
     const winterNow=Date.now();
-    this.winterEffect(winterNow);this.holiday.updateSleigh(winterNow);
+    this.nature(winterNow);this.winterEffect(winterNow);this.holiday.updateSleigh(winterNow);
     void this.trySantaDraw(winterNow);
     const hat=!this.observingId&&this.santaHatEquipped&&this.farm.productCount(SANTA_HAT)>0;
     this.holiday.updateHat('self',this.player,hat,_time);
@@ -1917,6 +1949,7 @@ export class FarmScene extends Phaser.Scene {
       const walking=!hungry&&!ready;
       for(const tween of this.tweens.getTweensOf(view)){
 
+        tween.timeScale=1.65;
         if(walking&&tween.paused)tween.resume();
         else if(!walking&&!tween.paused)tween.pause();
       }
@@ -1927,7 +1960,7 @@ export class FarmScene extends Phaser.Scene {
       const sprite=this.peers.get(id);if(!sprite)continue;
       const dx=target.x-sprite.x,dy=target.y-sprite.y,blend=1-Math.exp(-Math.min(delta,40)/90);
       sprite.x+=dx*blend;sprite.y+=dy*blend;sprite.setDepth(sprite.y);
-      this.peerLabels.get(id)?.setPosition(sprite.x,sprite.y-sprite.displayHeight-4).setDepth(sprite.y+2);
+      this.peerLabels.get(id)?.setVisible(this.showNames).setPosition(sprite.x,sprite.y-sprite.displayHeight-4).setDepth(sprite.y+2);
       this.chat.position(id,sprite);
       if(target.fishing){
         const line=this.peerFishingLines.get(id)??this.add.graphics();

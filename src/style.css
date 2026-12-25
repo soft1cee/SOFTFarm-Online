@@ -368,3 +368,7 @@ body:not(.game-ready) #farm-chat {display:none}
   #farm-chat {bottom:auto;top:calc(95px + env(safe-area-inset-top));width:min(240px,38vw)}
   #farm-chat-log {max-height:65px}
 }
+#rain-bonus{background:#25495aed;border:1px solid #9ae1ea;border-radius:12px;color:#efffff;padding:7px 10px;font-size:13px;font-weight:700}
+.name-preference{display:flex;align-items:center;gap:12px;padding:14px;background:#33281988;border-radius:12px;margin-top:12px;color:#fff1cc;cursor:pointer}
+#shop-panel .name-preference input{width:22px;height:22px;accent-color:#91b653}
+@media(max-width:760px){#rain-bonus{font-size:11px;padding:6px 8px}}
