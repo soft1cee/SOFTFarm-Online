@@ -8,6 +8,7 @@ export interface HoeSettingRow { hoe_id: HoeId; price: number }
 export interface AnimalSettingRow { animal_id:AnimalKind; price:number; production_minutes:number; sell_price:number; feed_crop_cost:number }
 export interface FarmSnapshot {
   wingEquipped?: boolean;
+  equippedWing?: 'wing01'|'wing02'|null;
   resetToken?:string; adminRevision?:number; adminItem?:string; saveSource?:string; version: 1; houseLevel?:number; gold: number; level: number; exp: number; seeds: number; turnips: number; seedInventory?: Record<string,number>; harvestInventory?: Record<string,number>; selectedSeedId?: string; selectedFeedKind?:AnimalKind; activeTool?: Tool; hoeId?: 'stone'|'iron'|'diamond'; hoeUses?: number; hoeInventory?: Array<'stone'|'iron'|'diamond'>; hoeCharges?: Partial<Record<'stone'|'iron'|'diamond',number>>; animalZoneUnlocked?: boolean; animalZonesUnlocked?:Partial<Record<AnimalKind,boolean>>; player: { x:number; y:number }; animals: Animal[]; queue: Order[]; plots: Array<{ col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: string | null; cropLevel?: number|null; plantedBy?:string }> }
 export interface AdminPlayer {id:string;username:string;created_at:string;banned_until:string|null;snapshot:Partial<FarmSnapshot>}
 export interface AdminOverview {total:number;gold:number;levelled:number;days:Array<{day:string;count:number}>;players:AdminPlayer[]}

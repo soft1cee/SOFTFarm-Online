@@ -81,7 +81,7 @@ export function setupAdminDashboard(repository:FarmRepository):void {
     editor.querySelector<HTMLElement>('h2')!.focus();editor.scrollIntoView({block:'nearest',behavior:'smooth'});
     const select=editor.querySelector('select')!;
     const items=[...CROPS.flatMap(c=>[...Array.from({length:5},(_,i)=>['seed:'+c.id+'-lv'+(i+1),c.name+' เมล็ด Lv.'+(i+1)]),['item:'+c.id,c.name],['item:crop-thief-'+c.id,'ที่ขโมย'+c.name]]),
-      ...[['wing01','Wing01'],['egg','ไข่'],['bacon','เบคอน'],['milk','นมวัว'],['chicken-feed','อาหารไก่'],['pig-feed','อาหารหมู'],['cow-feed','อาหารวัว']].map(([id,label])=>['item:'+id,label!]),
+      ...[['wing01','Wing01'],['wing02','Wing02'],['egg','ไข่'],['bacon','เบคอน'],['milk','นมวัว'],['chicken-feed','อาหารไก่'],['pig-feed','อาหารหมู'],['cow-feed','อาหารวัว']].map(([id,label])=>['item:'+id,label!]),
       ...[['stone','จอบหิน'],['iron','จอบเหล็ก'],['diamond','จอบเพชร']].map(([id,label])=>['hoe:'+id,label!])];
     for(const [id,label] of items){const option=document.createElement('option');option.value=id!;option.textContent=label!;select.append(option);}
     const run=async(fn:()=>Promise<unknown>)=>{const buttons=[...editor.querySelectorAll<HTMLButtonElement>('button')];buttons.forEach(b=>b.disabled=true);try{await fn();feedback.textContent='บันทึกแล้ว';announce('บันทึกข้อมูลผู้เล่นแล้ว');editor.hidden=true;await refresh();}catch(error){feedback.textContent=String((error as {message?:string}).message??error);announce(feedback.textContent);}finally{buttons.forEach(b=>b.disabled=false);}};
