@@ -40,18 +40,18 @@ export class HolidayEffects {
     if(!visible){this.removeHat(id);return;}
     let entry=this.hats.get(id);
     if(!entry){
-      entry={hat:this.scene.add.image(0,0,SANTA_HAT).setOrigin(.5,.86).setScale(.82),snow:this.scene.add.graphics()};
+      entry={hat:this.scene.add.image(0,0,SANTA_HAT).setOrigin(.5,.86).setScale(1.14),snow:this.scene.add.graphics()};
       this.hats.set(id,entry);
     }
     const x=sprite.x,y=sprite.y-sprite.displayHeight*.80;
     entry.hat.setPosition(x,y).setDepth(sprite.depth+.14);
     entry.snow.clear().setPosition(x,y-8).setDepth(sprite.depth+.12);
     const pulse=.12+Math.sin(time/290)*.035;
-    entry.snow.fillStyle(0xe9f8ff,pulse).fillEllipse(0,0,31,23);
-    entry.snow.fillStyle(0xf4faff,pulse).fillEllipse(0,0,22,16);
+    entry.snow.fillStyle(0xe9f8ff,pulse).fillEllipse(0,-2,40,28);
+    entry.snow.fillStyle(0xf4faff,pulse).fillEllipse(0,-2,29,20);
     for(let i=0;i<6;i++){
       const p=((time+i*181)%1100)/1100;
-      const dx=(i%2?1:-1)*(9+i%3*4+p*5),dy=-14+i*3+p*14;
+      const dx=(i%2?1:-1)*(12+i%3*5+p*6),dy=-17+i*3+p*14;
       const alpha=Math.sin(Math.PI*p)*.88;
       entry.snow.fillStyle(0xffffff,alpha).fillRect(dx,dy,1,3);
       entry.snow.fillRect(dx-1,dy+1,3,1);
