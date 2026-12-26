@@ -124,7 +124,13 @@ export class FarmingState {
       if (plot.wateredAt !== null) { this.message = 'รดน้ำแล้ว · รอเวลาเติบโต'; return false; }
       plot.wateredAt = now; this.message = 'รดน้ำแล้ว · เริ่มนับเวลาถอยหลัง'; return true;
     }
-    if (this.stage(plot, now) !== 'ready' || !plot.cropId || !plot.cropLevel) { this.message = 'พืชยังไม่พร้อมเก็บเกี่ยว'; return false; }
+    return this.harvestPlot(col,row,now);
+  }
+  // Explicit harvest action so already accepted clicks do not depend on a
+  // later tool selection. The caller handles remote ownership/room rules.
+  harvestPlot(col:number,row:number,now:number):boolean {
+    const key=this.key(col,row),plot=this.plots.get(key);
+    if(!plot?.tilled||this.stage(plot, now) !== 'ready' || !plot.cropId || !plot.cropLevel) { this.message = 'พืชยังไม่พร้อมเก็บเกี่ยว'; return false; }
     const seed = this.seedVariant(plot.cropId, plot.cropLevel), productId = plot.cropId;
     this.inventory.harvest[productId] = this.productCount(productId) + seed.harvestQuantity;
     this.plots.delete(key);

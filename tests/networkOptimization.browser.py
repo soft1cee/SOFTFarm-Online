@@ -4,7 +4,7 @@ Optionally set ADMIN_TEST_CHROMIUM to Chromium executable. Never runs against pr
 """
 import base64,json,os,time
 from urllib.parse import urlparse
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright,expect
 base_url=os.environ.get('ADMIN_TEST_URL','http://127.0.0.1:4174/')
 assert urlparse(base_url).hostname in ('127.0.0.1','localhost')
 uid='11111111-1111-4111-8111-111111111111'
@@ -77,6 +77,7 @@ with sync_playwright() as p:
         page.locator('body.game-ready').wait_for(state='attached',timeout=30000)
         page.locator('#farm-load-status').wait_for(state='hidden',timeout=30000)
         page.locator('#start-screen').wait_for(state='hidden')
+        expect(page.locator('#header-level')).to_contain_text('999',timeout=15000)
         check('999' in page.locator('#header-level').inner_text(),'saved farm gold restored correctly')
         page.wait_for_timeout(1800)
         if not hosting:

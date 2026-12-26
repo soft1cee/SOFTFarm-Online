@@ -1,0 +1,96 @@
+// Embedded PostgreSQL, no live player records; optional actual deployed DDL paths.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+const {PGlite}=await import(process.env.PGLITE_MODULE??'@electric-sql/pglite');
+const db=new PGlite();
+const host='11111111-1111-4111-8111-111111111111',guest='22222222-2222-4222-8222-222222222222',stranger='33333333-3333-4333-8333-333333333333',banned='44444444-4444-4444-8444-444444444444';
+await db.exec(`
+create role anon; create role authenticated;
+create schema auth; create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+create table auth.users(id uuid primary key,banned_until timestamptz);
+create table public.farms(owner_id uuid primary key references auth.users,snapshot jsonb not null,updated_at timestamptz default now());
+grant select on public.farms to authenticated;
+create table public.coop_rooms(owner_id uuid primary key,allowed_tools text[]);
+create table public.coop_members(owner_id uuid,member_id uuid,seen_at timestamptz);
+create table public.friend_requests(sender_id uuid,recipient_id uuid,status text);
+create table public.crop_level_settings(crop_id text,level int,growth_minutes numeric,yield_multiplier numeric,primary key(crop_id,level));
+create schema farm_activity_private;revoke all on schema farm_activity_private from public,anon,authenticated;
+create function farm_activity_private.pen_flags(value jsonb) returns jsonb language sql immutable set search_path='' as $$
+select jsonb_build_object('chicken',coalesce(value->'animalZonesUnlocked'->>'chicken',value->>'animalZoneUnlocked','false')='true','pig',coalesce(value->'animalZonesUnlocked'->>'pig','false')='true','cow',coalesce(value->'animalZonesUnlocked'->>'cow','false')='true')$$;
+create table public.write_audit(owner_id uuid);
+create function public.log_farm_write() returns trigger language plpgsql as $$begin insert into public.write_audit values(new.owner_id);return new;end$$;
+create trigger test_audit after update on public.farms for each row execute function public.log_farm_write();
+`);
+const fallback=`
+create function public.save_game_farm(state jsonb,source text) returns void language plpgsql security definer set search_path='' as $$
+declare me uuid:=auth.uid(); old_state jsonb;
+begin
+perform pg_advisory_xact_lock(hashtextextended(me::text,0));
+select snapshot into old_state from public.farms where owner_id=me for update;
+if coalesce((old_state->>'adminRevision')::bigint,0)<>coalesce((state->>'adminRevision')::bigint,0) then raise exception 'Admin update pending'; end if;
+if old_state->>'resetToken' is distinct from state->>'resetToken' then raise exception 'Farm reset. Reload required.';end if;
+if exists(select 1 from coop_rooms where owner_id=me) then state:=jsonb_set(state,'{plots}',old_state->'plots');end if;
+if farm_activity_private.pen_flags(state) is distinct from farm_activity_private.pen_flags(old_state) then raise exception 'Pen state changed. Refresh game.';end if;
+if source='admin-pen' then raise exception 'Invalid save source'; end if;
+state:=state||jsonb_build_object('saveSource',source);
+update public.farms set snapshot=state,updated_at=now() where owner_id=me;
+end $$;
+`.replace('from coop_rooms','from public.coop_rooms');
+await db.exec(process.env.HARVEST_SAVE_DDL?await fs.readFile(process.env.HARVEST_SAVE_DDL,'utf8'):fallback);
+await db.exec(process.env.HARVEST_CLOCK_DDL?await fs.readFile(process.env.HARVEST_CLOCK_DDL,'utf8'):
+  `create function public.farm_growth_clock(ms numeric) returns numeric language sql immutable as $$select ms+(floor(ms/3600000)*600000+least(600000,greatest(0,mod(ms,3600000)-900000)))/2$$;`);
+await db.exec('revoke all on function public.save_game_farm(jsonb,text) from public,anon;grant execute on function public.save_game_farm(jsonb,text) to authenticated;');
+const now=Date.now(),old=now-3_600_000;
+const crop=(col,row=10,owner=host,when=old,watered=old,rate=1,kind='turnip',lvl=1)=>({col,row,tilled:true,tilledBy:owner,plantedBy:owner,plantedAt:when,wateredAt:watered,growthRate:rate,cropId:kind,cropLevel:lvl});
+const legacy=crop(6);delete legacy.plantedBy;
+const plots=[crop(4),crop(5,10,guest),legacy,crop(7,10,host,old+1),crop(8,10,host,now,now),crop(9,10,host,old,null),crop(-8,9,host,old,old,1.3,'carrot',2)];
+const base={version:1,gold:9999,level:8,exp:77,seeds:4,turnips:3,seedInventory:{'turnip-lv1':4},harvestInventory:{turnip:3,egg:8},player:{x:496,y:304},animals:[{id:1,kind:'chicken'}],queue:[],plots:[],houseLevel:2,animalZoneUnlocked:true,animalZonesUnlocked:{chicken:true,pig:false,cow:false},animalPenPurchasedAt:{chicken:'2026-12-26T16:00:00Z'},resetToken:'r1',adminRevision:3};
+for(const id of [host,guest,stranger,banned]){await db.query('insert into auth.users values($1,null)',[id]);await db.query('insert into farms(owner_id,snapshot) values($1,$2::jsonb)',[id,JSON.stringify({...base,plots:id===host?plots:[]})]);}
+await db.query("update auth.users set banned_until=now()+interval '1 hour' where id=$1",[banned]);
+await db.query("insert into coop_rooms values($1,array['hoe','seed','water'])",[host]);await db.query('insert into coop_members values($1,$2,now())',[host,guest]);await db.query("insert into friend_requests values($1,$2,'accepted')",[host,guest]);
+await db.exec("insert into crop_level_settings values('turnip',1,3,2),('carrot',2,4,5)");
+const all=async()=>(await db.query('select owner_id,snapshot,updated_at from farms order by owner_id')).rows;
+const before=await all();
+await db.exec(await fs.readFile(new URL('../supabase/migrations/20261226171000_coop_harvest_batch.sql',import.meta.url),'utf8'));
+assert.deepEqual(await all(),before,'migration does not modify existing players');
+const as=async(id,role='authenticated')=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[id]);await db.exec('set role '+role)};
+const get=async(id)=>(await db.query('select snapshot from farms where owner_id=$1',[id])).rows[0].snapshot;
+const batch=async(target,items,token='r1')=>(await db.query('select public.coop_harvest_batch($1,$2::jsonb,$3) result',[target,JSON.stringify(items),token])).rows[0].result;
+const intent=(col,row=10,plantedAt=old)=>({col,row,plantedAt});
+const save=async(state,source='session-uuid')=>db.query('select public.save_game_farm($1::jsonb,$2)',[JSON.stringify(state),source]);
+const check=msg=>console.log('PASS:',msg);
+check('migration does not change existing records');
+await as(host);
+const req=[intent(4),intent(4),intent(5),intent(6),intent(7),intent(8,10,now),intent(9),intent(-8,9)];
+const result=await batch(host,req);
+assert.equal(result.harvested.length,4);assert.equal(result.skipped.length,3);
+assert.deepEqual(result.harvested.map(x=>x.quantity),[2,0,2,5]);
+assert.equal(result.actor.harvestInventory.turnip,7);assert.equal(result.actor.harvestInventory.carrot,5);
+assert.equal(result.actor.harvestInventory.egg,8);assert.equal(result.actor.adminRevision,4);assert.equal(result.actor.harvestRevision,4);
+assert.deepEqual(result.plots.map(p=>p.col),[7,8,9]);
+for(const k of ['gold','level','exp','seedInventory','animals','queue','player','animalZonesUnlocked','animalPenPurchasedAt','resetToken'])assert.deepEqual(result.actor[k],base[k],k);
+assert.deepEqual(await get(host),result.actor);
+await db.exec('reset role');assert.equal((await db.query('select count(*)::int n from write_audit')).rows[0].n,1);
+check('host batch deduplicates, skips stale/immature/unwatered crops, gives no credit for guest crop and uses catalog yield; writes host once');
+await as(host);
+const replay=await batch(host,req);assert.equal(replay.harvested.length,0);assert.equal(replay.actor.adminRevision,4);assert.deepEqual(replay.actor.harvestInventory,result.actor.harvestInventory);
+await assert.rejects(batch(host,[intent(7,10,old+1),intent(10)]),/Invalid harvest tile/);
+await assert.rejects(batch(host,Array(13).fill(intent(7))),/Invalid harvest batch size/);
+await assert.rejects(batch(host,[intent(7,10,old+1)],'wrong-reset'),/Farm reset/);
+await assert.rejects(save({...base,plots} ),/Admin update pending/);
+await db.exec('reset role');assert.equal((await db.query('select count(*)::int n from write_audit')).rows[0].n,1);
+check('identical replay is idempotent, replacement crop protected; malformed/oversized/stale reset and stale save fail without writes');
+await as(host);await save({...result.actor,gold:9990,harvestRevision:999},'session-uuid');let saved=await get(host);assert.equal(saved.harvestRevision,4);assert.equal(saved.gold,9990);assert.deepEqual(saved.plots,result.plots);assert.deepEqual(saved.animalPenPurchasedAt,base.animalPenPurchasedAt);await assert.rejects(save(saved,'coop-harvest'),/Invalid save source/);
+check('future ordinary save works, protects harvest marker and pen purchase metadata');
+await db.exec('reset role');await db.query("update farms set snapshot=jsonb_set(snapshot,'{plots}',$2::jsonb) where owner_id=$1",[host,JSON.stringify([crop(4,10,guest),crop(5,10,host),crop(6,10,guest)])]);await db.exec('truncate write_audit');
+await as(guest);const guestBatch=await batch(host,[intent(4),intent(5),intent(6)]);assert.deepEqual(guestBatch.harvested.map(x=>x.col),[4,6]);assert.equal(guestBatch.skipped[0].reason,'not_owner');assert.equal(guestBatch.actor.harvestInventory.turnip,7);assert.equal(guestBatch.actor.adminRevision,4);assert.deepEqual(guestBatch.actor.plots,[]);assert.deepEqual(guestBatch.plots.map(p=>p.col),[5]);
+const target=await get(host);assert.equal(target.harvestInventory.turnip,7);assert.equal(target.saveSource,'coop');assert.deepEqual(target.animalZonesUnlocked,base.animalZonesUnlocked);
+await db.exec('reset role');const writes=(await db.query('select owner_id,count(*)::int n from write_audit group by owner_id order by owner_id')).rows;assert.deepEqual(writes,[{owner_id:host,n:1},{owner_id:guest,n:1}]);
+check('guest harvests only own crops, room and actor written once, unrelated resources and pens unchanged');
+await as(stranger);await assert.rejects(batch(host,[intent(5)]),/Action not allowed/);
+await as(banned);await assert.rejects(batch(host,[intent(5)]),/Sign in required/);
+await as('','anon');await assert.rejects(batch(host,[intent(5)]),/permission denied/);
+await db.exec('reset role');await db.query('delete from coop_rooms where owner_id=$1',[host]);await as(guest);await assert.rejects(batch(host,[intent(5)]),/Room closed/);
+await as(host);const solo=await batch(host,[intent(5)]);assert.equal(solo.harvested.length,1);assert.equal(solo.harvested[0].quantity,2);
+check('unrelated/banned/anon/closed-room guest denied; owner can still harvest own farm after closing room');
+await db.close();
