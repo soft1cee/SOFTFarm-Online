@@ -21,6 +21,7 @@ import { CROPS, HOES, SEEDS, FarmingState, growthRate, ownsTilledPlot, cropName,
 import { FarmManagement, type AnimalKind } from '../simulation/management';
 import { FarmRepository, type FarmSnapshot } from '../services/farmRepository';
 import { supabase } from '../services/supabase';
+import { CoopPositionPublisher } from '../services/coopPositionPublisher';
 import { normalizeFarmSnapshot } from '../services/normalizeFarm';
 import { toolSlots, hasThief, toolChoices, visibleTools } from '../ui/toolSlots';
 import { setupAccountTabs } from '../ui/accountTabs';
@@ -144,7 +145,7 @@ export class FarmScene extends Phaser.Scene {
   private guestHouseLevel=1;
   private houseView?:Phaser.GameObjects.Container;
   private houseBlocker?:Rect;
-  private coopLastPosition=0;
+  private coopPositionPublisher=new CoopPositionPublisher();
   constructor() { super('farm'); }
 
   preload(): void {
@@ -260,6 +261,7 @@ export class FarmScene extends Phaser.Scene {
   private watchFishing(signal:AbortSignal):void {
     document.addEventListener('visibilitychange',()=>{
       this.updateFarmAudio();
+      if(!document.hidden)this.coopPositionPublisher.invalidate();
       if(this.farmReady)this.updateFishingHud();
     },{signal});
     // Timers may be suspended. The server settles missed automatic rounds on resume.
@@ -886,6 +888,19 @@ export class FarmScene extends Phaser.Scene {
       .on('broadcast',{event:'leave'},({payload})=>{
         if(this.coopChannel===channel&&typeof payload?.id==='string'&&!this.hasCoopPresence(channel,payload.id))this.removeCoopPeer(payload.id);
       })
+      .on('presence',{event:'sync'},()=>{
+        // Presence sync completes before the microtask reads the channel state.
+        queueMicrotask(()=>{
+          if(this.coopChannel!==channel)return;
+          const count=Object.values(channel.presenceState<{playerId?:string}>())
+            .flat().filter(p=>typeof p.playerId==='string'&&p.playerId!==playerId).length;
+          this.coopPositionPublisher.setPeerCount(count);
+        });
+      })
+      .on('presence',{event:'join'},({newPresences})=>{
+        if(this.coopChannel===channel&&newPresences.some(p=>typeof p.playerId==='string'&&p.playerId!==playerId))
+          this.coopPositionPublisher.invalidate();
+      })
       .on('presence',{event:'leave'},({leftPresences})=>{
         // Presence listeners run while the channel is applying its diff.
         queueMicrotask(()=>{
@@ -898,7 +913,9 @@ export class FarmScene extends Phaser.Scene {
       })
       .on('postgres_changes',{event:'UPDATE',schema:'public',table:'farms',filter:'owner_id=eq.'+id},({new:row})=>{if(this.coopGuest&&row.snapshot)this.applyGuestSnapshot(row.snapshot as FarmSnapshot);})
       .subscribe(status=>{
-        if(status==='SUBSCRIBED'&&this.coopChannel===channel)void channel.track({playerId});
+        if(this.coopChannel!==channel)return;
+        this.coopPositionPublisher.reset();
+        if(status==='SUBSCRIBED')void channel.track({playerId});
       });
     if(!guest){
       void supabase.rpc('coop_touch').then(({error})=>{if(error)console.error(error);});
@@ -923,6 +940,7 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private async disconnectCoop():Promise<void>{
+    this.coopPositionPublisher.reset();
     this.chat?.reset();
     this.cropDrag=null;
     this.cropQueue=[];
@@ -1983,7 +2001,12 @@ export class FarmScene extends Phaser.Scene {
       this.menuBlocked=blocked;this.input.keyboard?.resetKeys();this.touchPointers.clear();this.touchAxes={x:0,y:0};
       if(this.input.keyboard){this.input.keyboard.enabled=true;this.input.keyboard.manager.preventDefault=false;}
     }
-    if(this.coopChannel&&_time-this.coopLastPosition>=120){this.coopLastPosition=_time;void this.coopChannel.send({type:'broadcast',event:'position',payload:(this.observingCoopPeer||(this.staff&&this.staffHidden))?{id:this.coopId,hidden:true}:{id:this.coopId,name:this.coopName,wing,hat,fishing:this.isCasting(),outfit:this.player.texture.key==='farmer'?'gardener-man':this.player.texture.key,x:this.position.x,y:this.position.y}});}
+    if(this.coopChannel){
+      const payload=this.coopPositionPublisher.take(_time,()=>(this.observingCoopPeer||(this.staff&&this.staffHidden))
+        ?{id:this.coopId,hidden:true}
+        :{id:this.coopId,name:this.coopName,wing,hat,fishing:this.isCasting(),outfit:this.player.texture.key==='farmer'?'gardener-man':this.player.texture.key,x:this.position.x,y:this.position.y});
+      if(payload)void this.coopChannel.send({type:'broadcast',event:'position',payload});
+    }
     for(const kind of ['chicken','pig','cow'] as const)if(this.management.animalZonesUnlocked[kind]){if(this.animalLocks[kind]){this.animalLocks[kind]!.destroy();delete this.animalLocks[kind];}this.animalGateViews[kind]?.destroy();delete this.animalGateViews[kind];const gate=this.animalGateBlockers[kind];if(gate){const index=this.blockers.indexOf(gate);if(index>=0)this.blockers.splice(index,1);delete this.animalGateBlockers[kind];}}
     if(_time>=this.nextHudRefresh){this.nextHudRefresh=_time+500;this.updateCountdown(Date.now());this.updateHoveredCrop(undefined);this.syncAnimalViews();this.updateFishingHud();}
     if(_time>=this.nextCropRefresh){
