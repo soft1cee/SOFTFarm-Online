@@ -10,6 +10,10 @@ import { OUTFITS, isDetailedOutfit, outfitPreview, type Outfit } from '../simula
 const FISHING_ART=new Set(['wooden-rod','fishing-bait','fish-carp','fish-snakehead','fish-tilapia','shop-coupon']);
 const FISHING_ITEMS:Record<string,string>={'wooden-rod':'เบ็ดตกปลาไม้','fishing-bait':'เหยื่อตกปลา','fish-carp':'ปลาตะเพียน','fish-snakehead':'ปลาช่อน','fish-tilapia':'ปลาทับทิม','shop-coupon':'บัตรส่วนลด 10%','chicken-feed':'อาหารไก่','pig-feed':'อาหารหมู','cow-feed':'อาหารวัว'};
 type ObservedPlayer={id:string;name:string;online:boolean;x:number|null;y:number|null;gold?:number;outfit?:string;plots?:FarmSnapshot['plots'];items?:Record<string,number>;seeds?:Record<string,number>;hoes?:Record<string,number>};
+type StaffRosterPlayer={id:string;name:string;online:boolean;warpable:boolean};
+type WalkPeer={id:string;name:string;x:number;y:number;outfit?:string};
+type StaffWalkResult={id:string;name:string;map:string;x:number;y:number;revision:string;state:{plots:FarmSnapshot['plots'];houseLevel:number}|null;peers:WalkPeer[]};
+type StaffVisit={target:string;map:string;name:string;revision:string;ownPlots:FarmSnapshot['plots'];ownPosition:{x:number;y:number};stopping:boolean};
 type WingId='wing01'|'wing02';
 type WingLayers=[Phaser.GameObjects.Graphics,Phaser.GameObjects.Graphics,Phaser.GameObjects.Graphics?];
 import { readSales } from '../admin/saleSettings';
@@ -38,7 +42,7 @@ export class FarmScene extends Phaser.Scene {
 
   private async trySantaDraw(now:number):Promise<void> {
     const round=Math.floor(now/1_800_000);
-    if(!supabase||!this.farmReady||this.santaDrawBusy||this.coopActBusy||this.fishingBusy
+    if(!supabase||!this.farmReady||this.staffVisit||this.staffWalkTransition||this.santaDrawBusy||this.coopActBusy||this.fishingBusy
       ||now<this.nextSantaDraw||round===this.santaDrawRound||!winterPhase(now))return;
     this.santaDrawBusy=true;
     let ownsActionLock=false;
@@ -167,6 +171,15 @@ export class FarmScene extends Phaser.Scene {
   private lastCatch?:{id:string;name:string;visibleUntil:number};
   private staff=false;
   private staffHidden=false;
+  private staffVisit?:StaffVisit;
+  private staffWalkTransition=false;
+  private staffWalkPending?:Promise<void>;
+  private presencePending=false;
+  private walkPeers=new Map<string,{sprite:Phaser.GameObjects.Sprite;label:Phaser.GameObjects.Text;x:number;y:number}>();
+  private refreshStaffRoster?:()=>Promise<void>;
+  private nextStaffRoster=0;
+  private staffPanelVersion=0;
+  private nextWalk=0;
   private nextPresence=0;
   private nextRoleCheck=0;
   private rolePending=false;
@@ -193,7 +206,7 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private async doFishing(action:'cast'|'reel'|'rod'|'bait'|'coupon'):Promise<void>{
-    if(!supabase||!this.farmReady||this.observingId||this.fishingBusy||this.coopActBusy)return;
+    if(!supabase||!this.farmReady||this.staffVisit||this.staffWalkTransition||this.observingId||this.fishingBusy||this.coopActBusy)return;
     this.fishingBusy=true;
     let ownsActionLock=false;
     try{
@@ -231,13 +244,13 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private fishWithKey():void {
-    if(this.farm.activeTool!=='fish'||!this.farmReady||this.isGameMenuOpen()||this.observingId)return;
+    if(this.farm.activeTool!=='fish'||!this.farmReady||this.isGameMenuOpen()||this.observingId||this.staffVisit)return;
     if(this.fishingReadyAt!==null&&Date.now()<this.fishingReadyAt)return;
     void this.doFishing(this.fishingReadyAt===null?'cast':'reel');
   }
 
   private isCasting():boolean {
-    return this.farmReady&&!this.observingId&&this.farm.activeTool==='fish'
+    return this.farmReady&&!this.observingId&&!this.staffVisit&&!this.staffWalkTransition&&this.farm.activeTool==='fish'
       &&this.fishingReadyAt!==null&&this.nearFishingWater();
   }
 
@@ -275,7 +288,7 @@ export class FarmScene extends Phaser.Scene {
 
   private updateFishingHud():void {
     const hud=document.querySelector<HTMLElement>('#fishing-hud')!;
-    hud.hidden=!this.farmReady||this.farm.activeTool!=='fish'||!!this.observingId;
+    hud.hidden=!this.farmReady||this.farm.activeTool!=='fish'||!!this.observingId||!!this.staffVisit||this.staffWalkTransition;
     const now=Date.now();
     const discount=document.querySelector<HTMLElement>('#shop-discount')!;
     const seconds=Math.max(0,Math.ceil((this.discountUntil-now)/1000));
@@ -322,20 +335,148 @@ export class FarmScene extends Phaser.Scene {
       this.nextRoleCheck=time+5000;this.rolePending=true;
       void Promise.resolve(supabase.rpc('farm_is_staff')).then(({data,error})=>{
         if(error)return;
-        this.staff=data===true;
-        if(!this.staff)this.staffHidden=false;
+        const wasStaff=this.staff;this.staff=data===true;
+        if(this.staff&&!wasStaff)this.clearWalkPeers();
+        if(!this.staff){
+          this.staffHidden=false;
+          if(this.staffVisit)void this.endStaffWalk('สิทธิ์ผู้ดูแลถูกยกเลิก');
+          const panel=document.querySelector<HTMLElement>('#shop-panel')!;
+          if(panel.dataset.mode==='staff'){panel.hidden=true;this.refreshStaffRoster=undefined;}
+        }
         const button=document.querySelector<HTMLButtonElement>('[data-action="staff"]')!;
         button.hidden=!this.staff;
         if(!this.staff&&this.observingId)this.stopObservation();
       }).finally(()=>{this.rolePending=false;});
     }
-    if(time>=this.nextPresence&&!this.staff){
-      this.nextPresence=time+1400;
-      void supabase.rpc('farm_publish_presence',{px:Math.round(this.position.x),py:Math.round(this.position.y),room:this.coopOwner});
+    if(this.staffVisit){
+      if(time>=this.nextWalk&&!this.staffWalkPending&&!this.staffVisit.stopping){
+        this.nextWalk=time+1400;
+        this.staffWalkPending=this.refreshStaffWalk(this.staffVisit).finally(()=>{this.staffWalkPending=undefined;});
+      }
+    }else if(time>=this.nextPresence&&!this.staff&&!this.staffWalkTransition&&!this.presencePending){
+      this.nextPresence=time+1400;this.presencePending=true;
+      const room=this.coopOwner,client=supabase;
+      const args={px:Math.round(this.position.x),py:Math.round(this.position.y),room};
+      void (async()=>{
+        try{
+          const {data,error}=await client.rpc('farm_publish_presence_with_staff',args).abortSignal(AbortSignal.timeout(5000));
+          if(error){if(!this.staffVisit&&!this.staff&&this.coopOwner===room)this.clearWalkPeers();return;}
+          if(!this.staffVisit&&!this.staff&&this.coopOwner===room)this.renderWalkPeers((data??[]) as WalkPeer[],true);
+        }catch{if(!this.staffVisit&&!this.staff&&this.coopOwner===room)this.clearWalkPeers();}
+        finally{this.presencePending=false;}
+      })();
+    }
+    const panel=document.querySelector<HTMLElement>('#shop-panel')!;
+    if(this.staff&&this.refreshStaffRoster&&!panel.hidden&&panel.dataset.mode==='staff'&&time>=this.nextStaffRoster){
+      this.nextStaffRoster=time+10000;void this.refreshStaffRoster();
     }
     if(this.observingId&&time>=this.nextObserve&&!this.observeBusy){
       this.nextObserve=time+1400;
       void this.refreshObservation(this.observingId);
+    }
+  }
+
+  private renderWalkPeers(rows:WalkPeer[],staffLabels:boolean):void {
+    const live=new Set<string>();
+    for(const row of rows){
+      if(!row||typeof row.id!=='string'||row.id===this.accountId||!Number.isFinite(row.x)||!Number.isFinite(row.y))continue;
+      live.add(row.id);
+      let peer=this.walkPeers.get(row.id);
+      const outfit=row.outfit&&Object.hasOwn(OUTFITS,row.outfit)&&row.outfit!=='gardener-man'?row.outfit:'farmer';
+      const x=Phaser.Math.Clamp(row.x,0,MAP_WIDTH),y=Phaser.Math.Clamp(row.y,0,MAP_HEIGHT);
+      if(!peer){
+        const sprite=this.add.sprite(x,y,outfit,0).setOrigin(.5,1).setScale(isDetailedOutfit(outfit)?0.75:1.5);
+        const label=this.add.text(x,y,'',{fontSize:'12px',color:'#fff2cb',backgroundColor:'#26392c',padding:{x:4,y:2}}).setOrigin(.5,1);
+        peer={sprite,label,x,y};this.walkPeers.set(row.id,peer);
+      }
+      if(peer.sprite.texture.key!==outfit)peer.sprite.setTexture(outfit,0).setScale(isDetailedOutfit(outfit)?0.75:1.5);
+      peer.label.setText((staffLabels?'[ผู้ดูแล] ':'')+String(row.name??'ผู้เล่น').slice(0,20));
+      peer.x=x;peer.y=y;
+    }
+    for(const [id,peer] of this.walkPeers)if(!live.has(id)){peer.sprite.destroy();peer.label.destroy();this.walkPeers.delete(id);}
+  }
+  private clearWalkPeers():void{this.renderWalkPeers([],false);}
+  private safeStaffPosition(x:number,y:number):{x:number;y:number}{
+    const clamp=(v:number,max:number)=>Phaser.Math.Clamp(v,2*TILE_SIZE+12,max-2*TILE_SIZE-12);
+    for(let radius=24;radius<=192;radius+=16)for(let i=0;i<16;i++){
+      const a=i*Math.PI/8,px=clamp(x+Math.cos(a)*radius,MAP_WIDTH),py=clamp(y+Math.sin(a)*radius,MAP_HEIGHT);
+      if(!this.blockers.some(b=>px+8>b.x&&px-8<b.x+b.width&&py+2>b.y&&py-14<b.y+b.height))return{x:px,y:py};
+    }
+    return tileToWorld(25,9);
+  }
+  private applyStaffWalkState(state:NonNullable<StaffWalkResult['state']>):void{
+    const level=Math.max(1,Math.min(5,Math.trunc(state.houseLevel??1)));
+    if(level!==this.guestHouseLevel){this.guestHouseLevel=level;this.drawHouse();}
+    this.applySharedPlots(state.plots??[]);
+  }
+  private async startStaffWalk(target:string):Promise<void>{
+    if(!supabase||!this.farmReady||!this.staff||this.staffVisit||this.staffWalkTransition||this.observingId||this.coopActBusy||this.fishingBusy||this.santaDrawBusy)
+      throw new Error('กรุณารอให้รายการเดิมเสร็จก่อน');
+    this.staffWalkTransition=true;
+    try{
+      await this.flushAutoSave();
+      if(this.saveDirty||this.coopActBusy||this.fishingBusy||!this.staff)throw new Error('บันทึกฟาร์มไม่สำเร็จ กรุณาลองใหม่');
+      const {data,error}=await supabase.rpc('farm_staff_walk',{p_target:target}).abortSignal(AbortSignal.timeout(8000));
+      const row=data as StaffWalkResult|null;
+      if(error||!row?.state||!Number.isFinite(row.x)||!Number.isFinite(row.y))throw new Error('ผู้เล่นไม่ได้อยู่ในเกมแล้ว หรือไม่สามารถวาร์ปได้');
+      if(this.coopGuest){await this.leaveCoop();if(this.coopGuest)throw new Error('ออกจากฟาร์มเดิมไม่สำเร็จ');}
+      if(!this.staff)throw new Error('สิทธิ์ผู้ดูแลถูกยกเลิก');
+      const visit:StaffVisit={target,map:row.map,name:row.name,revision:row.revision,ownPlots:this.snapshot().plots,ownPosition:{...this.position},stopping:false};
+      this.staffVisit=visit;
+      await this.disconnectCoop();
+      this.clearWalkPeers();this.applyStaffWalkState(row.state);this.drawHouse();
+      this.position=this.safeStaffPosition(row.x,row.y);
+      this.player.setPosition(this.position.x,this.position.y).setDepth(this.position.y);
+      this.cameras.main.centerOn(this.position.x,this.position.y);
+      this.renderWalkPeers(row.peers??[],false);
+      this.nextWalk=0;this.cropDrag=null;this.cropQueue=[];this.openToolDropdown=null;
+      document.body.classList.add('staff-visiting');
+      const banner=document.querySelector<HTMLElement>('#staff-follow')!;
+      banner.hidden=false;
+      banner.querySelector('span')!.textContent='กำลังเยี่ยม '+row.name+' · เดินได้ / ไม่แก้ข้อมูลฟาร์ม'+(this.staffHidden?' · ซ่อนตัว':'');
+      const back=banner.querySelector('button')!;back.textContent='กลับฟาร์มตัวเอง';back.onclick=()=>void this.endStaffWalk();
+      document.querySelector<HTMLElement>('#shop-panel')!.hidden=true;
+      document.querySelector<HTMLElement>('#account-modal')!.hidden=true;
+      this.refreshStaffRoster=undefined;this.refreshHud();
+    }catch(e){if(this.staffVisit)void this.endStaffWalk();throw e;}
+    finally{this.staffWalkTransition=false;}
+  }
+  private async refreshStaffWalk(visit:StaffVisit):Promise<void>{
+    if(!supabase||visit.stopping)return;
+    try{
+      const {data,error}=await supabase.rpc('farm_staff_walk',{p_target:visit.target,p_map:visit.map,
+        px:Math.round(this.position.x),py:Math.round(this.position.y),p_hidden:this.staffHidden,p_revision:visit.revision}).abortSignal(AbortSignal.timeout(5000));
+      if(this.staffVisit!==visit||visit.stopping)return;
+      const row=data as StaffWalkResult|null;
+      if(error||!row||row.map!==visit.map){queueMicrotask(()=>void this.endStaffWalk('ผู้เล่นออกจากเกม เปลี่ยนฟาร์ม หรือเชื่อมต่อไม่ได้'));return;}
+      visit.revision=row.revision;
+      if(row.state)this.applyStaffWalkState(row.state);
+      this.renderWalkPeers(row.peers??[],false);
+    }catch{if(this.staffVisit===visit&&!visit.stopping)queueMicrotask(()=>void this.endStaffWalk('การเชื่อมต่อขัดข้อง'));}
+  }
+  private async endStaffWalk(message='กลับฟาร์มของคุณแล้ว'):Promise<void>{
+    const visit=this.staffVisit;if(!visit||visit.stopping)return;
+    visit.stopping=true;this.staffWalkTransition=true;
+    try{
+      await this.staffWalkPending?.catch(()=>{});
+      await supabase?.rpc('farm_staff_walk_leave').abortSignal(AbortSignal.timeout(3000));
+    }catch{/* Server lease expires after 7 seconds if cleanup cannot reach server. */}
+    try{
+      const latest=await this.repository.load().catch(()=>null);
+      if(latest&&latest.resetToken!==this.resetToken){window.location.reload();return;}
+      if(latest)this.applyAdminUpdate(latest);
+      this.clearWalkPeers();
+      this.position={...visit.ownPosition};this.player.setPosition(this.position.x,this.position.y).setDepth(this.position.y);
+      this.cameras.main.centerOn(this.position.x,this.position.y);
+      this.staffVisit=undefined;this.guestHouseLevel=1;this.drawHouse();
+      this.applySharedPlots(latest?.plots??visit.ownPlots);
+      if(this.staff){const room=await this.repository.ownRoom().catch(()=>null);if(room)await this.connectCoop(room,false).catch(console.error);}
+      this.farm.message=message;this.refreshHud();
+    }finally{
+      this.staffWalkTransition=false;document.body.classList.remove('staff-visiting');
+      const banner=document.querySelector<HTMLElement>('#staff-follow')!;banner.hidden=true;
+      banner.querySelector('button')!.textContent='หยุดติดตาม';
+      this.authStatus.textContent=message;
     }
   }
 
@@ -381,7 +522,7 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private sendFarmChat(message:string):boolean {
-    if(!this.farmReady||this.isGameMenuOpen()||this.observingId)return false;
+    if(!this.farmReady||this.isGameMenuOpen()||this.observingId||this.staffVisit)return false;
     if(!this.chat.show(CHAT_SELF,this.player,'คุณ',message))return false;
     if(this.coopChannel&&!(this.staff&&this.staffHidden)){
       void this.coopChannel.send({type:'broadcast',event:'chat',payload:{id:this.coopId,message}});
@@ -400,38 +541,58 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private async openStaffPanel(playerId?:string):Promise<void>{
-    if(!supabase||!this.staff||(this.observingId&&playerId!==this.observingId))return;
+    if(!supabase||!this.staff||this.staffVisit||this.staffWalkTransition||(this.observingId&&playerId!==this.observingId))return;
     const client=supabase,panel=document.querySelector<HTMLElement>('#shop-panel')!,content=document.querySelector<HTMLElement>('#shop-content')!;
     this.activePanel=null;panel.hidden=false;panel.dataset.mode='staff';
-    document.querySelector('#shop-title')!.textContent='ผู้ดูแลผู้เล่นออนไลน์';
-    document.querySelector<HTMLButtonElement>('#shop-close')!.onclick=()=>{panel.hidden=true;};
-    content.textContent='กำลังโหลดผู้เล่นออนไลน์…';
-    const {data,error}=await client.rpc('farm_observe',playerId?{target:playerId}:undefined);
-    if(panel.hidden||panel.dataset.mode!=='staff')return;
+    document.querySelector('#shop-title')!.textContent='ผู้ดูแล · รายชื่อผู้เล่น';
+    const panelVersion=++this.staffPanelVersion;this.refreshStaffRoster=undefined;
+    document.querySelector<HTMLButtonElement>('#shop-close')!.onclick=()=>{panel.hidden=true;this.refreshStaffRoster=undefined;};
+    content.textContent='กำลังโหลดรายชื่อผู้เล่น…';
+    const {data,error}=await client.rpc('farm_staff_roster');
+    const current=()=>this.staff&&!panel.hidden&&panel.dataset.mode==='staff'&&panelVersion===this.staffPanelVersion;
+    if(!current())return;
     content.replaceChildren();
     const visibility=document.createElement('label');
     visibility.className='staff-visibility-toggle';
     const toggle=document.createElement('input');
     toggle.type='checkbox';toggle.checked=this.staffHidden;toggle.setAttribute('role','switch');
     toggle.onchange=()=>{this.staffHidden=this.staff&&toggle.checked;};
-    visibility.append(toggle,'ซ่อนตัวจากผู้เล่นใน Co-op');
+    visibility.append(toggle,'ซ่อนตัวจากผู้เล่นเมื่อเยี่ยมฟาร์มหรือ Co-op');
     content.append(visibility);
     if(error){const message=document.createElement('p');message.textContent=error.message;content.append(message);return;}
-    const online=(data??[]) as ObservedPlayer[];
-    if(!online.length){const message=document.createElement('p');message.textContent=playerId?'ไม่พบข้อมูลผู้เล่นที่เลือก หรือบัญชีนี้ไม่ได้อยู่ในขอบเขตการจัดการ':'ยังไม่มีผู้เล่นออนไลน์';content.append(message);return;}
+    let roster=((data??[]) as StaffRosterPlayer[]).filter(row=>!playerId||row.id===playerId);
     const select=document.createElement('select');
-    for(const target of online)select.add(new Option(target.name,target.id));
-    select.setAttribute('aria-label','ผู้เล่นออนไลน์');
-    if(playerId){select.value=playerId;select.disabled=true;}
+    select.setAttribute('aria-label','รายชื่อผู้เล่นทั้งหมด');
+    const search=document.createElement('input');search.type='search';search.placeholder='ค้นหาชื่อผู้เล่น';search.setAttribute('aria-label','ค้นหาชื่อผู้เล่น');
+    search.hidden=!!playerId;
+    const count=document.createElement('p');count.className='staff-roster-count';
+    const reload=document.createElement('button');reload.type='button';reload.textContent='รีเฟรช';
+    if(playerId)select.disabled=true;
+    const selected=()=>roster.find(row=>row.id===select.value);
+    const renderRoster=()=>{
+      const old=select.value,query=search.value.trim().toLowerCase();
+      select.replaceChildren();
+      for(const row of roster.filter(row=>row.name.toLowerCase().includes(query))){
+        select.add(new Option((row.warpable?'🟢 ':row.online?'🟡 ':'⚪ ')+row.name+(row.warpable?' · ในเกม':row.online?' · ออนไลน์':' · ออฟไลน์'),row.id));
+      }
+      select.size=playerId?1:Math.min(5,Math.max(2,select.options.length));
+      if(Array.from(select.options).some(option=>option.value===old))select.value=old;
+      else if(select.options.length)select.selectedIndex=0;
+      count.textContent='ทั้งหมด '+roster.length+' คน · ออนไลน์ '+roster.filter(row=>row.online).length+' คน';
+      return old!==select.value;
+    };
     const info=document.createElement('p');info.setAttribute('role','status');
     const stock=document.createElement('div');stock.className='inventory-grid staff-inventory-grid';
     const refresh=async()=>{
       const targetId=select.value;
-      const response=await client.rpc('farm_observe',{target:targetId});
-      if(panel.hidden||panel.dataset.mode!=='staff'||select.value!==targetId)return;
+      warp.disabled=!selected()?.warpable||!!this.observingId;
+      if(!targetId){info.textContent='ไม่พบผู้เล่นที่ตรงกับคำค้นหา';stock.replaceChildren();follow.disabled=true;form.querySelectorAll('button').forEach(button=>button.disabled=true);return;}
+      form.querySelectorAll('button').forEach(button=>button.disabled=false);
+      const response=await client.rpc('farm_observe',{target:targetId}).abortSignal(AbortSignal.timeout(5000));
+      if(!current()||select.value!==targetId)return;
       const row=(response.data as ObservedPlayer[]|null)?.[0];
       info.textContent=response.error?response.error.message:row?'เหรียญ '+(row.gold??0).toLocaleString()+(row.online?' · ออนไลน์':' · ข้อมูลล่าสุดที่บันทึกไว้'):'ไม่พบข้อมูลผู้เล่นที่เลือก';
-      follow.disabled=!row||(!row.online&&!this.peers.has(targetId));
+      follow.disabled=!row||(!selected()?.warpable&&!this.peers.has(targetId));
       stock.replaceChildren();
       if(row){
         const inventoryGroups=[
@@ -470,18 +631,26 @@ export class FarmScene extends Phaser.Scene {
       empty.hidden=stock.childElementCount>0;
     };
     const follow=document.createElement('button');follow.textContent='ติดตามแบบไม่แสดงตัว';
+    const warp=document.createElement('button');warp.type='button';warp.textContent='วาร์ปไปหา';
+    warp.onclick=async()=>{
+      warp.disabled=true;follow.disabled=true;select.disabled=true;
+      try{await this.startStaffWalk(select.value);}
+      catch(e){if(current())info.textContent=String((e as Error).message??e);}
+      finally{if(current()){select.disabled=!!playerId;warp.disabled=!selected()?.warpable;follow.disabled=!selected()?.warpable;}}
+    };
     follow.onclick=async()=>{
+      if(this.staffWalkTransition||!this.staff||!current())return;
       follow.disabled=true;
       const targetId=select.value;
       await this.flushAutoSave();
-      if(this.saveDirty||this.coopActBusy||this.fishingBusy||panel.hidden||panel.dataset.mode!=='staff'){follow.disabled=false;return;}
+      if(this.saveDirty||this.coopActBusy||this.fishingBusy||this.staffWalkTransition||!current()){follow.disabled=false;return;}
       const peer=this.peers.get(targetId);
       if(peer){
         this.observingCoopPeer=true;
         this.cameras.main.startFollow(peer,true,.14,.14);
       }else{
         const {data:latest,error:lookupError}=await client.rpc('farm_observe',{target:targetId});
-        if(panel.hidden||panel.dataset.mode!=='staff')return;
+        if(!current()||this.staffWalkTransition)return;
         if(lookupError||!(latest as ObservedPlayer[]|null)?.[0]?.online){await refresh();return;}
         if(this.coopGuest){
           await this.leaveCoop();
@@ -497,7 +666,7 @@ export class FarmScene extends Phaser.Scene {
       const banner=document.querySelector<HTMLElement>('#staff-follow')!;
       banner.hidden=false;
       banner.querySelector('span')!.textContent='กำลังติดตาม '+(select.selectedOptions[0]?.textContent??'ผู้เล่น');
-      banner.querySelector('button')!.onclick=()=>this.stopObservation();
+      banner.querySelector('button')!.textContent='หยุดติดตาม';banner.querySelector('button')!.onclick=()=>this.stopObservation();
       panel.hidden=true;
       void this.refreshObservation(targetId);
     };
@@ -518,19 +687,38 @@ export class FarmScene extends Phaser.Scene {
     form.onsubmit=async event=>{
       event.preventDefault();
       const delta=Number(qty.value)*Number((event.submitter as HTMLButtonElement|null)?.value);
-      if(!Number.isSafeInteger(delta)||!delta)return;
+      if(!Number.isSafeInteger(delta)||!delta||!select.value||!current()||this.staffWalkTransition)return;
       const buttons=form.querySelectorAll('button');buttons.forEach(button=>button.disabled=true);
       try{await this.repository.adjustItem(select.value,items.value,delta);await refresh();}
       catch(error){info.textContent=String((error as {message?:string}).message??error);}
       finally{buttons.forEach(button=>button.disabled=false);}
     };
     select.onchange=()=>void refresh();
-    follow.disabled=true;
+    search.oninput=()=>{if(renderRoster())void refresh();};
+    let rosterPending=false;
+    this.refreshStaffRoster=async()=>{
+      if(rosterPending||!current()||this.staffWalkTransition)return;
+      rosterPending=true;reload.disabled=true;
+      try{
+        const response=await client.rpc('farm_staff_roster').abortSignal(AbortSignal.timeout(5000));
+        if(response.error||!current())return;
+        const next=((response.data??[]) as StaffRosterPlayer[]).filter(row=>!playerId||row.id===playerId);
+        if(JSON.stringify(next)===JSON.stringify(roster))return;
+        const prior=selected();roster=next;const changed=renderRoster();
+        warp.disabled=!selected()?.warpable||!!this.observingId;
+        follow.disabled=!selected()?.warpable;
+        if(changed||prior?.online!==selected()?.online||prior?.warpable!==selected()?.warpable)void refresh();
+      }catch{/* Keep existing list if a temporary network error occurs. */}
+      finally{rosterPending=false;reload.disabled=false;}
+    };
+    reload.onclick=()=>void this.refreshStaffRoster?.();
+    follow.disabled=true;warp.hidden=!!this.observingId;
+    renderRoster();this.nextStaffRoster=this.time.now+10000;
     follow.hidden=!!this.observingId;
-    const toolbar=document.createElement('div');toolbar.className='staff-inventory-toolbar';toolbar.append(select,follow);
+    const toolbar=document.createElement('div');toolbar.className='staff-inventory-toolbar';select.className='staff-roster-list';toolbar.append(search,reload,select,warp,follow);
     const heading=document.createElement('h3');heading.textContent='กระเป๋าผู้เล่น';
     const empty=document.createElement('p');empty.className='empty-market';empty.hidden=true;empty.textContent='กระเป๋าว่าง';
-    content.append(toolbar,info,heading,stock,empty,form);
+    content.append(count,toolbar,info,heading,stock,empty,form);
     void refresh();
   }
 
@@ -584,7 +772,7 @@ export class FarmScene extends Phaser.Scene {
         const target=this.staffTargetAt(p.x,p.y);
         if(target){void this.openStaffPanel(target);return;}
       }
-      if(this.observingId)return;
+      if(this.observingId||this.staffVisit||this.staffWalkTransition)return;
       if(this.houseView?.getBounds().contains(p.x,p.y)){
         if(this.farmReady&&!this.coopGuest)void this.openHousePanel();
         return;
@@ -621,7 +809,7 @@ export class FarmScene extends Phaser.Scene {
       }
       if(isEditing(event.target)||isEditing(document.activeElement)){resetKeyboard();event.stopPropagation();return;}
       if(event.type!=='keydown'||event.repeat||event.isComposing||event.ctrlKey||event.altKey||event.metaKey||
-        !this.farmReady||this.coopActBusy||this.observingId||this.isGameMenuOpen())return;
+        !this.farmReady||this.coopActBusy||this.observingId||this.staffVisit||this.staffWalkTransition||this.isGameMenuOpen())return;
       if(event.code==='Slash'){event.preventDefault();this.chat.focus();return;}
       if(event.code==='KeyE'){this.fishWithKey();return;}
       if(event.code==='KeyG'){event.preventDefault();this.showLeaderboard();return;}
@@ -803,7 +991,7 @@ export class FarmScene extends Phaser.Scene {
       this.farmChannel=supabase.channel(`softfarm-${ownerId}`).on('postgres_changes',{event:'UPDATE',schema:'public',table:'farms',filter:`owner_id=eq.${ownerId}`},payload=>{
         const snapshot=(payload.new as {snapshot?:FarmSnapshot & {saveSource?:string}}).snapshot;if(!snapshot||snapshot.saveSource===this.saveSource)return;
         if(snapshot.resetToken!==this.resetToken){this.farmReady=false;this.saveDirty=false;window.location.reload();return;}
-        if(this.applyAdminUpdate(snapshot)||this.coopGuest||this.observingId)return;
+        if(this.applyAdminUpdate(snapshot)||this.coopGuest||this.observingId||this.staffVisit||this.staffWalkTransition)return;
         if(snapshot.saveSource==='coop'){this.applySharedPlots(snapshot.plots);return;}
         // Remote saves must never move the local player back to an older position.
         try{this.restore({...snapshot,player:{...this.position}});this.authStatus.textContent='ได้รับข้อมูลฟาร์มล่าสุดจากบัญชีแล้ว';}catch(error){console.error('Could not apply live farm snapshot.',error);}
@@ -816,7 +1004,7 @@ export class FarmScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{if(this.friendChannel)void supabase?.removeChannel(this.friendChannel);window.clearTimeout(this.friendRefreshTimer);if(this.catalogChannel)void supabase?.removeChannel(this.catalogChannel);if(this.farmChannel)void supabase?.removeChannel(this.farmChannel);if(this.saveTimer!==undefined)window.clearTimeout(this.saveTimer);void this.flushAutoSave();});
   }
   private scheduleAutoSave():void{
-    if(!supabase||!this.farmReady||this.coopActBusy||this.observingId)return;
+    if(!supabase||!this.farmReady||this.coopActBusy||this.observingId||this.staffVisit)return;
     this.saveDirty=true;
     // Preserve the first pending save deadline during movement so the latest
     // position is written every ~800ms instead of waiting until the player stops.
@@ -824,7 +1012,7 @@ export class FarmScene extends Phaser.Scene {
     this.saveTimer=window.setTimeout(()=>{this.saveTimer=undefined;void this.flushAutoSave();},800);
   }
   private async flushAutoSave():Promise<void>{
-    if(!supabase||!this.farmReady||this.coopActBusy||this.observingId)return;
+    if(!supabase||!this.farmReady||this.coopActBusy||this.observingId||this.staffVisit)return;
     if(this.savePromise){await this.savePromise;if(this.saveDirty)await this.flushAutoSave();return;}
     if(!this.saveDirty)return;
     this.saveDirty=false;
@@ -843,7 +1031,7 @@ export class FarmScene extends Phaser.Scene {
     if(this.saveDirty&&this.saveTimer===undefined)this.saveTimer=window.setTimeout(()=>{this.saveTimer=undefined;void this.flushAutoSave();},1500);
   }
   private isGameMenuOpen():boolean {
-    return !document.querySelector<HTMLElement>('#account-modal')!.hidden ||
+    return this.staffWalkTransition || !document.querySelector<HTMLElement>('#account-modal')!.hidden ||
       !document.querySelector<HTMLElement>('#shop-panel')!.hidden;
   }
   private openAccountPanel():void{const modal=document.querySelector<HTMLElement>('#account-modal')!;modal.hidden=false;document.querySelector<HTMLButtonElement>('#account-close')!.focus();void this.refreshAccountDetails();void this.refreshFriends();}
@@ -860,7 +1048,7 @@ export class FarmScene extends Phaser.Scene {
     });
     document.querySelector<HTMLButtonElement>('#coop-close')!.onclick=()=>run(async()=>{if(this.coopGuest)throw new Error('เฉพาะเจ้าของห้อง');await this.repository.closeRoom();await this.disconnectCoop();this.authStatus.textContent='ปิดห้องแล้ว';});
     document.querySelector<HTMLButtonElement>('#coop-leave')!.onclick=()=>run(()=>this.leaveCoop());
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{document.removeEventListener('click',blockDuringAction,true);void this.disconnectCoop();});
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{document.removeEventListener('click',blockDuringAction,true);document.body.classList.remove('staff-visiting');if(this.staffVisit)void supabase?.rpc('farm_staff_walk_leave');void this.disconnectCoop();});
   }
   private async joinCoop(id:string,name:string):Promise<void>{
     if(this.coopGuest)throw new Error('ออกจากห้องเดิมก่อน');
@@ -986,6 +1174,7 @@ export class FarmScene extends Phaser.Scene {
 
   private async disconnectCoop():Promise<void>{
     this.coopPositionPublisher.reset();
+    this.clearWalkPeers();
     this.coopBonusChecks.reset();this.coopBonusPeerKey='';
     this.chat?.reset();
     this.cropDrag=null;
@@ -1044,7 +1233,7 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private hasUnlockedAnimalZone():boolean {return Object.values(this.management.animalZonesUnlocked).some(Boolean);}
-  private selectTool(tool: Tool): void { if(this.observingId||(tool==='fish'&&!this.farm.productCount('wooden-rod')))return;this.syncToolChoices();if(tool==="feed"&&!this.hasUnlockedAnimalZone())return; if(tool==='steal'&&!hasThief(this.farm))return; this.farm.activeTool = tool; this.refreshHud(); this.scheduleAutoSave(); }
+  private selectTool(tool: Tool): void { if(this.staffVisit||this.staffWalkTransition||this.observingId||(tool==='fish'&&!this.farm.productCount('wooden-rod')))return;this.syncToolChoices();if(tool==="feed"&&!this.hasUnlockedAnimalZone())return; if(tool==='steal'&&!hasThief(this.farm))return; this.farm.activeTool = tool; this.refreshHud(); this.scheduleAutoSave(); }
   private syncToolChoices():void {
     const choices=toolChoices(this.farm);
     if(choices.hoe.length&&!choices.hoe.includes(this.farm.hoeId))this.farm.equipHoe(choices.hoe[0]!);
@@ -1074,7 +1263,7 @@ export class FarmScene extends Phaser.Scene {
       }
     }
     this.farmHud.innerHTML=toolSlots(this.farm,this.selectedFeedKind,this.selectedThief,this.openToolDropdown,animalsUnlocked)+`<div class="farm-info"><span>${this.farm.message==='เลือกจอบ แล้วกด Space บนช่องดิน'?'เลือกอุปกรณ์แล้วคลิกช่องในฟาร์ม หรือกด Space':this.farm.message}</span><span id="crop-countdown"></span></div>`;
-    this.farmHud.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(button=>button.onclick=()=>{const tool=button.dataset.tool as Tool;
+    this.farmHud.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(button=>button.onclick=()=>{if(this.staffVisit||this.staffWalkTransition)return;const tool=button.dataset.tool as Tool;
       if(button.hasAttribute('aria-expanded')){this.farm.activeTool=tool;this.openToolDropdown=this.openToolDropdown===tool?null:tool;this.refreshHud();this.scheduleAutoSave();}
       else{this.openToolDropdown=null;this.selectTool(tool);}
     });
@@ -1085,7 +1274,7 @@ export class FarmScene extends Phaser.Scene {
     this.farmHud.querySelectorAll<HTMLButtonElement>('[data-select-hoe]').forEach(button=>button.onclick=()=>{const id=button.dataset.selectHoe as 'stone'|'iron'|'diamond';this.farm.equipHoe(id);this.openToolDropdown=null;this.farm.message=`เลือก${HOES[id].name}แล้ว`;this.refreshHud();this.scheduleAutoSave();});
     this.farmHud.querySelectorAll<HTMLButtonElement>('[data-select-seed]').forEach(button=>button.onclick=()=>{this.farm.selectedSeedId=button.dataset.selectSeed!;this.farm.activeTool='seed';this.openToolDropdown=null;this.farm.message=`เลือก ${cropName(this.farm.seedVariants().find(seed=>seed.id===button.dataset.selectSeed)?.cropId??'turnip')} Lv.${this.farm.seedVariants().find(seed=>seed.id===button.dataset.selectSeed)?.level??1} แล้ว`;this.refreshHud();this.scheduleAutoSave();});
     this.farmHud.querySelectorAll<HTMLButtonElement>('[data-select-feed]').forEach(button=>button.onclick=()=>{this.selectedFeedKind=button.dataset.selectFeed as AnimalKind;this.farm.activeTool='feed';this.openToolDropdown=null;this.farm.message=`เลือกอาหาร${this.selectedFeedKind==='chicken'?'ไก่':this.selectedFeedKind==='pig'?'หมู':'วัว'}แล้ว · คลิกสัตว์ในคอก`;this.refreshHud();this.scheduleAutoSave();});
-    document.querySelectorAll<HTMLButtonElement>('#farm-actions [data-action]').forEach(button=>button.onclick=()=>{if(this.observingId)return;if(!this.farmReady){this.authStatus.textContent='กำลังโหลดฟาร์ม กรุณารอสักครู่';return;}switch(button.dataset.action){case'shop':this.openPanel('shop');return;case'market':this.openPanel('market');return;case'factory':this.openPanel('factory');return;case'inventory':this.openPanel('inventory');return;case'account':this.openAccountPanel();return;case'settings':this.openSoundSettings();return;case'staff':void this.openStaffPanel();return;case'leaderboard':this.showLeaderboard();return;}});
+    document.querySelectorAll<HTMLButtonElement>('#farm-actions [data-action]').forEach(button=>button.onclick=()=>{if(this.observingId||this.staffVisit||this.staffWalkTransition)return;if(!this.farmReady){this.authStatus.textContent='กำลังโหลดฟาร์ม กรุณารอสักครู่';return;}switch(button.dataset.action){case'shop':this.openPanel('shop');return;case'market':this.openPanel('market');return;case'factory':this.openPanel('factory');return;case'inventory':this.openPanel('inventory');return;case'account':this.openAccountPanel();return;case'settings':this.openSoundSettings();return;case'staff':void this.openStaffPanel();return;case'leaderboard':this.showLeaderboard();return;}});
     this.updateCountdown(Date.now());
   }
   private updateCountdown(now:number):void{
@@ -1548,7 +1737,7 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private async useTool(pointer?: Phaser.Input.Pointer, worldPoint?: {x:number;y:number}): Promise<void> {
-    if(this.isGameMenuOpen()||this.observingId||this.farm.activeTool==='fish')return;
+    if(this.isGameMenuOpen()||this.observingId||this.staffVisit||this.farm.activeTool==='fish')return;
     if(!this.farmReady){this.farm.message='กำลังโหลดฟาร์ม กรุณารอสักครู่';this.refreshHud();return;}
     const at = worldPoint ?? (pointer ? this.cameras.main.getWorldPoint(pointer.x,pointer.y) : this.position);
     if(this.farm.activeTool==='harvest'&&!worldPoint&&this.interactWithAnimal(at.x,at.y,'harvest',pointer!==undefined))return;
@@ -1878,7 +2067,7 @@ export class FarmScene extends Phaser.Scene {
   private drawHouse():void{
     this.houseView?.destroy();
     if(this.houseBlocker){const i=this.blockers.indexOf(this.houseBlocker);if(i>=0)this.blockers.splice(i,1);}
-    const level=this.coopGuest?this.guestHouseLevel:this.houseLevel;
+    const level=(this.coopGuest||this.staffVisit)?this.guestHouseLevel:this.houseLevel;
     const span=(3+level*2)*32,x=816-span/2,y=128;
     this.houseView=this.add.container(x,y).setDepth(y+128);
     const art=this.add.graphics();cottage(art,span,level);this.houseView.add([art,this.add.rectangle(0,-4,span,132,0,0).setOrigin(0)]);
@@ -2017,6 +2206,8 @@ export class FarmScene extends Phaser.Scene {
     for(const animal of animals){
       const view=this.animalViews.get(animal.id);
       if(!view)continue;
+      view.setVisible(!this.staffVisit);
+      if(this.staffVisit)continue;
       const art=view.getAt<Phaser.GameObjects.Graphics>(0);
       const hungry=animal.fedAt===null;
       const ready=animal.fedAt!==null&&now-animal.fedAt>=this.management.animalSettings[animal.kind].productionMinutes*60000;
@@ -2053,6 +2244,13 @@ export class FarmScene extends Phaser.Scene {
       }
       else this.removePeerWings(id);
       sprite.setFrame(direction*3+(moving?1+Math.floor(_time/160)%2:0));
+    }
+    for(const peer of this.walkPeers.values()){
+      const dx=peer.x-peer.sprite.x,dy=peer.y-peer.sprite.y,blend=1-Math.exp(-Math.min(delta,40)/160);
+      peer.sprite.x+=dx*blend;peer.sprite.y+=dy*blend;peer.sprite.setDepth(peer.sprite.y);
+      const moving=Math.abs(dx)+Math.abs(dy)>1,direction=Math.abs(dx)>Math.abs(dy)?(dx<0?2:1):(dy<0?3:0);
+      peer.sprite.setFrame(direction*3+(moving?1+Math.floor(_time/160)%2:0));
+      peer.label.setVisible(this.showNames).setPosition(peer.sprite.x,peer.sprite.y-peer.sprite.displayHeight-4).setDepth(peer.sprite.y+2);
     }
     const blocked=this.isGameMenuOpen()||!!this.observingId||this.chat.isTyping();
     if(blocked!==this.menuBlocked){

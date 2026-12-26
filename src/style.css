@@ -372,3 +372,12 @@ body:not(.game-ready) #farm-chat {display:none}
 .name-preference{display:flex;align-items:center;gap:12px;padding:14px;background:#33281988;border-radius:12px;margin-top:12px;color:#fff1cc;cursor:pointer}
 #shop-panel .name-preference input{width:22px;height:22px;accent-color:#91b653}
 @media(max-width:760px){#rain-bonus{font-size:11px;padding:6px 8px}}
+
+/* Staff walk is deliberately a read-only visit, separate from the regular farm. */
+.staff-inventory-toolbar input[type=search]{flex:1;min-width:130px;padding:8px;border:1px solid #a59158;border-radius:7px;background:#233b2b;color:#fff2d4}
+.staff-inventory-toolbar select{flex:1;min-width:170px}
+.staff-roster-count{font-size:14px;color:#f6d891;margin:0 0 8px}
+body.staff-visiting #farm-actions,body.staff-visiting #farm-hud,body.staff-visiting #touch-use,body.staff-visiting #fishing-hud{display:none!important}
+.staff-inventory-toolbar .staff-roster-list{flex:0 0 100%;width:100%;min-width:0;padding:6px}
+.staff-roster-list option{padding:6px 7px;border-radius:4px}
+body.staff-visiting #farm-chat{display:none!important}
