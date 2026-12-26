@@ -1,10 +1,11 @@
 import { CROPS } from '../simulation/farming';
 import type { AdminPlayer, FarmRepository } from '../services/farmRepository';
 import './dashboard.css';
+import { startAdminOnlineActivity,stopAdminOnlineActivity } from './onlineActivity';
 
 let initialized=false;
 export function setupAdminDashboard(repository:FarmRepository):void {
-  if(initialized)return;
+  if(initialized){const page=document.querySelector<HTMLElement>('#admin-dashboard .admin-page[data-page="online"]:not([hidden])');if(page)startAdminOnlineActivity(page);return;}
   initialized=true;
   const root=document.querySelector<HTMLElement>('#admin-dashboard')!;
   const header=root.querySelector('header')!;
@@ -21,7 +22,7 @@ export function setupAdminDashboard(repository:FarmRepository):void {
     if(status)new MutationObserver(()=>{if(status.textContent)announce(status.textContent);}).observe(status,{childList:true,characterData:true,subtree:true});
   }
   const pages=new Map<string,HTMLElement>();
-  for(const [id,label,icon] of [['overview','ภาพรวม','◈'],['players','ผู้เล่นและไอเทม','♟'],['crops','เศรษฐกิจพืช','🌱'],['tools','อุปกรณ์','⛏'],['animals','ปศุสัตว์','🐓'],['houses','บ้าน','🏠']]){
+  for(const [id,label,icon] of [['overview','ภาพรวม','◈'],['online','ออนไลน์ / Log','●'],['players','ผู้เล่นและไอเทม','♟'],['crops','เศรษฐกิจพืช','🌱'],['tools','อุปกรณ์','⛏'],['animals','ปศุสัตว์','🐓'],['houses','บ้าน','🏠']]){
     const page=document.createElement('section');page.className='admin-page';page.dataset.page=id;page.hidden=true;pages.set(id!,page);workspace.append(page);
     const button=document.createElement('button');button.type='button';button.dataset.page=id;button.textContent=icon+'  '+label;
     sidebar.querySelector('nav')!.append(button);
@@ -146,6 +147,7 @@ export function setupAdminDashboard(repository:FarmRepository):void {
   }
   const navigate=(id:string)=>{for(const [key,page] of pages)page.hidden=key!==id;
     sidebar.querySelectorAll<HTMLButtonElement>('button').forEach(b=>b.classList.toggle('active',b.dataset.page===id));
+    if(id==='online')startAdminOnlineActivity(pages.get('online')!);else stopAdminOnlineActivity();
     if(id==='overview'||id==='players')void refresh();
   };
   sidebar.querySelectorAll<HTMLButtonElement>('button').forEach(b=>b.onclick=()=>navigate(b.dataset.page!));

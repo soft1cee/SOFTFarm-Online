@@ -4,6 +4,8 @@ import './style.css';
 import { CROPS, type CropId, type CropLevelCatalog } from './simulation/farming';
 import type { AnimalKind, AnimalSettings } from './simulation/management';
 import { setupAdminDashboard } from './admin/dashboard';
+import { startOnlinePresence,stopOnlinePresence } from './services/onlinePresence';
+import { stopAdminOnlineActivity } from './admin/onlineActivity';
 
 const authService = import('./services/farmRepository').then(async ({ FarmRepository }) => {
   const { supabase } = await import('./services/supabase');
@@ -99,6 +101,8 @@ form.addEventListener('submit', event => {
 signupButton.addEventListener('click', () => void authenticate('signup'));
 
 function returnToLogin(): void {
+  stopAdminOnlineActivity();
+  void stopOnlinePresence(false);
   window.clearTimeout(welcomeTimer);
   welcomeHint.hidden=true;
   if(gameReady)runtime?.stopGame();
@@ -157,13 +161,17 @@ void authService.then(({ supabase }) => {
     void check();
   }
   supabase.auth.onAuthStateChange((event, session) => {
-    window.setTimeout(()=>watchRemoval(session?.user.id),0);
+    window.setTimeout(()=>{
+      watchRemoval(session?.user.id);
+      if(session)startOnlinePresence(removalClient,session.user.id);
+      else void stopOnlinePresence(false);
+    },0);
     if (event === 'SIGNED_OUT') returnToLogin();
     else if (session && !gameReady && !enteringGame && !adminReady) void routeSignedInUser();
   });
   void supabase.auth.getSession().then(({ data, error }) => {
     if (error) gateStatus.textContent = 'ตรวจสอบ Session ไม่สำเร็จ · ลอง Login อีกครั้ง';
-    else if (data.session) void routeSignedInUser();
+    else if (data.session) {startOnlinePresence(removalClient,data.session.user.id);void routeSignedInUser();}
     else if (!enteringGame) gateStatus.textContent = 'เข้าสู่ระบบเพื่อเริ่มเล่นฟาร์ม';
   }).catch(() => {
     if (!enteringGame) gateStatus.textContent = 'ตรวจสอบ Session ไม่สำเร็จ · เข้าสู่ระบบเพื่อเริ่มเล่น';

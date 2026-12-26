@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { startOnlinePresence,stopOnlinePresence } from './onlinePresence';
 
 import { DEFAULT_ANIMAL_SETTINGS, type Animal, type AnimalKind, type AnimalSettings, type Order } from '../simulation/management';
 import { CROPS, DEFAULT_CROP_CATALOG, HOES, type CropId, type CropLevelCatalog, type CropRuntimeCatalog, type HoeId, type Tool } from '../simulation/farming';
@@ -171,7 +172,12 @@ export class FarmRepository {
     if (!supabase) throw new Error('Supabase is not configured.');
     const { error } = await supabase.auth.signInWithPassword({ email:usernameEmail(username), password }); if (error) throw error;
   }
-  async signOut(): Promise<void> { if (!supabase) throw new Error('Supabase is not configured.'); const { error } = await supabase.auth.signOut(); if (error) throw error; }
+  async signOut(): Promise<void> {
+    if (!supabase) throw new Error('Supabase is not configured.');
+    const userId=await stopOnlinePresence(true);
+    const {error}=await supabase.auth.signOut();
+    if(error){if(userId)startOnlinePresence(supabase,userId);throw error;}
+  }
   async save(snapshot: FarmSnapshot, source?:string): Promise<void> {
     if (!supabase) throw new Error('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.');
     const { data: { user }, error: authError } = await supabase.auth.getUser();

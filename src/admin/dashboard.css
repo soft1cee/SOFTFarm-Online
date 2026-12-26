@@ -66,3 +66,21 @@
 .admin-confirm-player button[type=submit] { background:#805064; }
 .admin-confirm-player button:disabled { opacity:.45; cursor:default; }
 .admin-confirm-player [role=alert]:empty { display:none; }
+
+.admin-online-status{margin:0 0 16px;color:#c9c1dc;font-size:13px;font-weight:800}
+.admin-online-status.is-live{color:#89e1ad}
+.admin-online-layout{display:grid;grid-template-columns:minmax(270px,1fr) minmax(320px,1.4fr);gap:16px;align-items:start}
+.admin-online-title{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.admin-online-title strong{font-size:36px;color:#89e1ad;font-variant-numeric:tabular-nums}
+.admin-online-list{display:grid;gap:8px;margin-top:14px;max-height:58dvh;overflow:auto}
+.admin-online-row,.admin-online-log{display:grid;gap:6px;align-items:center;background:#211f2c;padding:12px;border:1px solid #484356;border-radius:10px}
+.admin-online-row{grid-template-columns:10px minmax(0,1fr) auto}.admin-online-row small{grid-column:2/-1}
+.admin-online-dot{width:9px;height:9px;border-radius:50%;background:#89e1ad;box-shadow:0 0 9px #89e1ad66}
+.admin-online-role{font-size:11px;color:#bcb3d1}.admin-online-row small,.admin-online-log small{font-size:12px;color:#bcb3d1}
+.admin-online-log{grid-template-columns:minmax(100px,auto) minmax(0,1fr)}.admin-online-log small{grid-column:2}
+.admin-online-pill{font-size:11px;font-weight:800;text-align:center;padding:5px 8px;border-radius:999px;width:max-content}
+.admin-online-pill.online{color:#89e1ad;background:#1e4033}.admin-online-pill.offline{color:#f1b4ae;background:#472e38}
+.admin-online-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,auto);gap:10px}
+.admin-online-filters label{display:grid;gap:6px;font-size:12px}.admin-online-filters input,.admin-online-filters select{min-width:0;width:100%}
+.admin-online-empty,.admin-online-note{font-size:13px;color:#bcb3d1}
+@media(max-width:1050px){.admin-online-layout{grid-template-columns:1fr}.admin-online-list{max-height:40dvh}}
