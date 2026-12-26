@@ -180,8 +180,10 @@ export class FarmRepository {
   }
   async save(snapshot: FarmSnapshot, source?:string): Promise<void> {
     if (!supabase) throw new Error('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.');
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (authError || !user) throw new Error('Sign in before saving your farm.');
+    // The session is a local readiness check only. The RPC verifies the JWT
+    // and auth.uid() server-side for every save; no extra /auth/v1/user request.
+    const { data: { session }, error: authError } = await supabase.auth.getSession();
+    if (authError || !session?.user) throw new Error('Sign in before saving your farm.');
     const { error } = await supabase.rpc('save_game_farm',{state:snapshot,source:source??''});
     if (error) throw error;
   }

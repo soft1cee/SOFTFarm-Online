@@ -22,6 +22,7 @@ import { FarmManagement, type AnimalKind } from '../simulation/management';
 import { FarmRepository, type FarmSnapshot } from '../services/farmRepository';
 import { supabase } from '../services/supabase';
 import { CoopPositionPublisher } from '../services/coopPositionPublisher';
+import { AdaptiveCheck, DirtyBatch } from '../services/networkPolicy';
 import { normalizeFarmSnapshot } from '../services/normalizeFarm';
 import { toolSlots, hasThief, toolChoices, visibleTools } from '../ui/toolSlots';
 import { setupAccountTabs } from '../ui/accountTabs';
@@ -123,7 +124,8 @@ export class FarmScene extends Phaser.Scene {
   private cropDrag: { id:number;x:number;y:number;tool:Tool;seed:string;seen:Set<string> } | null=null;
   private cropQueue: Array<{x:number;y:number;tool:Tool;seed:string;animalId?:number;feed?:AnimalKind}>=[];
   private drainingCrops=false;
-  private coopBonusPoll=0;
+  private coopBonusChecks=new AdaptiveCheck(2500,10000);
+  private coopBonusPeerKey='';
   private accountId?:string;
   private cropOwnerNames=new Map<string,string>();
   private coopHeartbeat:number|undefined;
@@ -261,7 +263,7 @@ export class FarmScene extends Phaser.Scene {
   private watchFishing(signal:AbortSignal):void {
     document.addEventListener('visibilitychange',()=>{
       this.updateFarmAudio();
-      if(!document.hidden)this.coopPositionPublisher.invalidate();
+      if(!document.hidden){this.coopPositionPublisher.invalidate();this.coopBonusChecks.burst(Date.now(),30000);}
       if(this.farmReady)this.updateFishingHud();
     },{signal});
     // Timers may be suspended. The server settles missed automatic rounds on resume.
@@ -744,24 +746,54 @@ export class FarmScene extends Phaser.Scene {
   }
   private bindRealtime():void{
     if(!supabase)return;
-    const applySales=()=>void readSales().then(settings=>{
-      this.saleSettings=settings;
-      if(this.activePanel==='shop'||this.activePanel==='market')this.openPanel(this.activePanel);
-    }).catch(console.error);
-    applySales();
-    const loadUpgradePrices=()=>void this.repository.upgradePrices().then(prices=>{
-      this.upgradePriceCatalog=prices;
-      if(this.activePanel==='shop'&&this.shopTab==='tools')this.openPanel('shop','tools');
-    }).catch(console.error);
-    loadUpgradePrices();
+    type SettingPart='sales'|'upgrade'|'crops'|'levels'|'hoes'|'animals';
+    const allCatalog:SettingPart[]=['crops','levels','hoes','animals'];
+    // An event invalidates only its affected domain. Coalesce bursts; keep
+    // initial/reconnect snapshots so changes during a disconnect are not lost.
+    const settings=new DirtyBatch<SettingPart>(async(parts,isClosed)=>{
+      const updated=new Set<SettingPart>();
+      await Promise.all(parts.map(async(part)=>{
+        try{
+          if(part==='sales'){
+            const value=await readSales();if(isClosed())return;this.saleSettings=value;
+          }else if(part==='upgrade'){
+            const value=await this.repository.upgradePrices();if(isClosed())return;this.upgradePriceCatalog=value;
+          }else if(part==='crops'){
+            const value=await this.repository.cropCatalog();if(isClosed())return;this.farm.catalog=value;
+          }else if(part==='levels'){
+            const value=await this.repository.cropLevelCatalog();if(isClosed())return;this.farm.levelCatalog=value;
+          }else if(part==='hoes'){
+            const value=await this.repository.hoePrices();if(isClosed())return;this.hoePrices=value;
+          }else{
+            const value=await this.repository.animalSettings();if(isClosed())return;
+            this.management.animalSettings=value;this.animalPrices={chicken:value.chicken.price,pig:value.pig.price,cow:value.cow.price};
+          }
+          updated.add(part);
+        }catch(error){console.error('Could not apply live game settings.',error);}
+      }));
+      if(isClosed()||!updated.size)return;
+      const catalogChanged=allCatalog.some(part=>updated.has(part));
+      if(catalogChanged){
+        this.refreshHud();for(const plot of this.farm.plots.values())if(plot.plantedAt!==null)this.drawPlot(plot.col,plot.row);
+      }
+      // Preserve the user's active tab instead of resetting it when prices change.
+      if(this.activePanel==='shop'&&(catalogChanged||updated.has('sales')||(updated.has('upgrade')&&this.shopTab==='tools')))
+        this.openPanel('shop',this.shopTab);
+      if(this.activePanel==='market'&&(catalogChanged||updated.has('sales')))this.openPanel('market');
+      if(this.activePanel==='factory'&&catalogChanged)this.openPanel('factory');
+    });
+    settings.request('sales','upgrade',...allCatalog);
     const salesChannel=supabase.channel('softfarm-sales')
-      .on('postgres_changes',{event:'*',schema:'public',table:'item_sale_settings'},applySales)
-      .on('postgres_changes',{event:'*',schema:'public',table:'farm_upgrade_settings'},loadUpgradePrices)
-      .subscribe(state=>{if(state==='SUBSCRIBED'){applySales();loadUpgradePrices();}});
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{void supabase?.removeChannel(salesChannel);});
-    const applyCatalog=()=>void Promise.all([this.repository.cropCatalog(),this.repository.cropLevelCatalog(),this.repository.hoePrices(),this.repository.animalSettings()]).then(([catalog,levelCatalog,hoePrices,animalSettings])=>{this.farm.catalog=catalog;this.farm.levelCatalog=levelCatalog;this.hoePrices=hoePrices;this.management.animalSettings=animalSettings;this.animalPrices={chicken:animalSettings.chicken.price,pig:animalSettings.pig.price,cow:animalSettings.cow.price};this.refreshHud();for(const plot of this.farm.plots.values())if(plot.plantedAt!==null)this.drawPlot(plot.col,plot.row);if(this.activePanel==='shop')this.openPanel('shop');if(this.activePanel==='market')this.openPanel('market');if(this.activePanel==='factory')this.openPanel('factory');}).catch(error=>console.error('Could not apply live game settings.',error));
-    applyCatalog();
-    this.catalogChannel=supabase.channel('softfarm-crop-settings').on('postgres_changes',{event:'*',schema:'public',table:'crop_settings'},applyCatalog).on('postgres_changes',{event:'*',schema:'public',table:'crop_level_settings'},applyCatalog).on('postgres_changes',{event:'*',schema:'public',table:'hoe_settings'},applyCatalog).on('postgres_changes',{event:'*',schema:'public',table:'animal_settings'},applyCatalog).subscribe();
+      .on('postgres_changes',{event:'*',schema:'public',table:'item_sale_settings'},()=>settings.request('sales'))
+      .on('postgres_changes',{event:'*',schema:'public',table:'farm_upgrade_settings'},()=>settings.request('upgrade'))
+      .subscribe(state=>{if(state==='SUBSCRIBED')settings.request('sales','upgrade');});
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{settings.close();void supabase?.removeChannel(salesChannel);});
+    this.catalogChannel=supabase.channel('softfarm-crop-settings')
+      .on('postgres_changes',{event:'*',schema:'public',table:'crop_settings'},()=>settings.request('crops'))
+      .on('postgres_changes',{event:'*',schema:'public',table:'crop_level_settings'},()=>settings.request('levels'))
+      .on('postgres_changes',{event:'*',schema:'public',table:'hoe_settings'},()=>settings.request('hoes'))
+      .on('postgres_changes',{event:'*',schema:'public',table:'animal_settings'},()=>settings.request('animals'))
+      .subscribe(state=>{if(state==='SUBSCRIBED')settings.request(...allCatalog);});
     void supabase.auth.getUser().then(({data})=>{
       if(!data.user||!supabase)return;const ownerId=data.user.id;this.accountId=ownerId;
       for(const plot of this.farm.plots.values())this.drawPlot(plot.col,plot.row);
@@ -862,7 +894,7 @@ export class FarmScene extends Phaser.Scene {
   }
   private async connectCoop(id:string,guest:boolean):Promise<void>{
     if(!supabase)throw new Error('Supabase unavailable');
-    await this.disconnectCoop();this.coopOwner=id;this.coopGuest=guest;this.coopId=await this.repository.userId();
+    await this.disconnectCoop();this.coopOwner=id;this.coopGuest=guest;this.coopBonusChecks.burst(Date.now(),30000);this.coopId=await this.repository.userId();
     this.coopName=(await this.repository.accountInfo()).username;
     const channel=supabase.channel('coop-'+id);this.coopChannel=channel;
     this.chat.setRoom(true);
@@ -892,9 +924,16 @@ export class FarmScene extends Phaser.Scene {
         // Presence sync completes before the microtask reads the channel state.
         queueMicrotask(()=>{
           if(this.coopChannel!==channel)return;
-          const count=Object.values(channel.presenceState<{playerId?:string}>())
-            .flat().filter(p=>typeof p.playerId==='string'&&p.playerId!==playerId).length;
-          this.coopPositionPublisher.setPeerCount(count);
+          const members=Object.values(channel.presenceState<{playerId?:string}>())
+            .flat().filter(p=>typeof p.playerId==='string'&&p.playerId!==playerId);
+          this.coopPositionPublisher.setPeerCount(members.length);
+          const key=[...new Set(members.map(p=>p.playerId!))].sort().join(',');
+          if(key!==this.coopBonusPeerKey){
+            this.coopBonusPeerKey=key;
+            // Presence is only an invalidation signal, never the source of the
+            // bonus. Keep the original fast cadence around server lease expiry.
+            this.coopBonusChecks.burst(Date.now(),30000);
+          }
         });
       })
       .on('presence',{event:'join'},({newPresences})=>{
@@ -910,11 +949,17 @@ export class FarmScene extends Phaser.Scene {
             if(typeof id==='string'&&id!==playerId&&!this.hasCoopPresence(channel,id))this.removeCoopPeer(id);
           }
         });
-      })
-      .on('postgres_changes',{event:'UPDATE',schema:'public',table:'farms',filter:'owner_id=eq.'+id},({new:row})=>{if(this.coopGuest&&row.snapshot)this.applyGuestSnapshot(row.snapshot as FarmSnapshot);})
-      .subscribe(status=>{
+      });
+    // A host already receives its own farm's updates via farmChannel. The room
+    // subscription is needed only by guests viewing another player's farm.
+    if(guest)channel.on('postgres_changes',{event:'UPDATE',schema:'public',table:'farms',filter:'owner_id=eq.'+id},({new:row})=>{
+      if(this.coopChannel===channel&&this.coopGuest&&row.snapshot)this.applyGuestSnapshot(row.snapshot as FarmSnapshot);
+    });
+    channel.subscribe(status=>{
         if(this.coopChannel!==channel)return;
         this.coopPositionPublisher.reset();
+        this.coopBonusChecks.setConnected(status==='SUBSCRIBED');
+        this.coopBonusChecks.burst(Date.now(),30000);
         if(status==='SUBSCRIBED')void channel.track({playerId});
       });
     if(!guest){
@@ -941,6 +986,7 @@ export class FarmScene extends Phaser.Scene {
 
   private async disconnectCoop():Promise<void>{
     this.coopPositionPublisher.reset();
+    this.coopBonusChecks.reset();this.coopBonusPeerKey='';
     this.chat?.reset();
     this.cropDrag=null;
     this.cropQueue=[];
@@ -1924,6 +1970,27 @@ export class FarmScene extends Phaser.Scene {
     this.farmAudio.setActive(this.farmReady&&!document.hidden&&document.body.classList.contains('game-ready'));
   }
 
+  private updateCoopBonus():void{
+    const room=this.coopOwner,badge=document.querySelector<HTMLElement>('#coop-growth-bonus')!;
+    if(!room||!supabase){badge.hidden=true;return;}
+    if(document.hidden)return;
+    const generation=this.coopBonusChecks.begin(Date.now());if(generation===undefined)return;
+    const client=supabase;
+    void (async()=>{
+      let failed=false;
+      try{
+        const {data,error}=await client.rpc('coop_growth_percent',{target:room}).abortSignal(AbortSignal.timeout(5000));
+        if(!this.coopBonusChecks.isCurrent(generation)||this.coopOwner!==room)return;
+        failed=!!error;
+        badge.hidden=failed || (data!==20 && data!==25 && data!==30);
+        if(!badge.hidden)badge.textContent=`🌱 Co-op · พืชโตเร็วขึ้น ${data}%`;
+      }catch{
+        failed=true;
+        if(this.coopBonusChecks.isCurrent(generation)&&this.coopOwner===room)badge.hidden=true;
+      }finally{this.coopBonusChecks.finish(generation,Date.now(),failed);}
+    })();
+  }
+
   update(_time: number, delta: number): void {
     this.updateFarmAudio();
     this.updateStaff(_time);
@@ -1944,16 +2011,7 @@ export class FarmScene extends Phaser.Scene {
     const hat=!this.observingId&&this.santaHatEquipped&&this.farm.productCount(SANTA_HAT)>0;
     this.holiday.updateHat('self',this.player,hat,_time);
     this.lighting(Date.now());
-    if(_time>=this.coopBonusPoll){
-      this.coopBonusPoll=_time+2500;
-      const room=this.coopOwner, badge=document.querySelector<HTMLElement>('#coop-growth-bonus')!;
-      if(!room||!supabase)badge.hidden=true;
-      else void supabase.rpc('coop_growth_percent',{target:room}).then(({data,error})=>{
-        if(this.coopOwner!==room)return;
-        badge.hidden=!!error || (data!==20 && data!==25 && data!==30);
-        if(!badge.hidden)badge.textContent=`🌱 Co-op · พืชโตเร็วขึ้น ${data}%`;
-      });
-    }
+    this.updateCoopBonus();
     const animals=this.management.animals;
     const now=Date.now();
     for(const animal of animals){

@@ -7,6 +7,7 @@ import type { AnimalKind, AnimalSettings } from './simulation/management';
 import { setupAdminDashboard, suspendAdminDashboard } from './admin/dashboard';
 import { startOnlinePresence,stopOnlinePresence } from './services/onlinePresence';
 import { stopAdminOnlineActivity } from './admin/onlineActivity';
+import { AdaptiveCheck } from './services/networkPolicy';
 
 const authService = import('./services/farmRepository').then(async ({ FarmRepository }) => {
   const { supabase } = await import('./services/supabase');
@@ -153,15 +154,33 @@ void authService.then(({ supabase }) => {
       await removalClient.auth.signOut({scope:'local'});
       gateStatus.textContent='บัญชีนี้ถูกลบแล้ว กรุณาสมัครสมาชิกใหม่';
     };
+    const checks=new AdaptiveCheck(4_000,30_000);
+    let stopped=false;
+    const listeners=new AbortController();
     const check=async()=>{
-      const {data,error}=await removalClient.from('farm_removed_accounts').select('user_id').eq('user_id',userId).maybeSingle();
-      if(!error&&data)await forceLogout();
+      if(stopped||removed||watchedUser!==userId)return;
+      const generation=checks.begin(Date.now());if(generation===undefined)return;
+      let failed=false;
+      try{
+        const {data,error}=await removalClient.from('farm_removed_accounts').select('user_id').eq('user_id',userId).abortSignal(AbortSignal.timeout(5000)).maybeSingle();
+        failed=!!error;
+        if(!stopped&&!error&&data)await forceLogout();
+      }catch{failed=true;}
+      finally{checks.finish(generation,Date.now(),failed);}
     };
+    const recheck=()=>{if(stopped)return;checks.request();void check();};
     const channel=removalClient.channel('account-removal:'+userId).on('postgres_changes',
       {event:'INSERT',schema:'public',table:'farm_removed_accounts',filter:'user_id=eq.'+userId},
-      ()=>void forceLogout()).subscribe(status=>{if(status==='SUBSCRIBED')void check();});
-    const timer=window.setInterval(()=>void check(),4000);
-    stopWatching=()=>{window.clearInterval(timer);void removalClient.removeChannel(channel);};
+      ()=>void forceLogout()).subscribe(status=>{
+        if(stopped)return;
+        checks.setConnected(status==='SUBSCRIBED');recheck();
+      });
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)recheck();},{signal:listeners.signal});
+    window.addEventListener('online',recheck,{signal:listeners.signal});
+    window.addEventListener('pageshow',recheck,{signal:listeners.signal});
+    // The timer only evaluates the deadline; it does not send an API request every second.
+    const timer=window.setInterval(()=>void check(),1000);
+    stopWatching=()=>{stopped=true;checks.reset();listeners.abort();window.clearInterval(timer);void removalClient.removeChannel(channel);};
     void check();
   }
   supabase.auth.onAuthStateChange((event, session) => {
