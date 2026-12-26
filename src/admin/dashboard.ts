@@ -3,102 +3,112 @@ import type { AdminPlayer, FarmRepository } from '../services/farmRepository';
 import './dashboard.css';
 import { startAdminOnlineActivity,stopAdminOnlineActivity } from './onlineActivity';
 
+const NAV=[
+  {group:'ภาพรวม',pages:[['overview','ภาพรวม','◈','สถิติและทางลัดของศูนย์ผู้ดูแล'],['online','ออนไลน์ / Log','●','สถานะผู้ใช้ออนไลน์และประวัติเข้าออก'],['players','ผู้เล่น','♟','ค้นหาและจัดการบัญชี เหรียญ และไอเทม']]},
+  {group:'ตั้งค่าเกม',pages:[['crops','พืชผล','🌱','จัดการราคาเมล็ด ผลผลิต และการเติบโต'],['tools','อุปกรณ์','⛏','จอบและอุปกรณ์ขโมยพืช'],['animals','ปศุสัตว์','🐓','จัดการสัตว์ อาหาร และผลิตผล'],['fishing','ตกปลา','🎣','จัดการอุปกรณ์และราคาปลา'],['houses','บ้าน','🏠','ค่าอัปเกรดบ้านแต่ละระดับ'],['characters','ตัวละคร','👤','จัดการราคาและการขายตัวละคร']]}
+];
 let initialized=false;
+let deactivate=()=>{},activate=()=>{};
+export function suspendAdminDashboard():void{deactivate();}
 export function setupAdminDashboard(repository:FarmRepository):void {
-  if(initialized){const page=document.querySelector<HTMLElement>('#admin-dashboard .admin-page[data-page="online"]:not([hidden])');if(page)startAdminOnlineActivity(page);return;}
+  if(initialized){activate();return;}
   initialized=true;
   const root=document.querySelector<HTMLElement>('#admin-dashboard')!;
   const header=root.querySelector('header')!;
-  const cards=[...root.querySelectorAll<HTMLElement>('.admin-card')];
+  const cards=[...root.querySelectorAll<HTMLElement>('[data-section]')];
+  const refreshSettings=root.querySelector<HTMLButtonElement>('#admin-refresh')!;
+  const settingsStatus=root.querySelector<HTMLElement>('#admin-status')!;
   const sidebar=document.createElement('aside');sidebar.className='admin-sidebar';
-  sidebar.innerHTML='<div class="admin-brand"><span>✿</span><div><b>SOFTFarm</b><small>ศูนย์ผู้ดูแล</small></div></div><nav aria-label="หมวดผู้ดูแล"></nav>';
-  const workspace=document.createElement('div');workspace.className='admin-workspace';workspace.append(header);
+  sidebar.innerHTML='<div class="admin-brand"><span>✿</span><div><b>SOFTFarm</b><small>Admin Console</small></div></div><nav aria-label="หมวดผู้ดูแล"></nav><label class="admin-mobile-nav"><span class="admin-sr-only">ไปยังหน้า</span><select aria-label="เลือกหน้า Admin"></select></label>';
+  const desktopNav=sidebar.querySelector('nav')!,mobileNav=sidebar.querySelector('select')!;
+  const workspace=document.createElement('div');workspace.className='admin-workspace';workspace.append(header,settingsStatus);
+  const headerActions=document.createElement('div');headerActions.className='admin-header-actions';headerActions.append(refreshSettings,header.querySelector('#admin-logout')!);header.append(headerActions);
   const notice=document.createElement('p');notice.className='admin-notice';notice.setAttribute('role','status');notice.hidden=true;workspace.append(notice);
   let noticeTimer:number|undefined;
   const announce=(message:string)=>{notice.textContent=message;notice.hidden=false;window.clearTimeout(noticeTimer);noticeTimer=window.setTimeout(()=>{notice.hidden=true;},6000);};
-  // Existing settings forms report through these shared status elements.
-  for(const id of ['admin-status','upgrade-status','admin-player-balance']){
-    const status=root.querySelector<HTMLElement>('#'+id);
-    if(status)new MutationObserver(()=>{if(status.textContent)announce(status.textContent);}).observe(status,{childList:true,characterData:true,subtree:true});
-  }
   const pages=new Map<string,HTMLElement>();
-  for(const [id,label,icon] of [['overview','ภาพรวม','◈'],['online','ออนไลน์ / Log','●'],['players','ผู้เล่นและไอเทม','♟'],['crops','เศรษฐกิจพืช','🌱'],['tools','อุปกรณ์','⛏'],['animals','ปศุสัตว์','🐓'],['houses','บ้าน','🏠']]){
-    const page=document.createElement('section');page.className='admin-page';page.dataset.page=id;page.hidden=true;pages.set(id!,page);workspace.append(page);
-    const button=document.createElement('button');button.type='button';button.dataset.page=id;button.textContent=icon+'  '+label;
-    sidebar.querySelector('nav')!.append(button);
+  for(const group of NAV){
+    const section=document.createElement('div');section.className='admin-nav-group';
+    const caption=document.createElement('p');caption.textContent=group.group;section.append(caption);desktopNav.append(section);
+    const optionGroup=document.createElement('optgroup');optionGroup.label=group.group;mobileNav.append(optionGroup);
+    for(const [id,label,icon,desc] of group.pages){
+      const page=document.createElement('section');page.className='admin-page';page.dataset.page=id;page.hidden=true;pages.set(id!,page);workspace.append(page);
+      const button=document.createElement('button');button.type='button';button.dataset.page=id;button.innerHTML='<span aria-hidden="true"></span><span></span>';button.firstElementChild!.textContent=icon!;button.lastElementChild!.textContent=label!;section.append(button);
+      const option=document.createElement('option');option.value=id!;option.textContent=label!;optionGroup.append(option);
+      if(group.group==='ตั้งค่าเกม'){
+        const heading=document.createElement('div');heading.className='admin-page-heading';
+        heading.innerHTML='<div><h1></h1><p></p></div>';heading.querySelector('h1')!.textContent=label!;heading.querySelector('p')!.textContent=desc!;page.append(heading);
+      }
+    }
   }
   root.replaceChildren(sidebar,workspace);
-  pages.get('crops')!.append(cards[0]!);
-  pages.get('tools')!.append(cards[1]!);
-  const thiefHost=document.createElement('div');thiefHost.id='admin-thief-prices';thiefHost.className='admin-crops admin-price-grid';
-  cards[1]!.querySelector('h2')!.textContent='ราคาอุปกรณ์';
-  cards[1]!.querySelector('#admin-tools')!.classList.add('admin-price-grid');
-  pages.get('animals')!.append(cards[2]!);
-  pages.get('players')!.append(cards[3]!);
-  const houseCard=cards[4]!;
-  houseCard.querySelector('h2')!.textContent='บ้านและตัวละคร';
-  const columns=document.createElement('div');columns.className='admin-house-columns';
-  const pricing=document.createElement('section');
-  const wardrobe=document.createElement('section');wardrobe.id='admin-wardrobe';
-  pricing.innerHTML='<h3>ราคาบ้าน</h3>';
-  pricing.append(houseCard.querySelector('#admin-upgrades')!);
-  const thiefTitle=document.createElement('h3');thiefTitle.textContent='ราคาที่ขโมยพืช';
-  pricing.append(thiefTitle,thiefHost);columns.append(pricing,wardrobe);
-  houseCard.insertBefore(columns,houseCard.querySelector('#upgrade-status'));
-  pages.get('houses')!.append(houseCard);
+  for(const card of cards)pages.get(card.dataset.section!)?.append(card);
   const overview=pages.get('overview')!;
-  overview.innerHTML='<div class="admin-page-heading"><div><small>ภาพรวมระบบ</small><h1>สถิติฟาร์ม</h1></div><button type="button" data-refresh>↻ รีเฟรช</button></div><div class="admin-metrics"></div><div class="admin-charts"><article><h2>สมาชิกใหม่ 7 วัน</h2><div class="admin-bars"></div></article><article><h2>ระดับผู้เล่น</h2><div class="admin-donut"></div><p class="admin-legend"></p></article></div><p class="admin-feedback" role="status"></p>';
+  overview.innerHTML='<div class="admin-page-heading"><div><h1>ภาพรวม</h1><p>ติดตามภาพรวมของเกมและจัดการงานที่ใช้บ่อย</p></div><button type="button" data-refresh>รีเฟรช</button></div><p class="admin-feedback" data-overview-status role="status"></p><div class="admin-metrics" aria-label="สถิติรวม"></div><div class="admin-charts"><article><h2>สมาชิกใหม่ 7 วัน</h2><div class="admin-bars"></div></article><article><h2>ระดับผู้เล่น</h2><div class="admin-donut" role="img"></div><p class="admin-legend"></p></article></div><article class="admin-card"><h2>ทางลัด</h2><div class="admin-shortcuts"><button data-go="online">● <span>ผู้เล่นออนไลน์ / Log</span></button><button data-go="players">♟ <span>ค้นหาผู้เล่น</span></button><button data-go="crops">🌱 <span>ปรับเศรษฐกิจพืช</span></button></div></article>';
   const players=pages.get('players')!;
   const manager=document.createElement('article');manager.className='admin-player-manager';
-  manager.innerHTML='<div class="admin-page-heading"><div><small>บัญชีผู้เล่น</small><h1>จัดการผู้เล่น</h1></div></div><label class="admin-search">ค้นหาชื่อผู้เล่น<input type="search" placeholder="พิมพ์ Username เพื่อค้นหา"></label><div class="admin-player-columns" aria-hidden="true"><span>ผู้เล่น</span><span>ระดับ</span><span>เหรียญ</span><span>สถานะ</span><span>จัดการ</span></div><div class="admin-player-list"></div><div class="admin-pagination"><button type="button" data-prev>ก่อนหน้า</button><button type="button" data-next>ถัดไป</button></div><p class="admin-feedback" role="status"></p><div class="admin-player-editor" hidden></div>';
-  players.prepend(manager);
-  manager.querySelector('.admin-search')!.after(manager.querySelector('.admin-player-editor')!);
-  cards[3]!.querySelector('h2')!.textContent='ปรับเหรียญด้วย Username';
-  const quickMoney=document.createElement('details');quickMoney.className='admin-quick-money';
-  const quickLabel=document.createElement('summary');quickLabel.textContent='ปรับเหรียญด้วย Username โดยตรง';
-  cards[3]!.before(quickMoney);quickMoney.append(quickLabel,cards[3]!);
-  let offset=0,search='',request=0,debounce:number|undefined;
+  manager.innerHTML='<div class="admin-page-heading"><div><h1>จัดการผู้เล่น</h1><p>เลือกผู้เล่นหนึ่งคนเพื่อจัดการบัญชีและทรัพยากร</p></div><button type="button" data-players-refresh>รีเฟรช</button></div><label class="admin-search">ค้นหา Username<input type="search" placeholder="พิมพ์ชื่อผู้เล่น"></label><p class="admin-feedback" role="status"></p><div class="admin-player-editor" hidden></div><div class="admin-player-columns" aria-hidden="true"><span>ผู้เล่น</span><span>ระดับ</span><span>เหรียญ</span><span>สถานะ</span><span>จัดการ</span></div><div class="admin-player-list" aria-label="รายชื่อผู้เล่น"></div><div class="admin-pagination"><button type="button" data-prev>ก่อนหน้า</button><span data-page-count></span><button type="button" data-next>ถัดไป</button></div>';
+  players.append(manager);
+  let offset=0,search='',request=0,debounce:number|undefined,selected:string|undefined,activePage='overview';
   const feedback=manager.querySelector<HTMLElement>('.admin-feedback')!;
+  const overviewStatus=overview.querySelector<HTMLElement>('[data-overview-status]')!;
+  const list=manager.querySelector<HTMLElement>('.admin-player-list')!;
+  const editor=manager.querySelector<HTMLElement>('.admin-player-editor')!;
+  const prev=manager.querySelector<HTMLButtonElement>('[data-prev]')!,next=manager.querySelector<HTMLButtonElement>('[data-next]')!;
+  const resetEditor=()=>{editor.hidden=true;editor.replaceChildren();selected=undefined;};
+  const format=(value:number)=>Number(value).toLocaleString('th-TH');
   async function refresh():Promise<void>{
-    const serial=++request;
+    const serial=++request,showPlayers=activePage==='players';
+    const status=showPlayers?feedback:overviewStatus;
+    status.textContent='กำลังโหลดข้อมูล…';
+    if(showPlayers){prev.disabled=next.disabled=true;list.replaceChildren();list.setAttribute('aria-busy','true');}
     try{
-      const data=await repository.adminOverview(search,offset);if(serial!==request)return;
-      overview.querySelector('.admin-metrics')!.innerHTML=[['ผู้เล่นทั้งหมด',data.total],['ผู้เล่นระดับ 2 ขึ้นไป',data.levelled],['เหรียญรวม',data.gold]].map(([label,n])=>`<article><small>${label}</small><strong>${Number(n).toLocaleString('th-TH')}</strong></article>`).join('');
+      const data=await repository.adminOverview(showPlayers?search:'',showPlayers?offset:0);if(serial!==request||root.hidden)return;
+      overview.querySelector('.admin-metrics')!.innerHTML=[['บัญชีทั้งหมด',data.total],['ฟาร์มระดับ 2 ขึ้นไป',data.levelled],['เหรียญรวมในฟาร์ม',data.gold],['สมาชิกใหม่ 7 วัน',data.days.reduce((n,d)=>n+d.count,0)]].map(([label,n])=>`<article><small>${label}</small><strong>${format(Number(n))}</strong></article>`).join('');
       const max=Math.max(1,...data.days.map(d=>d.count));
       overview.querySelector('.admin-bars')!.innerHTML=data.days.map(d=>`<div><b>${d.count}</b><i style="height:${Math.max(3,d.count/max*100)}px"></i><small>${d.day.slice(5)}</small></div>`).join('');
-      const ratio=data.total?Math.round(data.levelled/data.total*100):0;
-      overview.querySelector<HTMLElement>('.admin-donut')!.style.setProperty('--ratio',ratio+'%');
-      overview.querySelector('.admin-legend')!.textContent=`Lv.2+ ${data.levelled} คน · อื่น ๆ ${data.total-data.levelled} คน`;
-      const list=manager.querySelector('.admin-player-list')!;list.replaceChildren();
-      for(const player of data.players){
-        const row=document.createElement('div');row.className='admin-player-row';
-        const name=document.createElement('b');name.textContent=player.username;
-        const level=document.createElement('span');level.textContent='Lv. '+(player.snapshot.level??1);
-        const gold=document.createElement('span');gold.textContent='🪙 '+(player.snapshot.gold??0).toLocaleString();
-        const status=document.createElement('span');status.textContent=player.banned_until&&new Date(player.banned_until)>new Date()?'ระงับ':'ใช้งานได้';
-        const edit=document.createElement('button');edit.type='button';edit.textContent='จัดการ';edit.onclick=()=>editPlayer(player);
-        row.append(name,level,gold,status,edit);list.append(row);
-      }
-      if(!data.players.length)list.textContent='ไม่พบผู้เล่น';
-      manager.querySelector<HTMLButtonElement>('[data-prev]')!.disabled=offset===0;
-      manager.querySelector<HTMLButtonElement>('[data-next]')!.disabled=data.players.length<50;
-    }catch(error){if(serial===request){feedback.textContent=String((error as {message?:string}).message??error);overview.querySelector('.admin-feedback')!.textContent=feedback.textContent;}}
+      const ratio=data.total?Math.min(100,Math.round(data.levelled/data.total*100)):0;
+      const donut=overview.querySelector<HTMLElement>('.admin-donut')!;donut.style.setProperty('--ratio',ratio+'%');donut.setAttribute('aria-label',`${ratio}% ของบัญชีมีฟาร์ม Lv.2+`);donut.textContent=ratio+'%';
+      overview.querySelector('.admin-legend')!.textContent=`Lv.2+ ${data.levelled} บัญชี · อื่น ๆ ${Math.max(0,data.total-data.levelled)}`;
+      if(showPlayers){
+        list.replaceChildren();
+        for(const player of data.players){
+          const row=document.createElement('div');row.className='admin-player-row';
+          const name=document.createElement('b');name.textContent=player.username;
+          if(player.staff){const role=document.createElement('small');role.className='admin-badge';role.textContent='Staff';name.append(role);}
+          const level=document.createElement('span');level.className='admin-player-level';level.textContent='Lv. '+(player.snapshot.level??1);
+          const gold=document.createElement('span');gold.className='admin-player-gold';gold.textContent='🪙 '+format(player.snapshot.gold??0);
+          const status=document.createElement('span');const banned=!!player.banned_until&&new Date(player.banned_until)>new Date();status.className='admin-player-status '+(banned?'is-suspended':'is-active');status.textContent=banned?'ระงับ':'ใช้งานได้';
+          const edit=document.createElement('button');edit.type='button';edit.textContent='จัดการ';edit.setAttribute('aria-label','จัดการ '+player.username);edit.onclick=()=>editPlayer(player);
+          row.append(name,level,gold,status,edit);list.append(row);
+        }
+        if(!data.players.length){const empty=document.createElement('p');empty.className='admin-empty';empty.textContent=offset?'ไม่มีผู้เล่นในหน้านี้ กลับไปหน้าก่อนหน้าได้':search?'ไม่พบชื่อผู้เล่นที่ค้นหา':'ยังไม่มีผู้เล่น';list.append(empty);}
+        prev.disabled=offset===0;next.disabled=data.players.length<50;
+        manager.querySelector('[data-page-count]')!.textContent=`หน้า ${Math.floor(offset/50)+1} · ${data.players.length} รายการ`;
+        list.setAttribute('aria-busy','false');feedback.textContent='';
+      }else{overviewStatus.textContent='ข้อมูลล่าสุด '+new Date().toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'});}
+    }catch(error){
+      if(serial!==request||root.hidden)return;
+      status.textContent='โหลดไม่สำเร็จ · '+String((error as {message?:string}).message??error)+' · กดรีเฟรชเพื่อลองใหม่';
+      if(showPlayers){prev.disabled=offset===0;list.setAttribute('aria-busy','false');}
+    }
   }
   function editPlayer(p:AdminPlayer):void{
-    const editor=manager.querySelector<HTMLElement>('.admin-player-editor')!;editor.hidden=false;
-    editor.innerHTML='<div class="admin-editor-heading"><h2 tabindex="-1"></h2><button type="button" data-close>ปิด</button></div><form data-item><label>ไอเทม<select required></select></label><label>จำนวน<input type="number" min="1" max="1000000" step="1" required></label><button type="submit" value="add">เพิ่มไอเทม</button><button type="submit" value="remove">นำไอเทมออก</button></form><button type="button" data-staff></button><form data-gold><label>เพิ่ม / ลดเหรียญ<input type="number" step="1" required></label><button>ปรับเหรียญ</button></form><button type="button" data-ban></button><button type="button" data-reset>รีเซ็ตฟาร์ม</button><button type="button" data-delete>ลบบัญชีผู้เล่น</button>';
+    selected=p.id;editor.hidden=false;
+    editor.innerHTML='<div class="admin-editor-heading"><div><small>กำลังจัดการ</small><h2 tabindex="-1"></h2><p data-player-summary></p></div><button type="button" data-close>ปิด</button></div><div class="admin-editor-grid"><section><h3>เหรียญ</h3><form data-gold><label>เพิ่ม / ลดเหรียญ<input type="number" step="1" required placeholder="เช่น 500 หรือ -100"></label><button type="submit">ปรับเหรียญ</button></form></section><section><h3>ไอเทม</h3><form data-item><label>ประเภทไอเทม<select required></select></label><label>จำนวน<input type="number" min="1" max="1000000" step="1" required placeholder="1"></label><div class="admin-item-actions"><button type="submit" value="add">เพิ่ม</button><button type="submit" value="remove">นำออก</button></div></form></section></div><details class="admin-danger-zone"><summary>สิทธิ์และการจัดการบัญชี</summary><p>เปลี่ยนสิทธิ์ ระงับบัญชี หรือดำเนินการที่มีผลถาวร</p><div class="admin-account-actions"><button type="button" data-staff></button><button type="button" data-ban></button><button type="button" data-reset>รีเซ็ตฟาร์ม</button><button type="button" data-delete>ลบบัญชีผู้เล่น</button></div></details><p class="admin-editor-feedback" role="status"></p>';
     editor.querySelector('h2')!.textContent=p.username;
-    editor.querySelector<HTMLButtonElement>('[data-close]')!.onclick=()=>{editor.hidden=true;};
+    editor.querySelector('[data-player-summary]')!.textContent=`Lv. ${p.snapshot.level??1} · 🪙 ${format(p.snapshot.gold??0)} · บ้าน Lv. ${p.snapshot.houseLevel??1}`;
+    editor.querySelector<HTMLButtonElement>('[data-close]')!.onclick=resetEditor;
     editor.querySelector<HTMLElement>('h2')!.focus();editor.scrollIntoView({block:'nearest',behavior:'smooth'});
     const select=editor.querySelector('select')!;
     const items=[...CROPS.flatMap(c=>[...Array.from({length:5},(_,i)=>['seed:'+c.id+'-lv'+(i+1),c.name+' เมล็ด Lv.'+(i+1)]),['item:'+c.id,c.name],['item:crop-thief-'+c.id,'ที่ขโมย'+c.name]]),
       ...[['fish-carp','ปลาตะเพียน'],['fish-snakehead','ปลาช่อน'],['fish-tilapia','ปลาทับทิม'],['wooden-rod','เบ็ดตกปลาไม้'],['fishing-bait','เหยื่อตกปลา'],['shop-coupon','บัตรส่วนลด 10%'],['wing01','Wing01'],['wing02','Wing02'],['santa-hat','Santa hat'],['egg','ไข่'],['bacon','เบคอน'],['milk','นมวัว'],['chicken-feed','อาหารไก่'],['pig-feed','อาหารหมู'],['cow-feed','อาหารวัว']].map(([id,label])=>['item:'+id,label!]),
       ...[['stone','จอบหิน'],['iron','จอบเหล็ก'],['diamond','จอบเพชร']].map(([id,label])=>['hoe:'+id,label!])];
-    for(const [id,label] of items){const option=document.createElement('option');option.value=id!;option.textContent=label!;select.append(option);}
-    const run=async(fn:()=>Promise<unknown>)=>{const buttons=[...editor.querySelectorAll<HTMLButtonElement>('button')];buttons.forEach(b=>b.disabled=true);try{await fn();feedback.textContent='บันทึกแล้ว';announce('บันทึกข้อมูลผู้เล่นแล้ว');editor.hidden=true;await refresh();}catch(error){feedback.textContent=String((error as {message?:string}).message??error);announce(feedback.textContent);}finally{buttons.forEach(b=>b.disabled=false);}};
+    for(const [prefix,label] of [['seed:','เมล็ด'],['hoe:','จอบ'],['item:','ผลผลิต / ไอเทม']]){const group=document.createElement('optgroup');group.label=label!;for(const [id,name] of items.filter(([id])=>id?.startsWith(prefix!))){const option=document.createElement('option');option.value=id!;option.textContent=name!;group.append(option);}select.append(group);}
+    const run=async(fn:()=>Promise<unknown>)=>{const buttons=[...editor.querySelectorAll<HTMLButtonElement>('button')],result=editor.querySelector<HTMLElement>('.admin-editor-feedback')!;buttons.forEach(b=>b.disabled=true);result.textContent='กำลังบันทึก…';try{await fn();announce('บันทึกข้อมูลผู้เล่นแล้ว');if(selected===p.id)resetEditor();if(activePage==='players'&&!root.hidden)await refresh();}catch(error){result.textContent=String((error as {message?:string}).message??error);result.className='admin-editor-feedback is-error';}finally{buttons.forEach(b=>b.disabled=false);}};
     const roleButton=editor.querySelector<HTMLButtonElement>('[data-staff]')!;
-    roleButton.textContent=p.staff?'ถอด Role Admin User':'ตั้งเป็น Admin User';
-    roleButton.onclick=()=>void run(()=>repository.setStaff(p.id,!p.staff));
+    roleButton.textContent=p.staff?'ถอดสิทธิ์ Staff':'ให้สิทธิ์ Staff';
+    roleButton.onclick=()=>{if(window.confirm((p.staff?'ถอดสิทธิ์ Staff จาก ':'ให้สิทธิ์ Staff แก่ ')+p.username+'?'))void run(()=>repository.setStaff(p.id,!p.staff));};
     editor.querySelector<HTMLFormElement>('[data-item]')!.onsubmit=e=>{
       e.preventDefault();
       const qty=Number(editor.querySelector<HTMLInputElement>('[data-item] input[type=number]')!.value);
@@ -128,7 +138,7 @@ export function setupAdminDashboard(repository:FarmRepository):void {
           field.disabled=confirm.disabled=cancel.disabled=true;
           try{
             await repository.adminRestart(p.id,remove,field.value);
-            dialog.close();editor.hidden=true;
+            dialog.close();resetEditor();
             announce(remove?'ลบบัญชีแล้ว':'รีเซ็ตฟาร์มแล้ว');
             await refresh();
           }catch(error){
@@ -145,16 +155,25 @@ export function setupAdminDashboard(repository:FarmRepository):void {
     const banned=!!p.banned_until&&new Date(p.banned_until)>new Date(),ban=editor.querySelector<HTMLButtonElement>('[data-ban]')!;
     ban.textContent=banned?'ยกเลิกระงับบัญชี':'ระงับบัญชี';ban.onclick=()=>{if(window.confirm(banned?'ยกเลิกระงับบัญชีนี้?':'ระงับบัญชีนี้?'))void run(()=>repository.adminAccount(p.id,!banned));};
   }
-  const navigate=(id:string)=>{for(const [key,page] of pages)page.hidden=key!==id;
-    sidebar.querySelectorAll<HTMLButtonElement>('button').forEach(b=>b.classList.toggle('active',b.dataset.page===id));
+  const navigate=(id:string)=>{
+    if(!pages.has(id))return;
+    activePage=id;++request;window.clearTimeout(debounce);window.clearTimeout(noticeTimer);notice.hidden=true;resetEditor();
+    for(const [key,page] of pages)page.hidden=key!==id;
+    desktopNav.querySelectorAll<HTMLButtonElement>('button').forEach(b=>{const current=b.dataset.page===id;b.classList.toggle('active',current);if(current)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
+    mobileNav.value=id;workspace.scrollTop=0;
+    const settings=NAV[1]!.pages.some(([key])=>key===id);refreshSettings.hidden=!settings;settingsStatus.classList.toggle('admin-settings-hidden',!settings);
     if(id==='online')startAdminOnlineActivity(pages.get('online')!);else stopAdminOnlineActivity();
     if(id==='overview'||id==='players')void refresh();
   };
-  sidebar.querySelectorAll<HTMLButtonElement>('button').forEach(b=>b.onclick=()=>navigate(b.dataset.page!));
+  desktopNav.querySelectorAll<HTMLButtonElement>('button').forEach(b=>b.onclick=()=>navigate(b.dataset.page!));
+  mobileNav.onchange=()=>navigate(mobileNav.value);
+  overview.querySelectorAll<HTMLButtonElement>('[data-go]').forEach(b=>b.onclick=()=>navigate(b.dataset.go!));
   overview.querySelector<HTMLButtonElement>('[data-refresh]')!.onclick=()=>void refresh();
-  manager.querySelector<HTMLInputElement>('input[type=search]')!.oninput=e=>{search=(e.target as HTMLInputElement).value;offset=0;window.clearTimeout(debounce);debounce=window.setTimeout(()=>void refresh(),250);};
-  manager.querySelector<HTMLButtonElement>('[data-prev]')!.onclick=()=>{offset=Math.max(0,offset-50);void refresh();};
-  manager.querySelector<HTMLButtonElement>('[data-next]')!.onclick=()=>{offset+=50;void refresh();};
-  window.setInterval(()=>{if(!root.hidden && (!pages.get('overview')!.hidden || (!pages.get('players')!.hidden && manager.querySelector<HTMLElement>('.admin-player-editor')!.hidden)))void refresh();},5000);
-  navigate('overview');
+  manager.querySelector<HTMLButtonElement>('[data-players-refresh]')!.onclick=()=>{resetEditor();void refresh();};
+  manager.querySelector<HTMLInputElement>('input[type=search]')!.oninput=e=>{search=(e.target as HTMLInputElement).value.trim();offset=0;resetEditor();++request;list.replaceChildren();prev.disabled=next.disabled=true;feedback.textContent='กำลังค้นหา…';window.clearTimeout(debounce);debounce=window.setTimeout(()=>void refresh(),250);};
+  prev.onclick=()=>{offset=Math.max(0,offset-50);resetEditor();void refresh();};
+  next.onclick=()=>{offset+=50;resetEditor();void refresh();};
+  deactivate=()=>{++request;window.clearTimeout(debounce);window.clearTimeout(noticeTimer);notice.hidden=true;resetEditor();list.replaceChildren();overview.querySelector('.admin-metrics')!.replaceChildren();overview.querySelector('.admin-bars')!.replaceChildren();overview.querySelector('.admin-legend')!.textContent='';overview.querySelector('.admin-donut')!.textContent='';overview.querySelector<HTMLElement>('.admin-donut')!.style.removeProperty('--ratio');overviewStatus.textContent='';feedback.textContent='';search='';offset=0;manager.querySelector<HTMLInputElement>('input[type=search]')!.value='';stopAdminOnlineActivity();};
+  activate=()=>navigate('overview');
+  activate();
 }

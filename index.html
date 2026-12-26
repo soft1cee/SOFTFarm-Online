@@ -35,12 +35,21 @@
       </div>
     </section>
     <main id="admin-dashboard" hidden aria-labelledby="admin-title">
-      <header class="admin-header"><div><span>⚙️</span><div><h1 id="admin-title">SOFTFarm · Admin</h1><small>ศูนย์จัดการเกม</small></div></div><button id="admin-logout" type="button">ออกจากระบบ</button></header>
-      <section class="admin-card admin-economy-card"><div class="admin-section-title"><div><span class="admin-kicker">หมวด 01 · พืชผล</span><h2>🌱 เมล็ดและผลผลิต</h2><p>เลือกชนิดพืชเพื่อเปิดค่าของ Lv.1–5 · การเปลี่ยนแปลงมีผลกับผู้เล่นออนไลน์</p></div><button id="admin-refresh" type="button">↻ โหลดค่าใหม่</button></div><div id="admin-crops" class="admin-crops"></div><p id="admin-status" role="status" aria-live="polite"></p></section>
-      <section class="admin-card admin-tools-card"><span class="admin-kicker">หมวด 02 · อุปกรณ์</span><h2>⛏️ ราคาเครื่องมือ</h2><p>กำหนดราคาซื้อจอบแต่ละชนิด</p><div id="admin-tools" class="admin-crops"></div></section>
-      <section class="admin-card admin-animal-card"><span class="admin-kicker">หมวด 03 · ปศุสัตว์</span><h2>🐓 สัตว์และผลผลิต</h2><p>ปรับราคาซื้อ ระยะเวลาผลิต และราคาขายผลผลิตสัตว์</p><div id="admin-animals" class="admin-crops"></div><h3>ราคาขายปลา</h3><div id="admin-fish-prices" class="admin-crops admin-price-grid"></div></section>
-      <section class="admin-card admin-money-card"><span class="admin-kicker">หมวด 04 · บัญชีผู้เล่น</span><h2>🪙 ปรับยอดเงิน</h2><p>ค้นหาผู้เล่นด้วย Username แล้วเพิ่มหรือลดยอดเหรียญ (ยอดต่ำสุด 0)</p><form id="admin-money-form"><label>Username<input id="admin-player" required minlength="3" maxlength="20" autocomplete="off" placeholder="ชื่อผู้เล่น"></label><label>จำนวนเหรียญ (+ เพิ่ม / − ลด)<input id="admin-delta" type="number" step="1" required placeholder="เช่น 500 หรือ -100"></label><button type="submit">ใช้รายการ</button></form><p id="admin-player-balance"></p></section>
-      <section class="admin-card"><span class="admin-kicker">หมวด 05 · บ้าน</span><h2>🏠 ราคาบ้านและที่ขโมยพืช</h2><div id="admin-upgrades" class="admin-crops"></div><p id="upgrade-status" role="status"></p></section>
+      <header class="admin-header"><div><h1 id="admin-title">Dashboard Admin</h1></div><button id="admin-logout" type="button">ออกจากระบบ</button></header>
+      <section data-section="crops" class="admin-card admin-economy-card">
+        <div class="admin-section-title"><div><h2>เมล็ดและผลผลิต</h2><p>เลือกพืช แล้วแก้ราคา เวลาเติบโต และจำนวนผลผลิตแต่ละระดับ</p></div></div>
+        <label class="admin-search">ค้นหาพืช<input id="admin-crop-search" type="search" placeholder="เช่น มันฝรั่ง"></label>
+        <div id="admin-crops" class="admin-crops"></div><p id="admin-crop-empty" hidden>ไม่พบพืชที่ค้นหา</p>
+      </section>
+      <section data-section="tools" class="admin-card"><h2>จอบ</h2><p>ราคาซื้อและสถานะการวางขาย</p><div id="admin-tools" class="admin-crops admin-price-grid"></div></section>
+      <section data-section="tools" class="admin-card"><h2>อุปกรณ์ขโมยพืช</h2><p>กำหนดราคาและสถานะแยกตามชนิดพืช</p><div id="admin-thief-prices" class="admin-crops admin-price-grid"></div></section>
+      <section data-section="animals" class="admin-card"><h2>สัตว์และผลผลิต</h2><p>ราคาซื้อสัตว์ ราคาขายผลิตผล รอบผลิต และต้นทุนอาหารสัตว์</p><div id="admin-animals" class="admin-crops"></div></section>
+      <section data-section="fishing" class="admin-card"><h2>อุปกรณ์ตกปลา</h2><p>ราคาเบ็ดและเหยื่อ</p><div id="admin-fishing-gear" class="admin-crops admin-price-grid"></div></section>
+      <section data-section="fishing" class="admin-card"><h2>ราคาขายปลา</h2><p>ราคาที่ร้านรับซื้อปลาจากผู้เล่น</p><div id="admin-fish-prices" class="admin-crops admin-price-grid"></div></section>
+      <section data-section="houses" class="admin-card"><h2>อัปเกรดบ้าน</h2><p>ค่าอัปเกรดเป็นบ้านระดับ 2–5</p><div id="admin-upgrades" class="admin-crops admin-price-grid"></div></section>
+      <section data-section="characters" class="admin-card"><h2>ตัวละคร</h2><p>ราคาและสถานะการวางขายตัวละครพิเศษ</p><div id="admin-wardrobe" class="admin-crops admin-price-grid"></div></section>
+      <button id="admin-refresh" type="button">โหลดค่าตั้งใหม่</button>
+      <p id="admin-status" role="status" aria-live="polite"></p>
     </main>
     <header class="hud">
       <div class="brand"><span>✿</span> SOFTFarm <small>ONLINE</small></div>
