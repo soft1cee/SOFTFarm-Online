@@ -1,6 +1,6 @@
 {
   "name": "softfarm-online",
-  "version": "1.0.5",
+  "version": "1.0.9",
   "private": true,
   "type": "module",
   "scripts": { "dev": "vite", "build": "tsc -b && vite build", "typecheck": "tsc -b --pretty" },

@@ -40,10 +40,20 @@ with sync_playwright() as p:
                 if method=='GET':body={'owner_id':uid} if room_open else None
                 elif method=='POST':room_open=True
                 elif method=='DELETE':room_open=False
-            elif path=='/rest/v1/rpc/save_game_farm':saved=json.loads(req.post_data)['state']
+            elif path=='/rest/v1/rpc/save_game_farm':
+                marker=saved.get('bulkPurchaseRevision')
+                saved=json.loads(req.post_data)['state']
+                if marker is not None:saved['bulkPurchaseRevision']=marker
+            elif path=='/rest/v1/rpc/farm_buy_bulk':
+                args=json.loads(req.post_data);key=args['p_item'];quantity=args['p_quantity']
+                assert args['p_revision']==saved.get('adminRevision',0)
+                saved['gold']-=quantity*args['p_unit_price'];saved['seedInventory'][key]=saved['seedInventory'].get(key,0)+quantity
+                saved['adminRevision']=saved.get('adminRevision',0)+1
+                saved['bulkPurchaseRevision']=saved.get('bulkPurchaseRevision',0)+1
+                saved['saveSource']='bulk-purchase';body=saved
             elif path=='/rest/v1/rpc/coop_growth_percent':body=20
             elif path=='/rest/v1/rpc/farm_is_staff':body=False
-            elif path=='/rest/v1/rpc/farm_santa_hat_draw':body={'status':'already_drawn'}
+            elif path=='/rest/v1/rpc/farm_santa_rewards_draw':body={'status':'complete','awards':[]}
             elif path=='/rest/v1/friend_requests':body=[] if 'pending' in url else [{'sender_id':uid,'recipient_id':friend,'status':'accepted'}]
             elif path=='/rest/v1/farm_characters':body={'selected':'gardener-man','unlocked':['gardener-man']}
             elif path=='/rest/v1/rpc/coop_touch' or path=='/rest/v1/rpc/coop_join':body=None
@@ -109,7 +119,7 @@ with sync_playwright() as p:
             page.locator('[data-action=shop]').click()
             page.locator('[data-shop-crop=turnip]').click()
             seed=page.locator('[data-buy-seed="turnip-lv1"]')
-            seed.click();page.wait_for_timeout(1200)
+            seed.click();page.locator("form.market-quantity button[type=submit]").click();page.wait_for_timeout(1200)
             check(saved['gold']<999 and saved['seedInventory']['turnip-lv1']==5,'buying seed still persists both currency and inventory')
             page.locator('#shop-close').click()
         else:

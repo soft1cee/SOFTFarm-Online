@@ -68,7 +68,7 @@ with sync_playwright() as p:
                     body=saved
             elif path=='/rest/v1/rpc/coop_growth_percent':body=20
             elif path=='/rest/v1/rpc/farm_is_staff':body=False
-            elif path=='/rest/v1/rpc/farm_santa_hat_draw':body={'status':'already_drawn'}
+            elif path=='/rest/v1/rpc/farm_santa_rewards_draw':body={'status':'complete','awards':[]}
             elif path=='/rest/v1/friend_requests':body=[] if 'pending' in url else [{'sender_id':uid,'recipient_id':friend,'status':'accepted'}]
             elif path=='/rest/v1/farm_characters':body={'selected':'gardener-man','unlocked':['gardener-man']}
             elif path=='/rest/v1/rpc/coop_touch' or path=='/rest/v1/rpc/coop_join':body=None

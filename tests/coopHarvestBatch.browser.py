@@ -67,7 +67,7 @@ async def run_case(browser,mode):
                 return await route.fulfill(status=503,headers=headers,body=json.dumps({'message':'Response lost after commit','code':'08006'}))
         elif path=='/rest/v1/rpc/coop_growth_percent':body=20
         elif path=='/rest/v1/rpc/farm_is_staff':body=False
-        elif path=='/rest/v1/rpc/farm_santa_hat_draw':body={'status':'already_drawn'}
+        elif path=='/rest/v1/rpc/farm_santa_rewards_draw':body={'status':'complete','awards':[]}
         elif path=='/rest/v1/farm_characters':body={'selected':'gardener-man','unlocked':['gardener-man']}
         elif path.startswith('/rest/v1/rpc/'):body=None
         elif path.startswith('/rest/v1/'):body=[]

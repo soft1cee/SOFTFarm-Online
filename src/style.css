@@ -381,3 +381,6 @@ body.staff-visiting #farm-actions,body.staff-visiting #farm-hud,body.staff-visit
 .staff-inventory-toolbar .staff-roster-list{flex:0 0 100%;width:100%;min-width:0;padding:6px}
 .staff-roster-list option{padding:6px 7px;border-radius:4px}
 body.staff-visiting #farm-chat{display:none!important}
+/* Global plot quota is independent of the currently visited map. */
+.farm-info{flex-wrap:wrap}
+.farm-info .plot-quota{color:#cae8b1;font-weight:800;white-space:nowrap}

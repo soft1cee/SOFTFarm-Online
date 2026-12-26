@@ -59,6 +59,9 @@ export function growthRate(plot: Plot): number {
   return plot.growthRate === 1.3 || plot.growthRate === 1.25 || plot.growthRate === 1.2 ? plot.growthRate : 1;
 }
 
+export const plotCapacity=(houseLevel:number):number=>18+6*(Math.min(4,Math.max(1,Math.trunc(houseLevel)||1))-1);
+export interface PlotQuota {limit:number;otherTilled:number;otherPlanted:number}
+
 export class FarmingState {
   readonly plots = new Map<string, Plot>();
   readonly inventory: Inventory = { seeds: { 'potato-lv1': 6 }, harvest: {} };
@@ -71,6 +74,21 @@ export class FarmingState {
   message = 'เลือกจอบ แล้วกด Space บนช่องดิน';
   catalog: CropRuntimeCatalog = structuredClone(DEFAULT_CROP_CATALOG);
   levelCatalog: CropLevelCatalog = {};
+  plotLimit=18;
+  otherTilled=0;
+  otherPlanted=0;
+  ownedUsage(ownerId?:string,mapOwnerId=ownerId):{tilled:number;planted:number}{
+    let tilled=0,planted=0;
+    for(const plot of this.plots.values()){
+      if(plot.tilled&&(plot.tilledBy??mapOwnerId)===ownerId)tilled++;
+      if(plot.plantedAt!==null&&(plot.plantedBy??mapOwnerId)===ownerId)planted++;
+    }
+    return {tilled,planted};
+  }
+  totalUsage(ownerId?:string,mapOwnerId=ownerId):{tilled:number;planted:number}{
+    const local=this.ownedUsage(ownerId,mapOwnerId);
+    return {tilled:local.tilled+this.otherTilled,planted:local.planted+this.otherPlanted};
+  }
   seedVariant(cropId: CropId, level: number): SeedVariant { return seedVariant(cropId, level, this.catalog, this.levelCatalog); }
   seedVariants(cropId?: CropId): SeedVariant[] { return CROPS.filter(crop => !cropId || crop.id === cropId).flatMap(crop => [1,2,3,4,5].map(level => this.seedVariant(crop.id, level))); }
   private key(col: number, row: number): string { return `${col},${row}`; }
@@ -95,8 +113,8 @@ export class FarmingState {
     if (this.activeTool === 'hoe') {
       if (plot?.tilled) { this.message = 'ช่องนี้พรวนแล้ว'; return false; }
       if (this.hoeUses < 1) { this.message = `${HOES[this.hoeId].name}หมดจำนวนครั้งใช้แล้ว`; return false; }
-      if([...this.plots.values()].filter(p=>p.tilled && (!p.tilledBy || p.tilledBy===ownerId)).length>=18){
-        this.message='พรวนดินได้สูงสุด 18 ช่อง กรุณาเก็บเกี่ยวเพื่อคืนพื้นที่';
+      if(this.totalUsage(ownerId).tilled>=this.plotLimit){
+        this.message='พรวนดินได้สูงสุด '+this.plotLimit+' ช่องรวมทุกฟาร์ม กรุณาเก็บเกี่ยวเพื่อคืนพื้นที่';
         return false;
       }
       this.hoeUses--; plot = { col, row, tilled: true, tilledBy: ownerId, wateredAt: null, plantedAt: null, cropId: null, cropLevel: null };
@@ -106,10 +124,8 @@ export class FarmingState {
     if (!plot?.tilled) { this.message = 'ใช้จอบพรวนดินก่อน'; return false; }
     if (this.activeTool === 'seed') {
       if (plot.plantedAt !== null) { this.message = 'ช่องนี้มีพืชอยู่แล้ว'; return false; }
-      const planted = [...this.plots.values()].filter(p =>
-        p.plantedAt !== null && (!p.plantedBy || p.plantedBy === ownerId));
-      if (planted.length >= 18) {
-        this.message = 'ปลูกได้สูงสุด 18 ต้นต่อคนในฟาร์มนี้';
+      if (this.totalUsage(ownerId).planted >= this.plotLimit) {
+        this.message = 'ปลูกได้สูงสุด '+this.plotLimit+' ต้นรวมทุกฟาร์ม';
         return false;
       }
       if (!this.seedCount(this.selectedSeedId)) { this.message = 'เมล็ดชนิดนี้หมดแล้ว · ซื้อเพิ่มในร้านค้า'; return false; }

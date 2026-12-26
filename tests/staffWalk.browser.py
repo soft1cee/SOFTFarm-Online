@@ -54,7 +54,7 @@ with sync_playwright() as p:
                 body={'id':friend,'map':friend,'name':'farmer','x':900,'y':320,'revision':'r1','state':None if args.get('p_revision')=='r1' else {'plots':[],'houseLevel':2},'peers':[{'id':friend,'name':'farmer','x':900,'y':320}]}
             elif path=='/rest/v1/rpc/farm_publish_presence_with_staff':body=[]
 
-            elif path=='/rest/v1/rpc/farm_santa_hat_draw':body={'status':'already_drawn'}
+            elif path=='/rest/v1/rpc/farm_santa_rewards_draw':body={'status':'complete','awards':[]}
             elif path=='/rest/v1/friend_requests':body=[]
             elif path=='/rest/v1/farm_characters':body={'selected':'gardener-man','unlocked':['gardener-man']}
             elif path=='/rest/v1/rpc/coop_touch' or path=='/rest/v1/rpc/coop_join':body=None
