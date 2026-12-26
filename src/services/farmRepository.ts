@@ -13,7 +13,7 @@ export interface FarmSnapshot {
   fishingReadyAt?:number|null;
   discountUntil?:number|null;
   equippedWing?: 'wing01'|'wing02'|null;
-  resetToken?:string; adminRevision?:number; adminItem?:string; saveSource?:string; version: 1; houseLevel?:number; gold: number; level: number; exp: number; seeds: number; turnips: number; seedInventory?: Record<string,number>; harvestInventory?: Record<string,number>; selectedSeedId?: string; selectedFeedKind?:AnimalKind; activeTool?: Tool; hoeId?: 'stone'|'iron'|'diamond'; hoeUses?: number; hoeInventory?: Array<'stone'|'iron'|'diamond'>; hoeCharges?: Partial<Record<'stone'|'iron'|'diamond',number>>; animalZoneUnlocked?: boolean; animalZonesUnlocked?:Partial<Record<AnimalKind,boolean>>; player: { x:number; y:number }; animals: Animal[]; queue: Order[]; plots: Array<{ col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: string | null; cropLevel?: number|null; plantedBy?:string; tilledBy?:string; growthRate?:number }> }
+  resetToken?:string; adminRevision?:number; adminItem?:string; saveSource?:string; version: 1; houseLevel?:number; gold: number; level: number; exp: number; seeds: number; turnips: number; seedInventory?: Record<string,number>; harvestInventory?: Record<string,number>; selectedSeedId?: string; selectedFeedKind?:AnimalKind; activeTool?: Tool; hoeId?: 'stone'|'iron'|'diamond'; hoeUses?: number; hoeInventory?: Array<'stone'|'iron'|'diamond'>; hoeCharges?: Partial<Record<'stone'|'iron'|'diamond',number>>; animalZoneUnlocked?: boolean; animalZonesUnlocked?:Partial<Record<AnimalKind,boolean>>; animalPenPurchasedAt?:Partial<Record<AnimalKind,string>>; player: { x:number; y:number }; animals: Animal[]; queue: Order[]; plots: Array<{ col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: string | null; cropLevel?: number|null; plantedBy?:string; tilledBy?:string; growthRate?:number }> }
 export interface AdminPlayer {id:string;username:string;staff?:boolean;created_at:string;banned_until:string|null;snapshot:Partial<FarmSnapshot>}
 export interface AdminOverview {total:number;gold:number;levelled:number;days:Array<{day:string;count:number}>;players:AdminPlayer[]}
 function usernameEmail(username: string): string {
@@ -51,6 +51,13 @@ export class FarmRepository {
   }
   async purchaseUpgrade(kind:'house'):Promise<FarmSnapshot>{
     const {data,error}=await supabase!.rpc('farm_purchase_upgrade',{kind});if(error)throw error;return data as FarmSnapshot;
+  }
+  async purchaseAnimalPen(kind:AnimalKind,revision:number,resetToken?:string):Promise<FarmSnapshot>{
+    if(!supabase)throw new Error('Supabase unavailable');
+    const {data,error}=await supabase.rpc('farm_purchase_animal_pen',{p_kind:kind,p_revision:revision,p_reset_token:resetToken??null}).abortSignal(AbortSignal.timeout(12000));
+    if(error)throw error;
+    if(!data||typeof data!=='object')throw new Error('ยังไม่ได้รับผลยืนยันจากเซิร์ฟเวอร์');
+    return data as FarmSnapshot;
   }
   async purchaseThief(crop:CropId):Promise<FarmSnapshot>{
     const {data,error}=await supabase!.rpc('farm_purchase_crop_thief',{crop});if(error)throw error;return data as FarmSnapshot;
