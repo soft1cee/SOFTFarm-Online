@@ -23,7 +23,7 @@ with sync_playwright() as p:
     for mode in ['desktop','mobile']:
         page=browser.new_page(viewport={'width':1440,'height':900} if mode=='desktop' else {'width':390,'height':844}, has_touch=mode=='mobile')
         reqs=[]; subscriptions=[]; sockets={};errors=[];saved=copy.deepcopy(original); room_open=False; charges=0
-        
+
         receipts={}
         def handler(route):
             global saved,room_open,charges
