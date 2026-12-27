@@ -7,7 +7,8 @@ import { FarmAudio } from '../services/farmAudio';
 import { ANIMAL_ZONE_HOUSE_LEVEL, ANIMAL_ZONE_PRICES } from '../simulation/management';
 import { HolidayEffects, preloadHoliday, SANTA_HAT, SANTA_HAT_ART } from '../world/holiday';
 import { winter, winterPhase } from '../world/winter';
-import { OUTFITS, isDetailedOutfit, outfitPreview, type Outfit } from '../simulation/outfits';
+import { OUTFITS, isDetailedOutfit, type Outfit } from '../simulation/outfits';
+import { houseMenuMarkup, houseCelebrationMarkup, type HouseTab } from '../ui/houseMenu';
 const FISHING_ART=new Set(['wooden-rod','fishing-bait','fish-carp','fish-snakehead','fish-tilapia','shop-coupon']);
 const FISHING_ITEMS:Record<string,string>={'wooden-rod':'เบ็ดตกปลาไม้','fishing-bait':'เหยื่อตกปลา','fish-carp':'ปลาตะเพียน','fish-snakehead':'ปลาช่อน','fish-tilapia':'ปลาทับทิม','shop-coupon':'บัตรส่วนลด 10%','chicken-feed':'อาหารไก่','pig-feed':'อาหารหมู','cow-feed':'อาหารวัว'};
 type ObservedPlayer={id:string;name:string;online:boolean;x:number|null;y:number|null;gold?:number;outfit?:string;plots?:FarmSnapshot['plots'];items?:Record<string,number>;seeds?:Record<string,number>;hoes?:Record<string,number>};
@@ -179,6 +180,10 @@ export class FarmScene extends Phaser.Scene {
   private wingLayers?: WingLayers;
   private outfit:Outfit='gardener-man';
   private unlockedOutfits:string[]=[];
+  private outfitLoaded=false;
+  private outfitLoadPending?:Promise<void>;
+  private housePanelGeneration=0;
+  private housePanelBusy=false;
   private selectedThief:import('../simulation/farming').CropId='turnip';
   private guestHouseLevel=1;
   private houseView?:Phaser.GameObjects.Container;
@@ -1670,18 +1675,32 @@ export class FarmScene extends Phaser.Scene {
     const status=document.createElement('p');status.className='panel-feedback';status.setAttribute('role','status');status.textContent=message;
     content.prepend(status);
   }
-  private async purchaseUpgrade(kind:'house'|'crop-thief',crop:import('../simulation/farming').CropId='turnip'):Promise<void>{
-    if(this.coopActBusy)return;
-    await this.flushAutoSave();if(this.saveDirty||this.coopActBusy)return;
+  private async purchaseUpgrade(kind:'house'|'crop-thief',crop:import('../simulation/farming').CropId='turnip'):Promise<boolean>{
+    if(this.coopActBusy)return false;
+    await this.flushAutoSave();
+    if(this.saveDirty||this.coopActBusy){this.farm.message='กำลังบันทึกฟาร์ม กรุณาลองใหม่';return false;}
     this.coopActBusy=true;
     try{
+      const expectedLevel=this.houseLevel+1;
       const state=kind==='house'?await this.repository.purchaseUpgrade('house'):await this.repository.purchaseThief(crop);
+      if(!Number.isFinite(state.gold)||(kind==='house'&&state.houseLevel!==expectedLevel)){
+        if(kind==='house')this.requireFreshFarmState('ยังยืนยันผลอัปเกรดไม่ได้ กรุณาโหลดเกมใหม่ก่อนซื้อซ้ำ');
+        throw new Error('ยังไม่ได้รับผลยืนยันจากเซิร์ฟเวอร์');
+      }
       this.management.gold=state.gold;
       for(const c of CROPS)this.farm.inventory.harvest['crop-thief-'+c.id]=state.harvestInventory?.['crop-thief-'+c.id]??0;
       const level=state.houseLevel??1;if(level!==this.houseLevel){this.houseLevel=level;this.drawHouse();}
       this.farm.message=kind==='house'?'อัปเกรดบ้านแล้ว':'ซื้อที่ขโมยพืชแล้ว';
       this.refreshHud();
-    }catch(error){this.farm.message=String((error as {message?:string}).message??error);this.refreshHud();}
+      return true;
+    }catch(error){
+      const code=String((error as {code?:string})?.code??'');
+      // The house RPC does not take an idempotency key. If the connection
+      // drops after commit, retrying with an old level could buy another tier.
+      if(kind==='house'&&this.farmReady&&!/^(P0001|42501|22[0-9A-Z]{3}|PGRST20[0-9])$/.test(code))
+        this.requireFreshFarmState('ยังยืนยันผลอัปเกรดไม่ได้ กรุณาโหลดเกมใหม่ก่อนซื้อซ้ำ');
+      this.farm.message=String((error as {message?:string})?.message??error);this.refreshHud();return false;
+    }
     finally{this.coopActBusy=false;if(this.saveDirty)this.scheduleAutoSave();}
   }
   private async purchaseAnimalPen(kind:AnimalKind):Promise<void>{
@@ -1799,58 +1818,114 @@ export class FarmScene extends Phaser.Scene {
   }
   private async loadOutfit():Promise<void>{
     if(!supabase)return;
-    const owner_id=await this.repository.userId();
-    const {data,error}=await supabase.from('farm_characters').select('selected,unlocked').eq('owner_id',owner_id).maybeSingle();
-    if(error)throw error;
-    if(data&&Object.hasOwn(OUTFITS,data.selected)){
-      this.unlockedOutfits=data.unlocked;
-      this.applyOutfit(data.selected as Outfit);
-    }
+    if(this.outfitLoadPending)return this.outfitLoadPending;
+    const request=(async()=>{
+      const owner_id=await this.repository.userId();
+      const {data,error}=await supabase!.from('farm_characters').select('selected,unlocked').eq('owner_id',owner_id).maybeSingle();
+      if(error)throw error;
+      if(data&&Object.hasOwn(OUTFITS,data.selected)){
+        this.unlockedOutfits=Array.isArray(data.unlocked)?data.unlocked:[];
+        this.applyOutfit(data.selected as Outfit);
+      }
+      this.outfitLoaded=true;
+    })();
+    this.outfitLoadPending=request;
+    try{await request;}finally{if(this.outfitLoadPending===request)this.outfitLoadPending=undefined;}
   }
   private async openHousePanel():Promise<void>{
+    if(this.housePanelBusy||this.coopGuest||this.staffVisit||this.observingId||!this.farmReady)return;
     const panel=document.querySelector<HTMLElement>('#shop-panel')!,content=document.querySelector<HTMLElement>('#shop-content')!;
+    const generation=++this.housePanelGeneration;
+    const current=()=>!panel.hidden&&panel.dataset.mode==='house'&&generation===this.housePanelGeneration;
+    let tab:HouseTab='upgrade';
     this.activePanel=null;panel.dataset.mode='house';panel.hidden=false;
     document.querySelector<HTMLElement>('#shop-title')!.textContent='บ้านของคุณ';
-    document.querySelector<HTMLButtonElement>('#shop-close')!.onclick=()=>{panel.hidden=true;this.activePanel=null;};
-    content.textContent='กำลังโหลดราคาบ้าน…';
+    document.querySelector<HTMLButtonElement>('#shop-close')!.onclick=()=>{++this.housePanelGeneration;panel.hidden=true;this.activePanel=null;};
+    content.textContent='กำลังโหลดข้อมูลบ้าน…';
     try{
-      const prices=await this.repository.upgradePrices();if(panel.hidden||panel.dataset.mode!=='house')return;
-      const next=this.houseLevel+1;
-      const upgrade=next<=5
-        ? `<article class="next-house-card"><span aria-hidden="true">🏠</span><b>บ้านระดับ ${next}</b>
-          <small>บ้านปัจจุบันระดับ ${this.houseLevel} · เงินของคุณ 🪙 ${this.management.gold.toLocaleString('th-TH')}</small>
-          <button type="button" id="upgrade-house">อัปเกรด · 🪙 ${prices['house-'+next].toLocaleString('th-TH')}</button></article>`
-        : '<p>บ้านของคุณอยู่ระดับสูงสุดแล้ว</p>';
-      content.innerHTML=`${upgrade}<p id="house-result" role="status"></p>`;
-      const wardrobe=document.createElement('section');
-      wardrobe.innerHTML=`<h3>ตัวละคร</h3><div class="house-levels">${(Object.keys(OUTFITS) as Outfit[]).map(id=>{
-        const locked=id.startsWith('owner-')&&!this.unlockedOutfits.includes(id);
-        const saleClosed=locked&&this.saleSettings['character:'+id]===false;
-        return `<article><span class="outfit-preview" style="background-image:url('${outfitPreview(id)}');${isDetailedOutfit(id)?'background-size:contain;background-repeat:no-repeat':''}"></span><b>${OUTFITS[id]}</b><button type="button" data-outfit="${id}" ${id===this.outfit||saleClosed?'disabled':''}>${id===this.outfit?'กำลังใช้':saleClosed?'ปิดขาย':locked?'ปลดล็อก · 🪙 '+prices['character-'+id]:'เลือกตัวละคร'}</button></article>`;
-      }).join('')}</div>`;
-      content.append(wardrobe);
-      wardrobe.querySelectorAll<HTMLButtonElement>('button').forEach(button=>button.onclick=async()=>{
-        if(!supabase||this.coopGuest||this.coopActBusy)return;
-        wardrobe.querySelectorAll('button').forEach(b=>b.disabled=true);
-        await this.flushAutoSave();
-        if(this.saveDirty||this.coopActBusy){await this.openHousePanel();return;}
-        this.coopActBusy=true;
-        try{
-          const {data,error}=await supabase.rpc('farm_choose_character',{outfit:button.dataset.outfit});
-          if(error)throw error;
-          this.management.gold=data.gold;
-          this.unlockedOutfits=data.unlocked;
-          this.applyOutfit(data.selected);
-          this.refreshHud();
-          await this.openHousePanel();
-        }catch(error){
-          await this.openHousePanel();
-          this.showPanelFeedback(String((error as Error).message??error));
-        }finally{this.coopActBusy=false;if(this.saveDirty)this.scheduleAutoSave();}
-      });
-      const button=content.querySelector<HTMLButtonElement>('#upgrade-house');
-      if(button)button.onclick=()=>{button.disabled=true;void this.purchaseUpgrade('house').then(async()=>{await this.openHousePanel();this.showPanelFeedback(this.farm.message);});};
-    }catch(error){content.textContent='โหลดราคาบ้านไม่สำเร็จ';console.error(error);}
+      // One fresh price catalog on opening. The wardrobe uses the initial
+      // account load, waiting for that request instead of fetching it twice.
+      const [loadedPrices]=await Promise.all([this.repository.upgradePrices(),this.outfitLoaded?Promise.resolve():this.loadOutfit()]);
+      if(!current())return;
+      this.upgradePriceCatalog=loadedPrices;
+      const render=(message?:string,purchasedLevel?:number)=>{
+        if(!current())return;
+        const prices=this.upgradePriceCatalog;
+        const model={level:this.houseLevel,gold:this.management.gold,outfit:this.outfit,unlocked:this.unlockedOutfits,
+          prices,saleSettings:this.saleSettings,tab};
+        content.innerHTML=houseMenuMarkup(model);
+        if(message){const status=content.querySelector<HTMLElement>('#house-result')!;status.textContent=message;status.classList.add('panel-feedback');}
+        for(const button of content.querySelectorAll<HTMLButtonElement>('[data-house-tab]'))button.onclick=()=>{
+          if(this.housePanelBusy)return;
+          tab=button.dataset.houseTab==='characters'?'characters':'upgrade';render();
+          content.querySelector<HTMLButtonElement>('[data-house-tab="'+tab+'"]')?.focus();content.scrollTop=0;
+        };
+        const lock=(button:HTMLButtonElement)=>{
+          if(this.housePanelBusy||this.coopActBusy||this.coopGuest||this.staffVisit||this.observingId||!this.farmReady)return false;
+          this.housePanelBusy=true;
+          content.querySelectorAll<HTMLButtonElement>('button').forEach(control=>control.disabled=true);
+          button.textContent='กำลังยืนยันกับเซิร์ฟเวอร์…';
+          return true;
+        };
+        const upgrade=content.querySelector<HTMLButtonElement>('#upgrade-house');
+        if(upgrade)upgrade.onclick=async()=>{
+          const level=this.houseLevel,key='house-'+(level+1),price=prices[key];
+          if(level!==model.level||this.upgradePriceCatalog[key]!==price){render('ราคาอัปเกรดหรือระดับบ้านเปลี่ยนแล้ว กรุณาตรวจสอบอีกครั้ง');return;}
+          if(!Number.isSafeInteger(price)||price<0||this.management.gold<price||!lock(upgrade))return;
+          let success=false;
+          try{success=await this.purchaseUpgrade('house');}
+          finally{this.housePanelBusy=false;}
+          const confirmed=success&&this.houseLevel===level+1;
+          render(this.farm.message,confirmed?this.houseLevel:undefined);
+        };
+        for(const button of content.querySelectorAll<HTMLButtonElement>('[data-outfit]'))button.onclick=async()=>{
+          if(!supabase)return;
+          const id=button.dataset.outfit as Outfit;
+          if(!Object.hasOwn(OUTFITS,id)||id===this.outfit)return;
+          const locked=id.startsWith('owner-')&&!this.unlockedOutfits.includes(id);
+          const price=prices['character-'+id];
+          if(locked&&(this.upgradePriceCatalog['character-'+id]!==price||this.saleSettings['character:'+id]===false)){render('ราคา หรือสถานะการขายเปลี่ยนแล้ว กรุณาตรวจสอบอีกครั้ง');return;}
+          if(locked&&(!Number.isSafeInteger(price)||price<0||this.management.gold<price))return;
+          if(!lock(button))return;
+          let ownsLock=false,message='เลือกตัวละครไม่สำเร็จ';
+          try{
+            await this.flushAutoSave();
+            if(this.saveDirty||this.coopActBusy||!this.farmReady)throw new Error('กำลังบันทึกฟาร์ม กรุณาลองใหม่');
+            this.coopActBusy=true;ownsLock=true;
+            const {data,error}=await supabase!.rpc('farm_choose_character',{outfit:id});
+            if(error)throw error;
+            if(!data||data.selected!==id||!Array.isArray(data.unlocked)||!Number.isFinite(data.gold))throw new Error('ยังไม่ได้รับผลยืนยันจากเซิร์ฟเวอร์');
+            this.management.gold=data.gold;
+            this.unlockedOutfits=data.unlocked;
+            this.applyOutfit(data.selected as Outfit);
+            message=locked?'ปลดล็อกและเลือกตัวละครแล้ว':'เลือกตัวละครแล้ว';
+            this.farm.message=message;this.refreshHud();
+          }catch(error){
+            const code=String((error as {code?:string})?.code??'');
+            if(ownsLock&&locked&&this.farmReady&&!/^(P0001|42501|22[0-9A-Z]{3}|PGRST20[0-9])$/.test(code))
+              this.requireFreshFarmState('ยังยืนยันการซื้อตัวละครไม่ได้ กรุณาโหลดเกมใหม่เพื่อรักษายอดเหรียญ');
+            message=String((error as {message?:string})?.message??error);
+          }
+          finally{
+            if(ownsLock)this.coopActBusy=false;
+            this.housePanelBusy=false;
+            if(this.saveDirty)this.scheduleAutoSave();
+          }
+          render(message);
+        };
+        if(purchasedLevel!==undefined){
+          content.insertAdjacentHTML('beforeend',houseCelebrationMarkup(purchasedLevel,prices));
+          const close=content.querySelector<HTMLButtonElement>('#house-celebration-close')!;
+          const base=content.querySelector<HTMLElement>('.house-menu')!;base.inert=true;
+          close.onclick=()=>{close.closest('.house-celebration-backdrop')?.remove();base.inert=false;content.querySelector<HTMLButtonElement>('[data-house-tab="upgrade"]')?.focus();};
+          close.focus();
+        }
+      };
+      render();content.scrollTop=0;
+    }catch(error){if(current()){
+      content.textContent='โหลดข้อมูลบ้านไม่สำเร็จ';
+      const retry=document.createElement('button');retry.type='button';retry.textContent='ลองใหม่';retry.onclick=()=>void this.openHousePanel();content.append(retry);
+    }console.error(error);}
   }
   private async addThiefShopCard(panel:HTMLElement,content:HTMLElement):Promise<void>{
     try{

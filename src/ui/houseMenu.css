@@ -1,0 +1,68 @@
+/* House-only, game-themed panels. Other stores/account keep their layout. */
+#shop-panel[data-mode="house"]{width:min(920px,calc(100vw - 28px));max-height:88dvh;height:min(88dvh,820px);padding:0;background:linear-gradient(150deg,#38563c,#223d30);border:2px solid #e0c47c;border-radius:18px}
+#shop-panel[data-mode="house"]>header{margin:0;border-radius:0;padding:12px 16px;background:linear-gradient(100deg,#775638,#53402d);border-bottom:1px solid #d9bb7555}
+#shop-panel[data-mode="house"]>#shop-content{padding:12px;background:#192d24;border-radius:0;overflow:auto;min-width:0;overscroll-behavior:contain}
+#shop-panel[data-mode="house"] .house-menu{display:grid;gap:12px;min-width:0}
+.house-overview,.house-next,.house-roadmap,.house-wardrobe{background:#233d30;border:1px solid #63805a;border-radius:14px;padding:12px;min-width:0}
+.house-overview{display:grid;grid-template-columns:82px minmax(0,1fr) auto;align-items:center;gap:10px;background:linear-gradient(130deg,#314d36,#233d30)}
+.house-art{width:80px;max-width:100%;height:auto;image-rendering:pixelated;filter:drop-shadow(0 4px 3px #10261d77)}
+.house-overview-main{min-width:0}.house-eyebrow{display:block;color:#b9d59b;font-size:11px;font-weight:800;letter-spacing:.04em}
+#shop-panel[data-mode="house"] h3{color:#f9dfa1;line-height:1.35;margin:3px 0 7px;font-size:19px}
+#shop-panel[data-mode="house"] p{margin:4px 0;font-size:12px;color:#dfe6c9;line-height:1.45}
+.house-overview-main h3>span{font-size:12px;color:#c3d5ac}.house-overview-main p>b{color:#f5d88d}
+.house-milestones{display:flex;align-items:center;gap:6px;margin:6px 0;max-width:210px}
+.house-milestones>span{display:grid;place-items:center;width:26px;height:26px;border:1px solid #7b9166;background:#192d24;color:#b0c2a2;border-radius:7px;font-size:12px}
+.house-milestones>span.complete{background:#466944;color:#f1f9db}.house-milestones>span.current{background:#e6ba67;color:#332b1b;border:1px solid #ffe0a1;box-shadow:0 2px 5px #0006}
+.house-wallet{padding:9px 12px;display:grid;gap:3px;border:1px solid #d6b66e7a;border-radius:10px;background:#182d24;text-align:right;white-space:nowrap;color:#ffe19e}.house-wallet small{font-size:11px;color:#d8e0be}
+.house-wallet strong{font-size:16px}.house-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#shop-panel[data-mode="house"] .house-tabs button{min-height:42px;background:#20382e;border-color:#7f9568;text-align:center;border-radius:10px;color:#e0e9cb;font-size:14px}
+#shop-panel[data-mode="house"] .house-tabs button[aria-pressed="true"]{background:#e6ba67;color:#312519;border-color:#ffe0a1}
+#house-result:empty{display:none}
+.house-upgrade-layout{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:12px;align-items:start}
+.house-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;margin-bottom:9px}
+.house-section-head .house-art{width:64px;max-height:58px}
+.house-capacity{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:10px;align-items:center;background:#172d24;border-radius:10px;padding:10px;color:#c0d8a9;font-size:11px;text-align:center}
+.house-capacity span>b{display:block;color:#fde1a1;font-size:23px;line-height:1.4}
+.house-benefits{list-style:none;padding:0;display:grid;gap:5px;margin:8px 0}
+.house-benefits li{display:flex;gap:8px;align-items:flex-start;background:#192f24;border:1px solid #49674c;border-radius:9px;padding:7px 9px;color:#f9edc9;line-height:1.35}
+.house-benefit-icon{display:grid;place-items:center;flex:none;width:22px;height:22px;background:#44663a;border-radius:50%;color:#edf9c0;font-weight:900}
+.house-benefits li>div{display:grid;gap:3px;min-width:0}.house-benefits b{font-size:13px;overflow-wrap:anywhere}.house-benefits small{font-size:11px;color:#c9dbb6;overflow-wrap:anywhere}
+.house-cost{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #7b96615e;padding:8px 0}.house-cost>div{display:grid;gap:2px;color:#ffe1a0}.house-cost small{font-size:11px;color:#d5e2c1}.house-cost b{font-size:18px}
+.house-badge{font-size:10px;font-weight:800;border-radius:15px;padding:4px 8px;color:#dbebc2;background:#405a36;white-space:nowrap}
+.house-badge.current{background:#dcb66c;color:#30261b}.house-badge.complete,.house-badge.available{background:#426c41;color:#e8fbd3}.house-badge.locked{background:#344d3b;color:#d2e0bd}.house-badge.unavailable{background:#723c34;color:#ffe6cf}
+#shop-panel[data-mode="house"] #upgrade-house,#shop-panel[data-mode="house"] #house-celebration-close{display:block;width:100%;min-height:44px;background:#e5ba6d;color:#3a291b;border:1px solid #ffe3a0;border-radius:10px;text-align:center;font-weight:900;font-size:14px}
+#shop-panel[data-mode="house"] button:disabled{opacity:.65;cursor:not-allowed}
+#shop-panel[data-mode="house"] .house-note{font-size:11px;color:#b4c8a4;margin-top:8px}
+.house-roadmap ol{list-style:none;margin:0;padding:0;display:grid;gap:7px}
+.house-tier{display:grid;grid-template-columns:30px minmax(0,1fr) auto;align-items:center;gap:9px;background:#1a3027;border:1px solid #435d42;border-radius:9px;padding:9px;color:#e2ecd0}
+.house-tier.current{border:1px solid #e3bc6c;background:#3b4932}.house-tier.complete{border-color:#5b8250}
+.house-tier-number{display:grid;place-items:center;width:29px;height:29px;background:#526f46;color:#f4edc9;border-radius:7px;font-weight:900}.house-tier.current .house-tier-number{background:#e5ba6d;color:#3a291b}
+.house-tier>div{display:grid;gap:3px;min-width:0}.house-tier b{font-size:13px}.house-tier small{font-size:11px;color:#c6d7b3;overflow-wrap:anywhere}
+.house-wardrobe .house-section-head{flex-wrap:wrap;align-items:flex-start}.house-wardrobe-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.house-character{display:grid;grid-template-rows:auto minmax(42px,1fr) auto;gap:8px;padding:9px;border-radius:11px;background:#192f24;border:1px solid #49674c;min-width:0;overflow:hidden}
+.house-character.selected{border:1px solid #efc77c;background:#3c4e31}.house-character-art{min-height:122px;display:grid;place-items:center;position:relative;padding-top:26px;background:radial-gradient(ellipse at 50% 80%,#54764a,#1f3828 70%);border-radius:8px}.house-character-art .house-badge{position:absolute;top:5px;left:5px;right:5px;text-align:center;white-space:normal}
+.house-character-preview{display:block;width:64px;height:96px;background-size:192px 384px;background-position:0 0;background-repeat:no-repeat;image-rendering:pixelated;filter:drop-shadow(0 4px 2px #0e1f18aa)}
+.house-character-preview.detailed{background-size:contain;background-position:center}
+.house-character-info{display:grid;gap:4px;min-width:0}.house-character-info b{font-size:13px;overflow-wrap:anywhere}.house-character-info small{color:#d6e6b7;font-size:12px}
+#shop-panel[data-mode="house"] .house-character button{min-height:39px;background:#496944;color:#edf9d4;border:1px solid #a7c584;text-align:center;font-size:12px}
+#shop-panel[data-mode="house"] .house-character.locked button:not(:disabled){background:#e0b66a;color:#3d2b1a;border-color:#ffe2a0}
+#shop-panel[data-mode="house"] .house-character.selected button{color:#dce4c4;background:#2d4234}
+.house-celebration-backdrop{position:absolute;inset:0;z-index:10;display:grid;place-items:center;padding:14px;background:#10251bdd;backdrop-filter:blur(5px);overflow:auto}
+.house-celebration{width:min(450px,100%);max-height:100%;overflow:auto;display:grid;justify-items:center;gap:3px;padding:18px;border:2px solid #e2c277;border-radius:18px;background:radial-gradient(ellipse at top,#4d6a3b,#233d30 65%);color:#f9e0a7;text-align:center;box-shadow:0 15px 35px #081b13b0;animation:house-celebrate-in .25s ease-out}
+.house-celebration-spark{color:#f5cf74;font-size:28px;letter-spacing:7px}.house-celebration .house-art{width:104px}.house-celebration h2{font-size:24px;margin:3px 0;color:#ffdf94;line-height:1.35}
+.house-celebration .house-benefits{width:100%;text-align:left;margin:8px 0}.house-celebration>p{margin-bottom:0}
+@keyframes house-celebrate-in{from{transform:scale(.93);opacity:0}to{transform:scale(1);opacity:1}}
+@media(max-width:820px){.house-wardrobe-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:620px){
+  #shop-panel[data-mode="house"]{width:calc(100vw - 18px);height:86dvh;max-height:86dvh}
+  #shop-panel[data-mode="house"]>#shop-content{padding:9px}
+  .house-overview{grid-template-columns:66px minmax(0,1fr);padding:10px;gap:8px}
+  .house-overview .house-art{width:64px}.house-wallet{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;text-align:left;padding:7px 10px}
+  .house-upgrade-layout{grid-template-columns:minmax(0,1fr);gap:10px}.house-next,.house-roadmap,.house-wardrobe{padding:11px}
+  .house-wardrobe-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.house-character-art{min-height:108px}.house-character-preview{width:48px;height:72px;background-size:144px 288px}
+  .house-character-preview.detailed{background-size:contain}
+  #shop-panel[data-mode="house"] .house-character button{min-height:44px}
+  .house-celebration{padding:12px;gap:2px}.house-celebration .house-art{width:76px}.house-celebration h2{font-size:20px}
+  .house-celebration-backdrop{padding:9px}
+}
+@media(prefers-reduced-motion:reduce){.house-celebration{animation:none}}
