@@ -3190,12 +3190,15 @@ export class FarmScene extends Phaser.Scene {
       this.drawOwnSoilHighlight(soil,plot.plantedAt===null);
     }
     if(frame!==null)container.add(this.cropSprite(plot.cropId??'turnip',frame));
-    const home=!this.coopGuest&&!this.observingId&&!this.staffVisit;
-    if(!this.observingId&&!this.staffVisit&&needsWaterMarker(plot,this.accountId??(this.coopId||undefined),home,pending?.action==='water')){
+    if(this.shouldMarkDry(plot,pending?.action==='water')){
       const marker=this.dryCropMarker();
       container.add(marker);this.dryCropMarkers.set(key,marker);
     }
     this.plotViews.set(key,container);this.plotVisualFrames.set(key,frame);
+  }
+  private shouldMarkDry(plot:Plot,pendingWater:boolean):boolean{
+    if(this.observingId||this.staffVisit)return false;
+    return needsWaterMarker(plot,this.accountId??(this.coopId||undefined),!this.coopGuest,pendingWater);
   }
   private dryCropMarker():Phaser.GameObjects.Image{
     const key='dry-crop-water-marker';
@@ -3494,7 +3497,10 @@ export class FarmScene extends Phaser.Scene {
       const now=Date.now();
       for(const plot of this.farm.plots.values()){
         const key=`${plot.col},${plot.row}`,frame=this.cropVisualFrame(plot,now);
-        if(this.plotVisualFrames.get(key)!==frame)this.drawPlot(plot.col,plot.row);
+        const preview=this.pendingCropVisuals.get(key);
+        const pendingWater=preview?.intent.plantedAt===plot.plantedAt&&preview?.action==='water';
+        if(this.plotVisualFrames.get(key)!==frame||this.dryCropMarkers.has(key)!==this.shouldMarkDry(plot,pendingWater))
+          this.drawPlot(plot.col,plot.row);
       }
     }
     const input=blocked?{x:0,y:0}:{x:Phaser.Math.Clamp(Number(this.keys.right.isDown||this.keys.right2.isDown)-Number(this.keys.left.isDown||this.keys.left2.isDown)+this.touchAxes.x,-1,1),y:Phaser.Math.Clamp(Number(this.keys.down.isDown||this.keys.down2.isDown)-Number(this.keys.up.isDown||this.keys.up2.isDown)+this.touchAxes.y,-1,1)};
