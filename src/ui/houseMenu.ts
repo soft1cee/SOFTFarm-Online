@@ -1,6 +1,7 @@
 import { plotCapacity } from '../simulation/farming';
 import { ANIMAL_ZONE_HOUSE_LEVEL, ANIMAL_ZONE_PRICES } from '../simulation/management';
 import { OUTFITS, isDetailedOutfit, isLegacyOutfit, isNewPremiumOutfit, outfitPreview, type Outfit } from '../simulation/outfits';
+import { cottageThumbnail } from '../world/houseArt';
 import './houseMenu.css';
 
 export type HouseTab='upgrade'|'characters';
@@ -16,7 +17,7 @@ interface HouseMenuState {
 const MAX_HOUSE_LEVEL=5;
 const money=(value:number)=>value.toLocaleString('th-TH');
 const validPrice=(price:unknown):price is number=>typeof price==='number'&&Number.isSafeInteger(price)&&price>=0;
-const houseArt=(level:number)=>'<svg class="house-art" viewBox="0 0 100 76" aria-hidden="true" shape-rendering="crispEdges"><path d="M20 61h60v7H20z" fill="#14271e" opacity=".65"/><path d="M25 30h50v32H25z" fill="#c39a65" stroke="#523b2a" stroke-width="4"/><path d="M12 34 50 7 88 34v7H12z" fill="#925b43" stroke="#523b2a" stroke-width="3"/><path d="M20 31 50 10 80 31z" fill="#d18c58"/><path d="M22 36h56v3H22z" fill="#f0c777"/><path d="M45 44h12v18H45z" fill="#5b4635"/><path d="M30 43h10v9H30zm30 0h10v9H60z" fill="#73b0aa" stroke="#684936" stroke-width="2"/>'+(level>=3?'<path d="M68 14h8v17h-8z" fill="#795242" stroke="#523b2a" stroke-width="2"/>':'')+(level>=5?'<path d="M50 4v8M8 39h12m60 0h12" stroke="#f4d99a" stroke-width="3"/>':'')+'</svg>';
+const houseArt=cottageThumbnail;
 
 type Benefit={title:string;detail:string};
 export function houseTierBenefits(level:number,prices:Record<string,number>):Benefit[]{

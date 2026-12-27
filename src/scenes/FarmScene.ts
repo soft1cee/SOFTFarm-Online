@@ -852,7 +852,9 @@ export class FarmScene extends Phaser.Scene {
         if(target){void this.openStaffPanel(target);return;}
       }
       if(this.observingId||this.staffVisit||this.staffWalkTransition)return;
-      if(this.houseView?.getBounds().contains(p.x,p.y)){
+      // The invisible interaction rectangle is intentionally unchanged by taller art.
+      if(this.houseBlocker&&Phaser.Geom.Rectangle.Contains(
+        new Phaser.Geom.Rectangle(this.houseBlocker.x,this.houseBlocker.y-16,this.houseBlocker.width,132),p.x,p.y)){
         if(this.farmReady&&!this.coopGuest)void this.openHousePanel();
         return;
       }
@@ -3095,7 +3097,16 @@ export class FarmScene extends Phaser.Scene {
     const level=(this.coopGuest||this.staffVisit)?this.guestHouseLevel:this.houseLevel;
     const span=(3+level*2)*32,x=816-span/2,y=128;
     this.houseView=this.add.container(x,y).setDepth(y+128);
-    const art=this.add.graphics();cottage(art,span,level);this.houseView.add([art,this.add.rectangle(0,-4,span,132,0,0).setOrigin(0)]);
+    // Bake once per level. The texture has transparent padding for the taller
+    // roof; placement, render depth, interaction rectangle and collider are fixed.
+    const key='farm-cottage-art-v2-'+level,padX=8,padTop=120;
+    if(!this.textures.exists(key)){
+      const art=this.make.graphics({x:0,y:0},false);
+      cottage(art,span,level,padX,padTop);
+      art.generateTexture(key,span+padX*2,padTop+140);
+      art.destroy();
+    }
+    this.houseView.add([this.add.image(-padX,-padTop,key).setOrigin(0),this.add.rectangle(0,-4,span,132,0,0).setOrigin(0)]);
     this.houseBlocker={x,y:y+12,width:span,height:116};
     this.blockers.push(this.houseBlocker);
   }
