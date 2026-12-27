@@ -16,23 +16,40 @@
     </div>
     <section id="start-screen" aria-labelledby="login-title">
       <div class="login-landscape" aria-hidden="true">
-        <div class="login-sun"></div><div class="login-hill"></div><div class="login-field"></div>
-        <img class="login-farmer" src="/favicon.png" alt="">
+        <img class="login-scene" src="/assets/login-garden.png" alt="" decoding="async" fetchpriority="high">
+        <span class="login-drift-cloud login-drift-cloud-one"></span>
+        <span class="login-drift-cloud login-drift-cloud-two"></span>
+        <span class="login-pollen login-pollen-one"></span><span class="login-pollen login-pollen-two"></span>
+        <span class="login-pollen login-pollen-three"></span><span class="login-pollen login-pollen-four"></span>
+        <span class="login-pollen login-pollen-five"></span><span class="login-pollen login-pollen-six"></span>
+      </div>
+      <div class="login-hero-copy" aria-hidden="true">
+        <span class="login-hero-tag"><span></span> ชีวิตเรียบง่าย · เติบโตไปทุกวัน</span>
+        <strong>ฟาร์มเล็ก ๆ<br>ความสุขที่เติบโต</strong>
+        <p>กลับมาปลูกผัก เลี้ยงสัตว์ และใช้เวลากับเพื่อน<br class="login-desktop-break"> ในโลกที่อบอุ่นของ SOFTFarm</p>
       </div>
       <div class="start-card">
-        <div class="start-mark" aria-hidden="true">✿</div>
-        <h1 id="login-title">SOFTFarm <small>ONLINE</small></h1>
-        <p>เข้าสู่ระบบเพื่อกลับไปยังฟาร์มของคุณ</p>
+        <div class="login-card-brand">
+          <span class="start-mark" aria-hidden="true"><svg viewBox="0 0 24 24" shape-rendering="crispEdges"><path d="M11 9h2v11h-2z" fill="#d0d8aa"/><path d="M3 5h6v3h3v7H8v-3H5V9H3z" fill="#accb79"/><path d="M14 4h7v5h-3v4h-5V9h1z" fill="#e6c87e"/><path d="M8 20h8v2H8z" fill="#e0be77"/></svg></span>
+          <div><small>ยินดีต้อนรับกลับสู่ฟาร์ม</small><h1 id="login-title">SOFTFarm <small>ONLINE</small></h1></div>
+        </div>
+        <p class="login-subtitle">เข้าสู่ระบบเพื่อกลับไปยังฟาร์มของคุณ</p>
         <form id="login-form">
           <label for="gate-username">ชื่อผู้ใช้</label>
-          <input id="gate-username" type="text" placeholder="Username (3–20 ตัว)" autocomplete="username" minlength="3" maxlength="20" required>
+          <input id="gate-username" type="text" placeholder="ชื่อผู้ใช้ 3–20 ตัว" autocomplete="username" minlength="3" maxlength="20" required>
           <label for="gate-password">รหัสผ่าน</label>
-          <input id="gate-password" type="password" placeholder="Password (อย่างน้อย 8 ตัว)" autocomplete="current-password" minlength="8" required>
+          <input id="gate-password" type="password" placeholder="รหัสผ่านอย่างน้อย 8 ตัว" autocomplete="current-password" minlength="8" required>
           <button id="login-submit" type="submit">เข้าสู่ระบบและเข้าเกม</button>
         </form>
+        <div class="login-divider"><span>ยังไม่มีบัญชี?</span></div>
         <button id="signup-submit" type="button" class="signup-button">สมัครสมาชิกใหม่</button>
         <button id="login-retry" type="button" hidden>ลองเข้าเกมอีกครั้ง</button>
         <p id="login-status" role="status" aria-live="polite">กำลังตรวจสอบบัญชี…</p>
+      </div>
+      <div class="login-flight" aria-hidden="true">
+        <span class="login-bird login-bird-one"><i></i></span>
+        <span class="login-bird login-bird-two"><i></i></span>
+        <span class="login-bird login-bird-three"><i></i></span>
       </div>
     </section>
     <main id="admin-dashboard" hidden aria-labelledby="admin-title">
