@@ -29,10 +29,10 @@ export function daylight(scene:Phaser.Scene,house:()=>Phaser.GameObjects.Contain
     diffuse.addColorStop(1,'rgba(255,214,150,0)');
     c.fillStyle=diffuse;c.fillRect(0,0,128,128);t.refresh();
   }
-  const gardenAmbient=scene.add.image(480,592,'garden-ambient-v1').setScale(7.5,4).setDepth(H+201).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0);
+  const gardenAmbient=scene.add.image(656,816,'garden-ambient-v1').setScale(4.8,8).setDepth(H+201).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0);
   const glow=(x:number,y:number)=>scene.add.image(x,y,'warm-light').setDepth(H+201).setBlendMode(Phaser.BlendModes.ADD);
   const windows=[glow(0,0),glow(0,0)];
-  const lamps=[[389,280],[693,280],[947,280],[1378,280],[948,539],[948,770],[1450,449],[1788,785],[1430,1180],[984,800],[224,376],[680,376],[224,846],[680,846],[1510,302],[1988,429],[1834,717],[2300,846],[1480,1126],[1969,1250],[42,410],[42,766]].map(([x,y])=>{
+  const lamps=[[389,280],[693,280],[947,280],[1378,280],[948,539],[948,770],[1450,449],[1788,785],[1430,1180],[984,800],[468,376],[812,376],[468,1290],[812,1290],[402,585],[402,989],[896,1155],[1510,302],[1988,429],[1834,717],[2300,846],[1480,1126],[1969,1250],[402,760],[896,760]].map(([x,y])=>{
     const g=scene.add.graphics().setDepth(y);
     // Oak and aged brass lantern, with its own grounded stone footing.
     g.fillStyle(0x294e37,.4).fillEllipse(x+3,y+5,24,8);

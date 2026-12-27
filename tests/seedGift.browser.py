@@ -143,7 +143,7 @@ async def main():
   await host.mouse.click(560,277,button='right');await expect(popup).to_be_visible();await popup.locator('input').fill('3');await popup.get_by_text('ยืนยันส่งคำขอ').click()
   await expect(popup).to_contain_text('กำลังรอ')
   incoming=guest.locator('#seed-gift-popup');await expect(incoming).to_contain_text('host ส่งเมล็ด')
-  await host.mouse.click(560,432);await host.wait_for_timeout(200)
+  await host.mouse.click(528,432);await host.wait_for_timeout(200)
   assert not any(action=='coop_act' for action,_,_ in logs)
   await incoming.get_by_text('รับเมล็ด',exact=True).click()
   await expect(incoming).to_contain_text('เรียบร้อยแล้ว',timeout=15000)

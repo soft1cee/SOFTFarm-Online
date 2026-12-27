@@ -1,7 +1,7 @@
 import { tileToWorld, worldToTile } from './topDown';
 
 /** Persistent logical addresses MUST remain identical to all existing saves/RPCs.
- * New layout: transpose the six old western subbeds and place them beside the
+ * New layout: transpose the six old western subbeds and place them beneath the
  * six eastern subbeds under one fence. Never transform snapshot coordinates.
  */
 export function isGardenTile(col:number,row:number):boolean {
@@ -14,15 +14,15 @@ const INVALID_OFFSET=1000;
 /** Logical crop ID -> physical world tile. Negative sentinel IDs describe
  * non-crop physical cells uniquely, for drag/hit-region deduplication only. */
 export function plotTile(col:number,row:number):{x:number;y:number}{
-  if(isGardenTile(col,row))return col<=2?{x:row-7,y:col+21}:{x:col+11,y:row+3};
+  if(isGardenTile(col,row))return col<=2?{x:row+5,y:col+35}:{x:col+10,y:row+3};
   if(col<=-900&&row<=-900)return{x:col+INVALID_OFFSET,y:row+INVALID_OFFSET};
   return {x:-INVALID_OFFSET,y:-INVALID_OFFSET};
 }
 /** Physical world tile -> original logical ID. Aisles/outside remain invalid. */
 export function visualPlotAddress(x:number,y:number):{x:number;y:number}{
-  if(Number.isInteger(x)&&Number.isInteger(y)&&y>=13&&y<=23&&y!==16&&y!==20){
-    if(x>=2&&x<=14&&x!==8)return{x:y-21,y:x+7};
-    if(x>=15&&x<=27&&x!==21)return{x:x-11,y:y-3};
+  if(Number.isInteger(x)&&Number.isInteger(y)&&x>=14&&x<=26&&x!==20){
+    if(y>=13&&y<=23&&y!==16&&y!==20)return{x:x-10,y:y-3};
+    if(y>=27&&y<=37&&y!==30&&y!==34)return{x:y-35,y:x-5};
   }
   return{x:x-INVALID_OFFSET,y:y-INVALID_OFFSET};
 }
@@ -32,13 +32,16 @@ export const isVisualGardenTile=(x:number,y:number):boolean=>{
 export const plotPoint=(col:number,row:number)=>{const tile=plotTile(col,row);return tileToWorld(tile.x,tile.y);};
 export const plotAddress=(x:number,y:number)=>{const tile=worldToTile(x,y);return visualPlotAddress(tile.x,tile.y);};
 export const GARDEN_FENCE_SEGMENTS=[
-  [1,12,7,12],[9,12,20,12],[22,12,28,12],
-  [1,24,7,24],[9,24,20,24],[22,24,28,24],
-  [1,12,1,24],[28,12,28,15],[28,17,28,19],[28,21,28,24],
+  [13,12,19,12],[21,12,27,12],
+  [13,38,19,38],[21,38,27,38],
+  [13,12,13,24],[13,27,13,38],
+  [27,12,27,24],[27,27,27,38],
 ] as const;
-/** Only the intended interior aisles and external gate approaches are roads. */
+/** Only the intended interior aisles and external gate approaches are roads.
+ * A continuous two-tile path at y25–26 connects the river bridge. */
 export function gardenRoad(x:number,y:number):boolean|undefined{
-  if(x>=1&&x<=28&&y>=12&&y<=24)return (x===8||x===21||y===16||y===20)&&!isVisualGardenTile(x,y);
-  if((y===11||y===25)&&(x===8||x===21))return true;
+  if(y>=25&&y<=26&&x>=12&&x<=30)return true;
+  if(x>=13&&x<=27&&y>=12&&y<=38)return (x===20||y===16||y===20||y===24||y===30||y===34)&&!isVisualGardenTile(x,y);
+  if((y===11||y===39)&&x===20)return true;
   return undefined;
 }

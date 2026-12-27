@@ -20,17 +20,20 @@ def base(plots,owner=uid):
 def plot(col,planted=False,watered=False,owner=uid):
     past=int(time.time()*1000)-3600000
     return {'col':col,'row':10,'tilled':True,'tilledBy':owner,'plantedBy':owner if planted else None,'plantedAt':past if planted else None,'wateredAt':past if watered else None,'cropId':'turnip' if planted else None,'cropLevel':1 if planted else None}
-def center(col):return ((col+11)*32+16,(10+3)*32+16)
+def center(col):return ((col+10)*32+16,(10+3)*32+16)
 
 async def run_case(browser,guest,west=False):
     col_of=lambda c: {6:-8,7:-7,8:-6,9:-4,11:-3}[c] if west else c
     logical_plot=lambda col,*args:plot(col_of(col),*args)
-    if west:click_center=lambda col:((10-7)*32+16,(col_of(col)+21)*32+16)
+    if west:click_center=lambda col:((10+5)*32+16,(col_of(col)+35)*32+16)
     else:click_center=center
     mode=('guest' if guest else 'host')+('-west' if west else '-east')
     owner=friend if guest else uid
     own=base([] if guest else [logical_plot(7,True,True)])
     map_state=base([logical_plot(7,True,True)]) if guest else own
+    if west:
+        own['player']={'x':656,'y':880}
+        map_state['player']={'x':656,'y':880}
     if guest:map_state['plotRevision']=71 # room revisions must never compare to own 10
     calls=[];saves=[];sockets={};errors=[];failures=[]
     page=await browser.new_page(viewport={'width':1280,'height':800})
@@ -148,6 +151,11 @@ async def run_case(browser,guest,west=False):
     # The scene camera eases to the restored player coordinates. Wait for
     # that animation before using screen-to-world click positions.
     await page.wait_for_timeout(1600)
+    await page.evaluate("""async()=>{const src=performance.getEntriesByType('resource').find(e=>e.name.includes('/phaser.js'));const Phaser=(await import(src.name)).default;const proto=Phaser.GameObjects.Sprite.prototype,original=proto.setFrame;proto.setFrame=function(frame,...args){if(this.scene?.plotViews)window.plotTestScene=this.scene;return original.call(this,frame,...args)}}""")
+    await page.wait_for_function('!!window.plotTestScene',timeout=10000)
+    cx,cy,zoom=await page.evaluate("()=>{const c=window.plotTestScene.cameras.main;return [c.worldView.x,c.worldView.y,c.zoom]}")
+    physical_center=click_center
+    click_center=lambda col:tuple((q-offset)*zoom for q,offset in zip(physical_center(col),(cx,cy)))
 
     async def emit(snap):
         socket,join,changes=sockets[topic]

@@ -29,7 +29,7 @@ with sync_playwright() as p:
             p={'col':col,'row':row,'tilled':True,'plantedAt':now-400000 if kind else None,'wateredAt':now-350000 if wet else None,'cropId':kind,'cropLevel':1 if kind else None,'growthRate':1.25}
             if owner:p.update(tilledBy=owner,plantedBy=owner if kind else None)
             return p
-        saved['player']={'x':496,'y':304}
+        saved['player']={'x':656,'y':816}
         saved['plots']=[plot(-8,21,uid),plot(-7,21,uid,'potato',True),plot(-6,21,friend),plot(4,10,friend),plot(5,10,uid),plot(6,10,friend,'carrot',True),plot(7,10,None,'turnip')]
         before=json.loads(json.dumps(saved['plots']))
         os.makedirs('work/garden-layout-screens',exist_ok=True)
@@ -104,8 +104,7 @@ with sync_playwright() as p:
         # Use real game camera and real Phaser objects. Set only the test browser's
         # visual clock to a future noon/dusk/night; do not alter saved timestamps.
         page.evaluate("()=>{window.realClock=Date.now;const now=Date.now();Date.now=()=>now+((720000-now%1440000+1440000)%1440000)}")
-        if width<500:
-            page.mouse.move(200,300);page.mouse.wheel(0,1000);page.wait_for_timeout(600)
+        page.mouse.move(width/2,height/2);page.mouse.wheel(0,1000);page.wait_for_timeout(600)
         tag='before' if os.environ.get('BEFORE_LAYOUT') else 'after'
         page.screenshot(path=f'work/garden-layout-screens/{tag}-day-{width}-{reduced}.png')
         page.evaluate("()=>{const now=window.realClock();Date.now=()=>now+((1380000-now%1440000+1440000)%1440000)}")
@@ -116,7 +115,7 @@ with sync_playwright() as p:
         # Real Phaser state: same owned-only Graphics objects reused throughout glow.
         page.evaluate("""async()=>{const src=performance.getEntriesByType('resource').find(e=>e.name.includes('/phaser.js'));const Phaser=(await import(src.name)).default;const proto=Phaser.GameObjects.Sprite.prototype,original=proto.setFrame;proto.setFrame=function(frame,...args){if(this.scene?.ownSoilHighlights)window.gardenScene=this.scene;return original.call(this,frame,...args)}}""")
         page.wait_for_function('!!window.gardenScene',timeout=10000)
-        expected={'-8,21':(464,432),'-7,21':(464,464),'-6,21':(464,496),'4,10':(496,432),'5,10':(528,432),'6,10':(560,432),'7,10':(592,432)}
+        expected={'-8,21':(848,880),'-7,21':(848,912),'-6,21':(848,944),'4,10':(464,432),'5,10':(496,432),'6,10':(528,432),'7,10':(560,432)}
         positions=page.evaluate("Object.fromEntries([...window.gardenScene.plotViews].map(([id,v])=>[id,[v.x,v.y]]))")
         check(positions=={k:list(v) for k,v in expected.items()},'all existing logical crop IDs restored at exact remapped physical positions')
         own_keys=page.evaluate("[...window.gardenScene.ownSoilHighlights.keys()].sort()")

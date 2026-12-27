@@ -3281,7 +3281,7 @@ export class FarmScene extends Phaser.Scene {
         const a=i*2.4,d=Math.sqrt(i/(r*3))*r;
         const x=Math.round((cx+Math.cos(a)*d)*32),y=Math.round((cy+Math.sin(a)*d)*32);
         if(road(x>>5,y>>5)||road(x>>5,(y>>5)-1))continue;
-        if(x>=TILE_SIZE&&x<29*TILE_SIZE&&y>=10*TILE_SIZE&&y<27*TILE_SIZE)continue;
+        if(x>=10*TILE_SIZE&&x<30*TILE_SIZE&&y>=10*TILE_SIZE&&y<42*TILE_SIZE)continue;
         this.trees?.push({x,y});oak(this,x,y,i%4===0);this.bush(x+28,y+12);
         this.blockers.push({x:x-12,y:y-6,width:24,height:26});
       }

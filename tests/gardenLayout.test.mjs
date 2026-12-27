@@ -32,8 +32,8 @@ for(const [x1,y1,x2,y2] of GARDEN_FENCE_SEGMENTS){
  assert(x1===x2||y1===y2);
  for(let y=y1;y<=y2;y++)for(let x=x1;x<=x2;x++){
   assert(!isVisualGardenTile(x,y),'fence intersects crop');
-  assert(x===1||x===28||y===12||y===24,'no internal fence');
-  assert((x+1)*32<=928,'fence remains west of bridge');
+  assert(x===13||x===27||y===12||y===38,'no internal fence');
+  assert((x+1)*32<=896,'fence remains west of bridge');
   fences.add(x+','+y);
  }
 }
@@ -42,13 +42,14 @@ for(let y=0;y<45;y++)for(let x=0;x<80;x++){
  if(keys.has(x+','+y))assert(isGardenTile(id.x,id.y));
  else assert(!isGardenTile(id.x,id.y),'non-garden cell maps to valid crop ID');
 }
-for(let y=13;y<=23;y++)if(y!==16&&y!==20){
- assert(keys.has('14,'+y)&&keys.has('15,'+y),'center seam adjacent');
+for(const top of [13,17,21,27,31,35])for(const left of [14,21]){
+ for(let y=top;y<top+3;y++)for(let x=left;x<left+6;x++)assert(keys.has(x+','+y),'all twelve horizontal subbeds complete');
 }
-for(const [x,y] of [[8,12],[21,12],[28,16],[28,20],[8,24],[21,24]])assert(!fences.has(x+','+y)&&gardenRoad(x,y)===true,'walkable gate');
-assert.equal(Math.max(...logical.map(p=>plotPoint(p.col,p.row).x+16)),896);
+for(let x=12;x<=30;x++)for(const y of [25,26])assert(gardenRoad(x,y)&&!keys.has(x+','+y)&&!fences.has(x+','+y),'unobstructed bridge corridor');
+for(const [x,y] of [[20,12],[20,38],[13,25],[13,26],[27,25],[27,26]])assert(!fences.has(x+','+y)&&gardenRoad(x,y)===true,'walkable gate');
+assert.equal(Math.max(...logical.map(p=>plotPoint(p.col,p.row).x+16)),864);
 assert.equal(Math.min(...logical.map(p=>plotPoint(p.col,p.row).y-16)),416);
-assert.equal(Math.max(...logical.map(p=>plotPoint(p.col,p.row).y+16)),768);
+assert.equal(Math.max(...logical.map(p=>plotPoint(p.col,p.row).y+16)),1216);
 const harvestSrc=transpile(await read('src/simulation/harvestInput.ts')).replace(/["']\.\.\/world\/valley["']/g,JSON.stringify(layout)).replace(/["']\.\.\/world\/topDown["']/g,JSON.stringify(top));
 const {cropVisualAddress}=await import(data(harvestSrc));
 // Western logical columns are physical rows: the overhang must use physical adjacency.
