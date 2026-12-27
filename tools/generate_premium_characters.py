@@ -15,9 +15,135 @@ styles={
  'owner-catroyal':dict(main='#85495d',light='#b16b78',shadow='#59374c',accent='#f5d5b0',gold='#f2c26e',skin='#f7dfb0',skinshadow='#cead89',highlight='#fff4d8',shoe='#6b4955',cape='#743b60')
 }
 
+def side_sprite(name,p,pose):
+    """True right profile. Near/far limbs overlap at idle; the torso is
+    narrow under the head instead of retaining the front-facing shoulder span.
+    The feet stay on the original y=45 ground anchor in every pose."""
+    im=Image.new('RGBA',(32,48));d=ImageDraw.Draw(im)
+    h=-1 if pose in (1,2) else 0
+    work=pose==3
+    main,light,sh,acc,gold,skin,ss,hi,shoe,cape=[p[x] for x in ['main','light','shadow','accent','gold','skin','skinshadow','highlight','shoe','cape']]
+    def P(points,c):d.polygon([(x,y+h) for x,y in points],fill=c)
+    def B(b,c):d.rectangle((b[0],b[1]+h,b[2],b[3]+h),fill=c)
+    # Identity details behind body: tail, folded cloak, compact backpack.
+    if name=='owner-moonfox':
+        P([(12,33),(8,30),(4,31),(1,34),(2,38),(5,41),(9,40),(13,37)],OUT)
+        P([(11,34),(8,31),(4,32),(2,35),(3,38),(6,40),(9,39),(12,37)],ss)
+        P([(4,32),(2,35),(3,38),(5,39),(6,36),(6,33)],'#fff0cf')
+    elif name=='owner-catroyal':
+        P([(12,33),(8,34),(5,32),(5,28),(7,26),(9,28),(8,30),(9,31),(12,30)],OUT)
+        P([(11,33),(8,33),(6,31),(6,28),(7,27),(8,29),(7,30),(9,32),(11,31)],skin)
+        P([(12,25),(9,27),(8,36),(10,39),(18,39),(19,35),(15,27)],OUT)
+        P([(12,26),(10,28),(9,36),(11,38),(17,38),(18,35),(14,28)],cape)
+        B((10,35,11,36),gold)
+    elif name=='owner-mushroom':
+        P([(12,24),(9,26),(8,34),(9,38),(12,39),(18,37),(18,27)],OUT)
+        P([(12,25),(10,27),(9,34),(10,37),(12,38),(17,36),(17,27)],cape)
+        B((10,28,11,34),light)
+    elif name=='owner-starlight':
+        P([(10,26),(12,25),(15,26),(15,35),(10,36),(8,34),(8,28)],OUT)
+        P([(10,27),(12,26),(14,27),(14,34),(10,35),(9,33),(9,28)],sh)
+        B((10,28,12,30),light);B((10,32,12,33),acc)
+    # In profile the two legs occupy nearly the same x when idle and trade
+    # distinct forward/back foot positions while walking.
+    stride=3 if pose==1 else -3 if pose==2 else 0
+    def leg(x,lift,far):
+        y=45-lift
+        d.polygon([(x,35+h),(x+4,35+h),(x+4,y-3),(x+7,y-2),(x+7,y),(x-1,y),(x-1,y-3)],fill=OUT)
+        d.rectangle((x,36+h,x+3,y-3),fill=sh if far else main)
+        d.rectangle((x,y-2,x+5,y-1),fill=shoe)
+        d.rectangle((x+1,37+h,x+1,y-4),fill=light if not far else sh)
+        d.rectangle((x+1,y-2,x+4,y-2),fill=sh if far else gold if name=='owner-catroyal' else light)
+    leg(13-stride,1 if pose==1 else 0,True)
+    # Far forearm remains visibly behind the narrow torso, never a second
+    # frontal shoulder. Work uses a compact forward gesture.
+    # Near arm counters the near stepping leg. Far arm stays behind torso.
+    swing=-2 if pose==1 else 2 if pose==2 else 0
+    P([(13,25),(16,25),(16-swing,31),(17-swing,34),(14-swing,35),(12-swing,32)],OUT)
+    P([(14,26),(15,26),(15-swing,31),(16-swing,33),(14-swing,34),(13-swing,32)],sh)
+    # True profile torso, 11px across the shoulders versus the broad front.
+    P([(13,23),(18,23),(21,27),(20,35),(18,39),(12,39),(10,35),(10,27)],OUT)
+    P([(14,24),(18,24),(20,27),(19,35),(17,38),(13,38),(11,34),(11,27)],main)
+    P([(11,27),(13,25),(14,34),(12,36),(11,34)],sh)
+    B((17,27,19,32),light);B((12,34,19,35),sh);B((17,34,19,35),gold)
+    if name=='owner-moonfox':
+        P([(11,24),(15,26),(19,24),(20,25),(18,28),(13,27)],OUT)
+        P([(12,24),(15,26),(19,25),(18,27),(13,26)],acc)
+        B((11,26,12,30),acc);B((11,29,12,30),'#779eab')
+        B((17,27,18,28),gold)
+    elif name=='owner-mushroom':
+        P([(12,24),(15,27),(19,24),(20,26),(17,29),(13,28)],OUT)
+        P([(13,25),(15,27),(19,25),(19,26),(16,28),(13,27)],light)
+        P([(16,30),(19,30),(18,37),(15,37)],'#a5a469')
+        B((15,35,18,35),gold)
+    elif name=='owner-starlight':
+        B((16,28,19,31),OUT);B((17,28,19,30),acc);B((18,28,19,28),'#d8fff0')
+        B((13,36,15,37),acc)
+    else:
+        P([(12,25),(14,24),(20,31),(19,33),(17,33),(12,28)],gold)
+        B((13,25,14,26),hi);B((18,31,19,33),'#e3a1b4');B((17,32,20,32),'#f4dc90')
+        B((14,35,18,36),acc)
+    leg(14+stride,1 if pose==2 else 0,False)
+    # The nearer arm begins at one shoulder. It swings around the body's
+    # center and extends forward only for the work pose.
+    if work:
+        P([(14,25),(18,25),(20,29),(23,27),(25,28),(25,31),(21,33),(18,33),(14,30)],OUT)
+        P([(15,26),(17,26),(19,30),(22,29),(24,29),(23,31),(21,32),(18,32),(15,30)],light)
+        B((22,28,24,30),skin)
+    else:
+        P([(14,25),(18,25),(18+swing,31),(19+swing,34),(17+swing,36),(14+swing,35),(13+swing,32)],OUT)
+        P([(15,26),(17,26),(17+swing,31),(18+swing,34),(16+swing,35),(14+swing,32)],light)
+        B((15+swing,33,17+swing,34),sh);B((15+swing,35,17+swing,35),skin)
+    # Smaller profile head: one near eye/ear, a visible snout or nose and
+    # curved back of skull. No duplicate frontal eye/helmet fittings.
+    if name=='owner-moonfox':
+        P([(10,12),(10,5),(12,3),(16,5),(18,10),(20,7),(22,9),(23,14),(26,17),(26,20),(23,23),(14,23),(10,19)],OUT)
+        P([(11,12),(11,5),(12,4),(15,6),(17,11),(20,8),(21,10),(22,15),(25,17),(25,20),(22,22),(14,22),(11,19)],skin)
+        P([(12,6),(14,7),(15,11),(12,10)],'#fbc99d')
+        P([(11,18),(15,17),(18,20),(24,18),(25,20),(22,22),(15,22)],'#fff0cf')
+        B((21,15,21,16),OUT);B((25,18,25,19),OUT);B((18,12,20,12),hi)
+    elif name=='owner-mushroom':
+        P([(11,12),(20,12),(22,15),(23,18),(22,21),(19,24),(14,23),(10,19)],OUT)
+        P([(12,13),(19,13),(21,15),(22,18),(21,21),(19,23),(14,22),(11,19)],skin)
+        P([(11,14),(14,15),(14,20),(13,22),(11,19)],'#694435')
+        B((20,17,20,18),OUT);B((21,20,22,20),ss)
+        # Oval cap is wide enough to identify, but no longer a flat front brim.
+        P([(5,12),(7,8),(11,4),(15,2),(20,2),(25,5),(27,9),(28,13),(26,16),(7,16),(5,14)],OUT)
+        P([(6,12),(8,8),(12,5),(15,3),(20,3),(24,6),(26,9),(27,13),(25,15),(8,15),(6,14)],'#b94e52')
+        P([(8,9),(12,6),(16,4),(20,4),(23,6),(24,8),(19,7),(14,7),(10,11)],'#e27a63')
+        B((7,13,25,14),'#e4bb89');B((9,15,24,15),'#b68b68')
+        P([(10,8),(12,7),(14,8),(13,10),(10,10)],'#f9e8bd')
+        P([(17,5),(19,5),(21,7),(19,9),(17,8)],'#f9e8bd')
+        P([(24,10),(25,9),(26,10),(26,12),(24,12)],'#f9e8bd')
+        P([(7,11),(5,10),(6,7),(8,6),(9,8),(8,11)],OUT)
+        P([(7,10),(6,9),(7,7),(8,7),(8,9)],'#76a65e')
+    elif name=='owner-starlight':
+        P([(12,4),(19,4),(23,7),(25,12),(25,19),(22,23),(12,23),(9,20),(8,15),(8,10),(10,7)],OUT)
+        P([(12,5),(19,5),(22,8),(24,12),(24,18),(21,22),(12,22),(10,20),(9,15),(9,10),(11,8)],'#8d9fb4')
+        P([(12,6),(18,6),(21,8),(19,10),(11,10),(10,8)],'#d9eee8')
+        B((10,12,12,18),'#576c86')
+        P([(16,11),(22,10),(24,13),(24,18),(22,20),(16,20),(14,17),(14,13)],OUT)
+        P([(17,12),(22,11),(23,13),(23,18),(21,19),(17,19),(15,17),(15,13)],'#274b60')
+        B((18,13,22,14),acc);B((21,16,22,17),'#d5fff2');B((13,21,21,22),sh)
+        B((14,2,18,5),OUT);B((15,3,17,4),acc);B((16,3,16,3),'#e4fff0')
+        B((9,14,11,16),gold)
+    else:
+        P([(10,12),(10,5),(12,3),(16,5),(18,10),(20,6),(22,8),(23,14),(25,17),(25,21),(22,23),(14,23),(10,19)],OUT)
+        P([(11,12),(11,5),(12,4),(15,6),(17,11),(20,7),(21,9),(22,15),(24,17),(24,20),(22,22),(14,22),(11,19)],skin)
+        P([(12,6),(14,7),(15,10),(12,10)],'#d79ca2')
+        P([(18,18),(22,17),(24,18),(24,20),(22,22),(18,22)],hi)
+        B((21,15,21,17),OUT);B((24,19,24,19),'#b86e80')
+        P([(12,8),(12,5),(15,6),(17,3),(19,6),(21,5),(22,8),(21,11),(13,11)],OUT)
+        P([(13,8),(13,6),(15,7),(17,4),(19,7),(21,6),(21,9),(20,10),(14,10)],gold)
+        B((15,8,19,9),'#f7ebb0');B((17,8,18,8),'#d8758b')
+        P([(20,7),(22,5),(24,6),(24,9),(22,10),(20,9)],'#683b56')
+        B((22,6,23,9),'#e6a0ad');B((21,7,24,8),'#e6a0ad');B((22,7,23,8),'#f6db9c')
+    return im
+
 def sprite(name,p,direction,pose):
     # Work pose bends the arms forward. Two walking poses trade a lifted foot.
-    if direction=='west': return sprite(name,p,'east',pose).transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    if direction=='west': return side_sprite(name,p,pose).transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    if direction=='east': return side_sprite(name,p,pose)
     im=Image.new('RGBA',(32,48)); d=ImageDraw.Draw(im)
     side=direction=='east'; back=direction=='north'; work=pose==3
     hop=1 if pose in (1,2) else 0
