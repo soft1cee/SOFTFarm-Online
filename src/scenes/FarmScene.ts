@@ -1,4 +1,5 @@
 import { mountStaffSelfGrant, type GrantOption } from '../ui/staffSelfGrant';
+import { grantFashionPreview } from '../ui/grantFashionPreview';
 import { growthRemaining } from '../simulation/rain';
 import { cropVisualAddress, HARVEST_BATCH_SIZE, HARVEST_BATCH_WINDOW_MS, type HarvestIntent } from '../simulation/harvestInput';
 import { farmNature } from '../world/nature';
@@ -2107,10 +2108,15 @@ export class FarmScene extends Phaser.Scene {
     return !!supabase&&this.staff&&!!this.accountId&&this.farmReady&&!this.farmSaveConflict&&!this.coopGuest&&!this.staffVisit&&!this.staffWalkTransition&&!this.observingId;
   }
   private staffGrantOptions():GrantOption[]{
-    const options:GrantOption[]=this.farm.seedVariants().map(seed=>({id:'seed:'+seed.id,name:'เมล็ด'+cropName(seed.cropId)+' Lv.'+seed.level,group:'เมล็ดพันธุ์',count:this.farm.seedCount(seed.id),capacity:1000000}));
-    const items:Record<string,string>={...Object.fromEntries(CROPS.map(c=>[c.id,c.name])),egg:'ไข่',bacon:'เบคอน',milk:'นมวัว',...FISHING_ITEMS,[SANTA_HAT]:'Santa Hat',wing01:'Wing01',wing02:'Wing02','firefly-aura':'หิ่งห้อยทองคำ','sakura-wings':'ปีกซากุระ','star-halo':'มงกุฎดารา',...Object.fromEntries(CROPS.map(c=>['crop-thief-'+c.id,'ที่ขโมย'+c.name]))};
-    for(const [id,name] of Object.entries(items))options.push({id:'item:'+id,name,group:'ไอเทมและผลผลิต',count:this.farm.productCount(id),capacity:1000000});
-    for(const id of ['stone','iron','diamond'] as const)options.push({id:'hoe:'+id,name:HOES[id].name+' (จำนวนใช้)',group:'อุปกรณ์',count:this.farm.hoeCharges[id]??0,capacity:HOES[id].capacity});
+    const options:GrantOption[]=this.farm.seedVariants().map(seed=>({id:'seed:'+seed.id,name:'เมล็ด'+cropName(seed.cropId)+' Lv.'+seed.level,group:'เมล็ดพันธุ์',count:this.farm.seedCount(seed.id),capacity:1000000,art:this.itemArt(seed.cropId)}));
+    const add=(id:string,name:string,group:GrantOption['group'],art=this.itemArt(id))=>options.push({id:'item:'+id,name,group,count:this.farm.productCount(id),capacity:1000000,art});
+    for(const crop of CROPS)add(crop.id,crop.name,'ผลผลิต');
+    for(const [id,name] of [['egg','ไข่'],['bacon','เบคอน'],['milk','นมวัว']] as const)add(id,name,'ผลผลิต');
+    for(const [id,name] of Object.entries(FISHING_ITEMS))add(id,name,id.endsWith('-feed')?'อาหารสัตว์':id==='shop-coupon'?'อื่น ๆ':'ตกปลา');
+    for(const id of ['stone','iron','diamond'] as const)options.push({id:'hoe:'+id,name:HOES[id].name+' (จำนวนใช้)',group:'อุปกรณ์',count:this.farm.hoeCharges[id]??0,capacity:HOES[id].capacity,art:this.itemArt('hoe-'+id)});
+    for(const [id,effect] of Object.entries(FASHION_EFFECTS))add(id,effect.name,'แฟชั่น',grantFashionPreview(id,effect.icon));
+    add(SANTA_HAT,'Santa Hat','แฟชั่น');
+    for(const crop of CROPS)add('crop-thief-'+crop.id,'ที่ขโมย'+crop.name,'อื่น ๆ','🧤');
     return options;
   }
   private async grantStaffSelf(option:GrantOption,quantity:number):Promise<void>{
