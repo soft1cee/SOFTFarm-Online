@@ -1,4 +1,5 @@
 import './farmTutorial.css';
+import { createTutorialGuide, type TutorialPlotGuide } from './tutorialGuide';
 type Action='hoe'|'seed'|'water'|'harvest'|'sell'|'buy';
 type State={step:number;active:boolean};
 const STEPS=[
@@ -13,7 +14,7 @@ const STEPS=[
 ] as const;
 const ACTIONS:Action[]=['hoe','seed','water','harvest','sell','buy'];
 let active:ReturnType<typeof createTutorial>|undefined;
-function createTutorial(accountId:string,isNew:boolean){
+function createTutorial(accountId:string,isNew:boolean,plotGuide?:TutorialPlotGuide){
   const storageKey='softfarm:tutorial:v1:'+accountId;
   let state:State={step:0,active:isNew};
   try{const stored=JSON.parse(localStorage.getItem(storageKey)??'null');if(stored&&Number.isInteger(stored.step)&&stored.step>=0&&stored.step<STEPS.length&&typeof stored.active==='boolean')state={step:stored.step,active:stored.active};}catch{/* storage unavailable */}
@@ -23,12 +24,13 @@ function createTutorial(accountId:string,isNew:boolean){
   const account=document.querySelector('#account-modal .account-card');
   account?.querySelector('header')?.after(entry);document.body.append(card);
   const progress=card.querySelector<HTMLElement>('[data-progress]')!,heading=card.querySelector('h2')!,instruction=card.querySelector<HTMLElement>('[data-instruction]')!,skip=card.querySelector<HTMLButtonElement>('[data-skip]')!,finish=card.querySelector<HTMLButtonElement>('[data-finish]')!,shortcuts=card.querySelector<HTMLButtonElement>('[data-shortcuts]')!,reference=card.querySelector<HTMLElement>('.tutorial-reference')!;
+  const guide=createTutorialGuide(card,()=>state,plotGuide);
   const render=()=>{
     const final=state.step===STEPS.length-1;card.hidden=!state.active;
     card.dataset.step=String(state.step);progress.textContent=final?'เสร็จแล้ว':(state.step+1)+' / '+(STEPS.length-1);
     heading.textContent=STEPS[state.step]!.title;instruction.textContent=STEPS[state.step]!.body;
     skip.hidden=state.step>=6;finish.hidden=state.step<6;finish.textContent=final?'ปิดคู่มือ':'เข้าใจแล้ว';
-    entry.textContent=state.step===STEPS.length-1?'📖 ทบทวนวิธีเล่น / ปุ่มลัด':'📖 คู่มือการเล่น / ปุ่มลัด';save();
+    entry.textContent=state.step===STEPS.length-1?'📖 ทบทวนวิธีเล่น / ปุ่มลัด':'📖 คู่มือการเล่น / ปุ่มลัด';save();guide.refresh();
   };
   const pause=()=>{state.active=false;reference.hidden=true;shortcuts.setAttribute('aria-expanded','false');render();};
   const advance=()=>{state.step=Math.min(STEPS.length-1,state.step+1);render();};
@@ -41,15 +43,15 @@ function createTutorial(accountId:string,isNew:boolean){
   skip.onclick=advance;finish.onclick=()=>state.step===STEPS.length-1?pause():advance();
   card.querySelector<HTMLButtonElement>('[data-pause]')!.onclick=pause;
   card.querySelector<HTMLButtonElement>('[data-hide]')!.onclick=pause;
-  shortcuts.onclick=()=>{reference.hidden=!reference.hidden;shortcuts.setAttribute('aria-expanded',String(!reference.hidden));};
+  shortcuts.onclick=()=>{reference.hidden=!reference.hidden;shortcuts.setAttribute('aria-expanded',String(!reference.hidden));guide.refresh();};
   render();
   return { record(action:Action,watered=false){
       if(!state.active||ACTIONS[state.step]!==action)return;
       advance();
       if(action==='seed'&&watered){advance();instruction.textContent='ฝนช่วยรดน้ำให้แล้ว! '+STEPS[state.step]!.body;}
-    },destroy(){card.remove();entry.remove();}
+    },destroy(){guide.destroy();card.remove();entry.remove();}
   };
 }
-export function initFarmTutorial(accountId:string,isNew:boolean):void {destroyFarmTutorial();active=createTutorial(accountId,isNew);}
+export function initFarmTutorial(accountId:string,isNew:boolean,plotGuide?:TutorialPlotGuide):void {destroyFarmTutorial();active=createTutorial(accountId,isNew,plotGuide);}
 export function recordTutorialAction(action:Action,watered=false):void {active?.record(action,watered);}
 export function destroyFarmTutorial():void {active?.destroy();active=undefined;}

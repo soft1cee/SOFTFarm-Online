@@ -939,8 +939,8 @@ export class FarmScene extends Phaser.Scene {
       if(saved){this.restore(saved);this.authStatus.textContent='โหลดฟาร์มที่บันทึกไว้แล้ว';}
       else{await this.repository.save(this.snapshot());this.authStatus.textContent='สร้างฟาร์มใหม่และบันทึกแล้ว';}
       this.farmReady=true;
-      if(this.accountId)initFarmTutorial(this.accountId,!saved);
-      else void supabase.auth.getSession().then(({data})=>{if(this.farmReady&&this.sys.isActive()&&data.session)initFarmTutorial(data.session.user.id,!saved);}).catch(()=>{});
+      if(this.accountId)initFarmTutorial(this.accountId,!saved,tool=>this.tutorialPlotGuide(tool));
+      else void supabase.auth.getSession().then(({data})=>{if(this.farmReady&&this.sys.isActive()&&data.session)initFarmTutorial(data.session.user.id,!saved,tool=>this.tutorialPlotGuide(tool));}).catch(()=>{});
       void this.loadOutfit().catch(console.error);
       status.hidden=true;
       const room=await this.repository.ownRoom().then(value=>{this.coopRoomKnown=true;return value;}).catch(()=>{this.coopRoomKnown=false;return null;});
@@ -2920,6 +2920,31 @@ export class FarmScene extends Phaser.Scene {
     this.tweens.add({targets:drop,y:p.y-24,alpha:0,duration:680,ease:'Sine.Out',onComplete:()=>drop.destroy()});
     for(let i=0;i<5;i++){const angle=(Math.PI*2*i)/5,radius=7+((i%2)*3),splash=this.add.circle(p.x,p.y,2.5,0x8bdfff,.95).setDepth(depth+1);this.tweens.add({targets:splash,x:p.x+Math.cos(angle)*radius,y:p.y+Math.sin(angle)*radius-3,alpha:0,scale:.4,duration:380,ease:'Quad.Out',delay:i*18,onComplete:()=>splash.destroy()});}
   }
+
+  private tutorialPlotGuide(tool:'hoe'|'seed'|'water'|'harvest') {
+    if(!this.farmReady||this.observingId||this.staffVisit||this.isGameMenuOpen()||this.farm.activeTool!==tool)return null;
+    const cam=this.cameras.main,canvas=this.game.canvas,screen=canvas.getBoundingClientRect();
+    const sx=screen.width/this.scale.gameSize.width,sy=screen.height/this.scale.gameSize.height,now=Date.now();
+    const options:Array<{left:number;top:number;width:number;height:number;right:number;bottom:number;distance:number}>=[];
+    const add=(col:number,row:number)=>{
+      const p=plotPoint(col,row),width=TILE_SIZE*cam.zoom*sx,height=TILE_SIZE*cam.zoom*sy;
+      const x=screen.left+(cam.x+(p.x-cam.worldView.x)*cam.zoom)*sx,y=screen.top+(cam.y+(p.y-cam.worldView.y)*cam.zoom)*sy;
+      if(x-width/2<0||y-height/2<0||x+width/2>document.documentElement.clientWidth||y+height/2>document.documentElement.clientHeight)return;
+      options.push({left:x-width/2,top:y-height/2,width,height,right:x+width/2,bottom:y+height/2,distance:Math.hypot(p.x-this.position.x,p.y-this.position.y)});
+    };
+    if(tool==='hoe'){
+      if(this.farm.hoeUses<1)return null;
+      for(let row=9;row<=21;row++)for(let col=-8;col<=16;col++)if(this.isCropTile(col,row)&&!this.farm.get(col,row)?.tilled)add(col,row);
+    }else for(const p of this.farm.plots.values()){
+      const mine=!p.plantedBy||p.plantedBy===this.accountId;
+      if(tool==='seed'&&p.tilled&&p.plantedAt===null&&(!p.tilledBy||p.tilledBy===this.accountId)||
+        tool==='water'&&mine&&p.plantedAt!==null&&p.wateredAt===null||
+        tool==='harvest'&&mine&&this.farm.stage(p,now)==='ready')add(p.col,p.row);
+    }
+    options.sort((a,b)=>a.distance-b.distance);
+    return options.find(p=>{const hit=document.elementFromPoint(p.left+p.width/2,p.top+p.height/2);return hit===canvas||!!hit?.closest('#game');})??null;
+  }
+
 
   private isCropTile(col:number,row:number):boolean {
     return isGardenTile(col,row);
