@@ -120,6 +120,8 @@ async def run(browser,width,height):
         await button(id).click();await expect(card(id)).to_contain_text('กำลังใช้')
         assert selected==id and saved['gold']==28000
         await page.locator('#shop-close').click()
+        # Phaser clears held menu keys on its next update after the dialog closes.
+        await page.wait_for_timeout(180)
         await page.evaluate("window.premiumFrames=[]")
         for key in ['s','d','a','w']:
             await page.keyboard.down(key);await page.wait_for_timeout(360);await page.keyboard.up(key);await page.wait_for_timeout(120)
