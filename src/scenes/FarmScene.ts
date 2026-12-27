@@ -26,6 +26,7 @@ type WingId=FashionEffectId;
 type WingLayers=[Phaser.GameObjects.Graphics,Phaser.GameObjects.Graphics,Phaser.GameObjects.Graphics?];
 import { readSales } from '../admin/saleSettings';
 import { landscape, oak, daylight } from '../world/landscape';
+import { shrubArt,tilledArt } from '../world/meadowArt';
 import Phaser from 'phaser';
 import { MAP_COLUMNS, MAP_HEIGHT, MAP_ROWS, MAP_WIDTH, TILE_SIZE, tileToWorld, worldToTile } from '../world/topDown';
 import { move, type Rect } from '../simulation/movement';
@@ -3139,8 +3140,7 @@ export class FarmScene extends Phaser.Scene {
     const pending=preview?.intent.plantedAt===plot.plantedAt?preview:undefined;
     if(pending?.action==='harvest'){this.plotStages.set(key,this.farm.stage(plot,Date.now()));return;}
     const p=plotPoint(col,row),container=this.add.container(p.x,p.y).setDepth(p.y+1),soil=this.add.graphics();
-    soil.fillStyle(pending?.action==='water'?0x38576a:0x77513a).fillRect(-14,-14,28,28).lineStyle(2,0xb88752).strokeRect(-14,-14,28,28);
-    for(let i=0;i<5;i++)soil.fillStyle(i%2?0x5f402f:0x93613e).fillRect(-11+i*5,-10+(i%2)*5,3,2);
+    container.add(this.add.image(0,0,tilledArt(this,pending?.action==='water')));
     container.add(soil);
     if(ownsTilledPlot(plot,this.accountId??(this.coopId||undefined),!this.coopGuest&&!this.observingId)){
       this.drawOwnSoilHighlight(soil,plot.plantedAt===null);
@@ -3200,21 +3200,8 @@ export class FarmScene extends Phaser.Scene {
     }else for(const x of [-6,6])g.fillStyle(0x925027).fillCircle(x,4,7).fillStyle(0xe7ae59).fillCircle(x,3,6).fillStyle(0xffdf89).fillRect(x-4,0,5,2).fillStyle(0x996336).fillRect(x+1,4,2,2);
   }
   private drawGround():void{
-    const g=this.add.graphics();
-    const hash=(x:number,y:number,n:number)=>Math.abs(Math.sin(x*127.1+y*311.7+n*74.7)*43758.5453)%1;
-    for(let row=0;row<MAP_ROWS;row++)for(let col=0;col<MAP_COLUMNS;col++){
-      if(!this.isCropTile(col-10,row-3))continue;
-      const x=col*TILE_SIZE,y=row*TILE_SIZE;
-      g.fillStyle(hash(col,row,1)<.5?0x87573a:0x95613f).fillRect(x,y,TILE_SIZE,TILE_SIZE);
-      for(const dy of [7,17,27])g.fillStyle(0x5d3d2d).fillRect(x+3,y+dy,26,2).fillStyle(0xbf8450).fillRect(x+4,y+dy+2,24,1);
-    }
-    // The ground is static. Bake its thousands of tile and grass draw calls
-    // into one texture so Phaser renders a single image instead of replaying
-    // the full Graphics command buffer on every frame.
-    g.generateTexture('farm-ground',MAP_WIDTH,MAP_HEIGHT);
-    landscape(this,road,(x,y)=>this.isCropTile(x-10,y-3));
-    g.destroy();
-    this.add.image(0,0,'farm-ground').setOrigin(0).setDepth(-1);
+    const key=landscape(this,road,(x,y)=>this.isCropTile(x-10,y-3));
+    this.add.image(0,0,key).setOrigin(0).setDepth(-1);
   }
 
   private drawDecor():void{
@@ -3233,15 +3220,7 @@ export class FarmScene extends Phaser.Scene {
     }
     this.drawGardenFence();this.drawAnimalPen();
   }
-  private bush(x:number,y:number):void{
-    const c=this.add.container(x,y).setDepth(y+10),g=this.add.graphics();
-    g.fillStyle(0x263f2b,.34).fillEllipse(0,7,52,14);
-    g.fillStyle(0x28613b).fillRect(-14,-17,28,5).fillRect(-21,-12,42,6).fillRect(-25,-6,50,9).fillRect(-19,3,38,5);
-    g.fillStyle(0x367943).fillRect(-11,-15,22,5).fillRect(-18,-10,36,6).fillRect(-21,-4,42,8).fillRect(-15,4,30,3);
-    g.fillStyle(0x519648).fillRect(-15,-7,11,6).fillRect(3,-12,12,7).fillRect(-3,0,13,5);
-    g.fillStyle(0x8bc957).fillRect(-11,-6,4,3).fillRect(6,-10,4,3).fillRect(1,1,3,2);
-    c.add(g);
-  }
+  private bush(x:number,y:number):void{shrubArt(this,x,y);}
   private drawHouse():void{
     this.houseView?.destroy();
     if(this.houseBlocker){const i=this.blockers.indexOf(this.houseBlocker);if(i>=0)this.blockers.splice(i,1);}
