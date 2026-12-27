@@ -42,6 +42,12 @@ export class FarmRepository {
   async adjustItem(target:string,item:string,delta:number):Promise<void>{
     const {error}=await supabase!.rpc('farm_adjust_item',{target,item,delta});if(error)throw error;
   }
+  async grantStaffSelf(item:string,quantity:number,requestId:string,revision:number,resetToken?:string):Promise<{state:FarmSnapshot;requestId:string;item:string;quantity:number}>{
+    const {data,error}=await supabase!.rpc('farm_staff_grant_self',{p_item:item,p_quantity:quantity,p_request_id:requestId,p_revision:revision,p_reset_token:resetToken??null}).abortSignal(AbortSignal.timeout(8000));
+    if(error)throw error;
+    if(!data?.state)throw Error('Grant response missing');
+    return data;
+  }
   async setStaff(target:string,enabled:boolean):Promise<void>{
     const {error}=await supabase!.rpc('farm_set_staff',{target,enabled});if(error)throw error;
   }
