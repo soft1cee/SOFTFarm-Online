@@ -42,7 +42,7 @@ def fixture():
         {'col':9,'row':11,'tilled':True,'tilledBy':'22222222-2222-4222-8222-222222222222','plantedBy':'22222222-2222-4222-8222-222222222222','plantedAt':now-1000,'wateredAt':None,'cropId':'turnip','cropLevel':1},
         {'col':9,'row':12,'tilled':True,'plantedAt':now-1000,'wateredAt':None,'cropId':'turnip','cropLevel':1},
     ])
-    return {'version':1,'gold':1000,'level':4,'exp':21,'seeds':15,'turnips':4,'seedInventory':{'turnip-lv1':8,'carrot-lv1':7},'harvestInventory':{'turnip':4},'player':{'x':544,'y':432},'animals':[],'queue':[],'plots':plots,'houseLevel':3,'activeTool':'harvest','adminRevision':0,'seedGiftRevision':0,'plotRevision':10,'animalZoneUnlocked':False,'animalZonesUnlocked':{'chicken':False,'pig':False,'cow':False}}
+    return {'version':1,'gold':1000,'level':4,'exp':21,'seeds':15,'turnips':4,'seedInventory':{'turnip-lv1':8,'carrot-lv1':7},'harvestInventory':{'turnip':4},'player':{'x':576,'y':432},'animals':[],'queue':[],'plots':plots,'houseLevel':3,'activeTool':'harvest','adminRevision':0,'seedGiftRevision':0,'plotRevision':10,'animalZoneUnlocked':False,'animalZonesUnlocked':{'chicken':False,'pig':False,'cow':False}}
 async def run(browser,width,height):
     saved=fixture();original=copy.deepcopy(saved);requests=[];errors=[];mutations=[];resources=[];sockets={}
     page=await browser.new_page(viewport={'width':width,'height':height},has_touch=width<500)
@@ -114,7 +114,7 @@ async def run(browser,width,height):
     out=Path(os.environ.get('DRY_CROP_SCREENSHOTS','dry-crop-screenshots'));out.mkdir(parents=True,exist_ok=True)
     await page.screenshot(path=str(out/f'water-needed-{width}.png'))
     async def click_plot(col,row):
-        x,y=await page.evaluate("([col,row])=>{const s=window.testFarm(),c=s.cameras.main;return [(col*32+336-c.worldView.x)*c.zoom,(row*32+112-c.worldView.y)*c.zoom]}",[col,row])
+        x,y=await page.evaluate("([col,row])=>{const s=window.testFarm(),c=s.cameras.main,p=s.plotViews.get(col+','+row);if(!p)throw Error('missing logical plot');return [(p.x-c.worldView.x)*c.zoom,(p.y-c.worldView.y)*c.zoom]}",[col,row])
         if width<500:await page.touchscreen.tap(x,y)
         else:await page.mouse.click(x,y)
     await page.locator('[data-tool=water]').click()

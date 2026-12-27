@@ -852,7 +852,7 @@ export class FarmScene extends Phaser.Scene {
       this.stopLeaderboard?.();
       this.farmAudio.destroy();
       destroyFarmTutorial();
-      this.dryCropMarkers.clear();this.harvestReadyMarkers.clear();
+      this.dryCropMarkers.clear();this.harvestReadyMarkers.clear();this.ownSoilHighlights.clear();
     });
     this.cameras.main.setBackgroundColor('#25452e');
     this.drawGround(); this.drawDecor(); this.drawHouse(); this.createPlayer();
