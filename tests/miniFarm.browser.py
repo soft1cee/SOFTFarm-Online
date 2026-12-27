@@ -25,9 +25,9 @@ with sync_playwright() as p:
         if mode=='unsupported':page.add_init_script("Object.defineProperty(window,'documentPictureInPicture',{configurable:true,value:undefined});")
         reqs=[]; subscriptions=[]; sockets={};errors=[];saved=dict(original); room_open=hosting
         now=int(time.time()*1000)
-        def plot(col,crop,owner,watered):
-            return {'col':col,'row':10,'tilled':True,'plantedAt':now-400000,'wateredAt':watered,'plantedBy':owner,'tilledBy':owner,'cropId':crop,'cropLevel':1}
-        saved['plots']=[plot(5,'turnip',uid,None),plot(6,'carrot',uid,now-20000),plot(7,'potato',None,now-400000),plot(8,'pumpkin',friend,now-400000)]
+        def plot(col,crop,owner,watered,row=10):
+            return {'col':col,'row':row,'tilled':True,'plantedAt':now-400000,'wateredAt':watered,'plantedBy':owner,'tilledBy':owner,'cropId':crop,'cropLevel':1}
+        saved['plots']=[plot(5,'turnip',uid,None),plot(6,'carrot',uid,now-20000,11),plot(7,'potato',None,now-400000),plot(8,'pumpkin',friend,now-400000)]
         remote={**original,'plots':[plot(5,'tomato',uid,now-30000),plot(6,'pumpkin',friend,now-400000),plot(7,'pumpkin',None,now-400000)],'plotRevision':10}
         saved['plotRevision']=1
         os.makedirs('work/mini-farm-screens',exist_ok=True)
@@ -147,13 +147,34 @@ with sync_playwright() as p:
             check(page.evaluate("documentPictureInPicture.window.document.querySelectorAll('.mini-crop').length")== (4 if mode=='native-guest' else 3),'actual Document PiP only own planted crops, including current guest own crops')
             check('ฟักทอง' not in page.evaluate("documentPictureInPicture.window.document.body.innerText"),'foreign and unattributed remote crop hidden')
             check(page.evaluate("documentPictureInPicture.window.document.querySelectorAll('button').length")==1,'PiP has return control only')
-            check(page.evaluate("documentPictureInPicture.window.document.querySelector('.mini-summary .ready strong').textContent")=='1','ready count correct')
-            check(page.evaluate("documentPictureInPicture.window.document.querySelector('.mini-summary .dry strong').textContent")=='1','dry count correct')
-            previous=page.evaluate("documentPictureInPicture.window.document.querySelector('.mini-crop.growing small').textContent")
+            check(page.evaluate("documentPictureInPicture.window.document.querySelectorAll('.mini-crop.ready').length")==1,'one ready crop status for accessibility')
+            check(page.evaluate("documentPictureInPicture.window.document.querySelectorAll('.mini-crop.dry').length")==1,'one dry crop status for accessibility')
+            check(page.evaluate("""()=>{const doc=documentPictureInPicture.window.document;
+              const plants=[...doc.querySelectorAll('.mini-map[data-map=home] .mini-crop')];
+              const p=(col,row)=>plants.find(x=>+x.dataset.col===col&&+x.dataset.row===row);
+              const xy=x=>x.getAttribute('transform').match(/-?[0-9]+/g).map(Number);
+              const [x,y]=xy(p(5,10)),[ax,ay]=xy(p(6,11)),[bx,by]=xy(p(7,10));
+              return ax-x===32&&ay-y===32&&bx-x===64&&by===y&&plants.every(x=>x.querySelector('.mini-art rect'));
+            }"""),'actual field grid preserves crop deltas, including different row')
+            check(page.evaluate("""async()=>{const art=await import('/src/world/cropArtwork.ts'),doc=documentPictureInPicture.window.document;
+              return [...doc.querySelectorAll('.mini-crop')].every(x=>{
+                const source=art.cropArtwork(x.dataset.crop,+x.dataset.frame),rendered=[...x.querySelectorAll('.mini-art rect')];
+                return source.length===rendered.length&&source.every((run,i)=>+rendered[i].getAttribute('x')===run.x&&+rendered[i].getAttribute('y')===run.y&&+rendered[i].getAttribute('width')===run.w&&rendered[i].getAttribute('fill')==='#'+run.color.toString(16).padStart(6,'0'));
+              })}"""),'all picture pixels reuse exact crop artwork geometry')
+            check(page.evaluate("!documentPictureInPicture.window.document.querySelector('.mini-summary,.mini-progress,small')"),'no status list or numerical countdown')
+            previous=page.evaluate("documentPictureInPicture.window.document.querySelector('.mini-crop[data-crop=carrot]').dataset.frame")
             page.wait_for_timeout(2200)
-            later=page.evaluate("documentPictureInPicture.window.document.querySelector('.mini-crop.growing small').textContent")
-            check(previous!=later,'countdown updates in PiP window from local timestamps')
             check(req_count()==before,'no additional farm data queries/saves/actions caused by PiP')
+            check(page.evaluate("""()=>{const doc=documentPictureInPicture.window.document;return [...doc.querySelectorAll('.mini-field')].every(svg=>[...svg.children].every(n=>n.matches('.mini-crop')))&&!doc.querySelector('.mini-state-mark')
+            }"""),'picture renders only crop sprites, no map, soil, tile or marker visuals')
+            check(page.evaluate("!documentPictureInPicture.window.document.querySelector('[data-crop=pumpkin]')"),'foreign pumpkin sprite not rendered')
+            if mode=='native-guest':
+                check(page.evaluate("documentPictureInPicture.window.document.querySelectorAll('.mini-map[data-map=coop] .mini-crop[data-crop=tomato]').length")==1,'only own current remote tomato in separate Co-op picture')
+            # Advance browser-local clock only; no game action or server update.
+            page.evaluate("window.oldMiniClock=Date.now;Date.now=()=>window.oldMiniClock()+600000")
+            page.wait_for_function("documentPictureInPicture.window.document.querySelector('.mini-crop[data-crop=carrot]').dataset.frame!=='"+previous+"'")
+            page.evaluate("Date.now=window.oldMiniClock")
+            check(True,'local growth changes the real sprite frame')
             # Capture exact actual PiP target if Chrome exposes it to Playwright.
             other=[p for p in page.context.pages if p!=page]
             if other:
