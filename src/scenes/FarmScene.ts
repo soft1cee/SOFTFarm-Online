@@ -939,8 +939,44 @@ export class FarmScene extends Phaser.Scene {
     document.querySelector('#auth-logout')!.addEventListener('click',()=>void run(async()=>{await this.flushAutoSave();if(this.saveDirty)throw new Error('บันทึกฟาร์มไม่สำเร็จ จึงยังออกจากระบบไม่ได้');await this.repository.signOut();this.authStatus.textContent='ออกจากระบบแล้ว';}));
     document.querySelector('#auth-save')!.addEventListener('click',()=>void run(async()=>{if(!this.farmReady)throw new Error('กำลังโหลดฟาร์ม กรุณารอสักครู่');this.scheduleAutoSave();await this.flushAutoSave();if(this.saveDirty)throw new Error('บันทึกไม่สำเร็จ');this.authStatus.textContent='บันทึกฟาร์มบน Supabase แล้ว';}));
     document.querySelector('#auth-load')!.addEventListener('click',()=>void run(async()=>{const snapshot=await this.repository.load();if(!snapshot){this.authStatus.textContent='ยังไม่มีข้อมูลฟาร์มบนบัญชีนี้';return;}this.restore(snapshot);this.authStatus.textContent='โหลดฟาร์มจาก Supabase แล้ว';}));
-    document.querySelector('#friend-request')!.addEventListener('click',()=>void run(async()=>{const input=document.querySelector<HTMLInputElement>('#friend-username')!;await this.repository.requestFriend(input.value);this.authStatus.textContent='ส่งคำขอเป็นเพื่อนแล้ว';}));
-    document.querySelector('#friend-refresh')!.addEventListener('click',()=>void run(async()=>{await this.refreshFriends();}));
+    const friendButton=document.querySelector<HTMLButtonElement>('#friend-request')!;
+    const friendInput=document.querySelector<HTMLInputElement>('#friend-username')!;
+    const friendFeedback=document.querySelector<HTMLElement>('#friend-feedback')!;
+    let friendTimer:number|undefined,friendUiAlive=true;
+    const feedback=(title:string,detail:string,kind:'success'|'info'|'error')=>{
+      if(!friendUiAlive)return;
+      window.clearTimeout(friendTimer);
+      friendFeedback.dataset.kind=kind;
+      friendFeedback.querySelector('strong')!.textContent=title;
+      friendFeedback.querySelector('span')!.textContent=detail;
+      friendFeedback.hidden=false;
+      friendTimer=window.setTimeout(()=>{friendFeedback.hidden=true;},5000);
+    };
+    const sendFriend=async()=>{
+      if(friendButton.disabled||!friendUiAlive)return;
+      const value=friendInput.value.trim();
+      if(!value){feedback('กรอกชื่อเพื่อนก่อน','ระบุ Username ของเพื่อนที่ต้องการเพิ่ม','error');return;}
+      friendButton.disabled=true;
+      friendButton.textContent='กำลังส่ง…';
+      try{
+        const result=await this.repository.requestFriend(value);
+        if(!friendUiAlive)return;
+        if(result.status==='sent')feedback('ส่งคำขอเป็นเพื่อนแล้ว',`รอ ${result.username} ตอบรับคำขอของคุณ`,'success');
+        else if(result.status==='pending')feedback('ส่งคำขอไปแล้ว',`กำลังรอ ${result.username} ตอบรับ ไม่ต้องส่งซ้ำ`,'info');
+        else if(result.status==='accepted')feedback('เป็นเพื่อนกันแล้ว',`คุณกับ ${result.username} เป็นเพื่อนกันอยู่แล้ว`,'info');
+        else {feedback('มีคำขอจากเพื่อนคนนี้',`กดรับคำขอของ ${result.username} ในรายชื่อด้านล่าง`,'info');void this.refreshFriends().catch(console.error);}
+        if(friendInput.value.trim()===value)friendInput.value='';
+      }catch(error){
+        const detail=error instanceof Error?error.message:'ไม่สามารถเชื่อมต่อระบบเพื่อนได้ กรุณาลองใหม่';
+        feedback('เพิ่มเพื่อนไม่สำเร็จ',detail,'error');
+      }finally{if(friendUiAlive){friendButton.disabled=false;friendButton.textContent='เพิ่มเพื่อน';}}
+    };
+    friendButton.disabled=false;
+    friendButton.textContent='เพิ่มเพื่อน';
+    friendButton.onclick=()=>void sendFriend();
+    friendInput.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();void sendFriend();}};
+    document.querySelector<HTMLButtonElement>('#friend-refresh')!.onclick=()=>void run(async()=>{await this.refreshFriends();});
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{friendUiAlive=false;window.clearTimeout(friendTimer);friendFeedback.hidden=true;friendButton.onclick=null;friendInput.onkeydown=null;});
     document.querySelector<HTMLFormElement>('#password-change-form')!.addEventListener('submit',event=>{event.preventDefault();void run(async()=>{const current=document.querySelector<HTMLInputElement>('#current-password')!,next=document.querySelector<HTMLInputElement>('#new-password')!,confirm=document.querySelector<HTMLInputElement>('#confirm-password')!;if(next.value!==confirm.value)throw new Error('ยืนยันรหัสผ่านใหม่ไม่ตรงกัน');await this.repository.changePassword(current.value,next.value);current.value='';next.value='';confirm.value='';this.authStatus.textContent='เปลี่ยนรหัสผ่านเรียบร้อยแล้ว';});});
     if(!supabase){this.authStatus.textContent='ยังไม่ได้ตั้งค่า Supabase';return;}
     void supabase.auth.getSession().then(({data})=>{this.authStatus.textContent=data.session?'เข้าสู่ระบบแล้ว':'เข้าสู่ระบบเพื่อใช้ Cloud Save';});

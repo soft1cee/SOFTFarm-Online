@@ -384,3 +384,13 @@ body.staff-visiting #farm-chat{display:none!important}
 /* Global plot quota is independent of the currently visited map. */
 .farm-info{flex-wrap:wrap}
 .farm-info .plot-quota{color:#cae8b1;font-weight:800;white-space:nowrap}
+
+/* Friend request confirmation stays above the account popup on all screens. */
+#friend-feedback[hidden]{display:none}
+#friend-feedback{position:fixed;top:max(16px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:45;width:min(440px,calc(100vw - 28px));display:grid;gap:4px;padding:15px 18px;border:2px solid #b5d892;border-radius:14px;background:#203e30;color:#fff4dc;box-shadow:0 6px 0 #15291f,0 12px 30px #0d2019aa;pointer-events:none;text-align:center;animation:friend-feedback-in .18s ease-out}
+#friend-feedback[data-kind="error"]{background:#56362e;border-color:#f1b7a1}
+#friend-feedback[data-kind="info"]{background:#3e4932;border-color:#e2c779}
+#friend-feedback strong{font:900 16px Nunito,sans-serif}
+#friend-feedback span{font:700 13px Nunito,sans-serif;overflow-wrap:anywhere;line-height:1.5}
+.friend-form button:disabled{opacity:.65;cursor:wait}
+@keyframes friend-feedback-in{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translate(-50%,0)}}

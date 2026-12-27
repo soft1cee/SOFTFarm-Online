@@ -183,9 +183,33 @@ export class FarmRepository {
     if(!supabase)throw new Error('Supabase is not configured.');const name=usernameEmail(username).split('@')[0]!;
     const {data,error}=await supabase.from('profiles').select('id,username').eq('username',name).maybeSingle();if(error)throw error;return data;
   }
-  async requestFriend(username:string):Promise<void>{
-    if(!supabase)throw new Error('Supabase is not configured.');const {data:{user}}=await supabase.auth.getUser();if(!user)throw new Error('Sign in first.');const friend=await this.findUser(username);if(!friend)throw new Error('ไม่พบ username นี้');
-    const {error}=await supabase.from('friend_requests').insert({sender_id:user.id,recipient_id:friend.id});if(error)throw error;
+  async requestFriend(username:string):Promise<{username:string;status:'sent'|'pending'|'accepted'|'incoming'}>{
+    if(!supabase)throw new Error('ยังไม่ได้เชื่อมต่อระบบเพื่อน');
+    const {data:{user},error:authError}=await supabase.auth.getUser();
+    if(authError||!user)throw new Error('กรุณาเข้าสู่ระบบก่อนเพิ่มเพื่อน');
+    const friend=await this.findUser(username);
+    if(!friend)throw new Error('ไม่พบชื่อผู้ใช้นี้ กรุณาตรวจสอบอีกครั้ง');
+    if(friend.id===user.id)throw new Error('ไม่สามารถเพิ่มตัวเองเป็นเพื่อนได้');
+    const me=user.id,other=friend.id;
+    const existing=async():Promise<'pending'|'accepted'|'incoming'|null>=>{
+      const {data,error}=await supabase!.from('friend_requests').select('sender_id,recipient_id,status')
+        .or(`and(sender_id.eq.${me},recipient_id.eq.${other}),and(sender_id.eq.${other},recipient_id.eq.${me})`);
+      if(error)throw error;
+      const rows=data??[];
+      if(rows.some(row=>row.status==='accepted'))return 'accepted';
+      if(rows.some(row=>row.status==='pending'&&row.recipient_id===me))return 'incoming';
+      if(rows.some(row=>row.status==='pending'&&row.sender_id===me))return 'pending';
+      return null;
+    };
+    const status=await existing();
+    if(status)return {username:friend.username,status};
+    const {error}=await supabase.from('friend_requests').insert({sender_id:me,recipient_id:other});
+    if(!error)return {username:friend.username,status:'sent'};
+    // A double click, another tab or a lost reply may leave an existing row.
+    // Do not claim success unless the database actually confirms that row.
+    const confirmed=await existing().catch(()=>null);
+    if(confirmed)return {username:friend.username,status:confirmed};
+    throw new Error('ส่งคำขอไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
   }
   async friends():Promise<Array<{id:string;username:string}>>{
     if(!supabase)throw new Error('Supabase is not configured.');const {data:{user}}=await supabase.auth.getUser();if(!user)throw new Error('Sign in first.');
