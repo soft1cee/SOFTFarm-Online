@@ -149,4 +149,3 @@ with sync_playwright() as p:
         check(not any('tutorial' in path for _,path,_ in reqs),'no tutorial API requests')
         page.close()
     browser.close()
-
