@@ -20,7 +20,7 @@ const FISHING_ART=new Set(['wooden-rod','fishing-bait','fish-carp','fish-snakehe
 const FISHING_ITEMS:Record<string,string>={'wooden-rod':'เบ็ดตกปลาไม้','fishing-bait':'เหยื่อตกปลา','fish-carp':'ปลาตะเพียน','fish-snakehead':'ปลาช่อน','fish-tilapia':'ปลาทับทิม','shop-coupon':'บัตรส่วนลด 10%','chicken-feed':'อาหารไก่','pig-feed':'อาหารหมู','cow-feed':'อาหารวัว'};
 type ObservedPlayer={id:string;name:string;online:boolean;x:number|null;y:number|null;gold?:number;outfit?:string;plots?:FarmSnapshot['plots'];items?:Record<string,number>;seeds?:Record<string,number>;hoes?:Record<string,number>};
 type StaffRosterPlayer={id:string;name:string;online:boolean;warpable:boolean};
-type WalkPeer={id:string;name:string;x:number;y:number;outfit?:string};
+type WalkPeer={id:string;name:string;x:number;y:number;outfit?:string;wing?:unknown;hat?:boolean};
 type StaffWalkResult={id:string;name:string;map:string;x:number;y:number;revision:string;state:{plots:FarmSnapshot['plots'];houseLevel:number}|null;peers:WalkPeer[]};
 type StaffVisit={target:string;map:string;name:string;revision:string;ownPlots:FarmSnapshot['plots'];ownPosition:{x:number;y:number};stopping:boolean};
 import { FASHION_EFFECTS, fashionEffect, fashionNames, newFashion, type FashionEffectId } from '../simulation/fashionEffects';
@@ -235,7 +235,7 @@ export class FarmScene extends Phaser.Scene {
   private staffWalkTransition=false;
   private staffWalkPending?:Promise<void>;
   private presencePending=false;
-  private walkPeers=new Map<string,{sprite:Phaser.GameObjects.Sprite;label:Phaser.GameObjects.Text;x:number;y:number}>();
+  private walkPeers=new Map<string,{sprite:Phaser.GameObjects.Sprite;label:Phaser.GameObjects.Text;x:number;y:number;wing:WingId|null;hat:boolean;layers?:WingLayers;renderedWing?:WingId|null}>();
   private refreshStaffRoster?:()=>Promise<void>;
   private nextStaffRoster=0;
   private staffPanelVersion=0;
@@ -449,13 +449,16 @@ export class FarmScene extends Phaser.Scene {
       if(!peer){
         const sprite=this.add.sprite(x,y,outfit,0).setOrigin(.5,1).setScale(isDetailedOutfit(outfit)?0.75:1.5);
         const label=this.add.text(x,y,'',{fontSize:'12px',color:'#fff2cb',backgroundColor:'#26392c',padding:{x:4,y:2}}).setOrigin(.5,1);
-        peer={sprite,label,x,y};this.walkPeers.set(row.id,peer);
+        peer={sprite,label,x,y,wing:null,hat:false};this.walkPeers.set(row.id,peer);
       }
       if(peer.sprite.texture.key!==outfit)peer.sprite.setTexture(outfit,0).setScale(isDetailedOutfit(outfit)?0.75:1.5);
       peer.label.setText((staffLabels?'[ผู้ดูแล] ':'')+String(row.name??'ผู้เล่น').slice(0,20));
-      peer.x=x;peer.y=y;
+      peer.x=x;peer.y=y;peer.wing=fashionEffect(row.wing);peer.hat=row.hat===true;
     }
-    for(const [id,peer] of this.walkPeers)if(!live.has(id)){peer.sprite.destroy();peer.label.destroy();this.walkPeers.delete(id);}
+    for(const [id,peer] of this.walkPeers)if(!live.has(id)){
+      peer.layers?.forEach(layer=>layer?.destroy());this.holiday?.removeHat('walk:'+id);
+      peer.sprite.destroy();peer.label.destroy();this.walkPeers.delete(id);
+    }
   }
   private clearWalkPeers():void{this.renderWalkPeers([],false);}
   private safeStaffPosition(x:number,y:number):{x:number;y:number}{
@@ -3441,11 +3444,14 @@ export class FarmScene extends Phaser.Scene {
       else this.removePeerWings(id);
       sprite.setFrame(outfitFrame(sprite.texture.key,direction,moving?1+Math.floor(_time/160)%2:0,(this.outfitActions.get(sprite)??0)>_time));
     }
-    for(const peer of this.walkPeers.values()){
+    for(const [id,peer] of this.walkPeers){
       const dx=peer.x-peer.sprite.x,dy=peer.y-peer.sprite.y,blend=1-Math.exp(-Math.min(delta,40)/160);
       peer.sprite.x+=dx*blend;peer.sprite.y+=dy*blend;peer.sprite.setDepth(peer.sprite.y);
       const moving=Math.abs(dx)+Math.abs(dy)>1,direction=Math.abs(dx)>Math.abs(dy)?(dx<0?2:1):(dy<0?3:0);
       peer.sprite.setFrame(outfitFrame(peer.sprite.texture.key,direction,moving?1+Math.floor(_time/160)%2:0,(this.outfitActions.get(peer.sprite)??0)>_time));
+      this.holiday.updateHat('walk:'+id,peer.sprite,peer.hat,_time);
+      if(peer.renderedWing!==peer.wing){peer.layers?.forEach(layer=>layer?.destroy());peer.layers=undefined;peer.renderedWing=peer.wing;}
+      if(peer.wing)peer.layers=this.animateWing(_time,peer.sprite,peer.wing,peer.layers);
       peer.label.setVisible(this.showNames).setPosition(peer.sprite.x,peer.sprite.y-peer.sprite.displayHeight-4).setDepth(peer.sprite.y+2);
     }
     const blocked=this.isGameMenuOpen()||!!this.observingId||this.chat.isTyping();

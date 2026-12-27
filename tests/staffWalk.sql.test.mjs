@@ -25,6 +25,7 @@ create function public.farm_is_staff() returns boolean language sql stable secur
 const old=await fs.readFile(new URL('../supabase/migrations/20261225002300_staff_and_fishing.sql',import.meta.url),'utf8');
 await db.exec(old.slice(old.indexOf('create function public.farm_publish_presence('),old.indexOf('create function public.farm_observe(')));
 await db.exec(await fs.readFile(new URL('../supabase/migrations/20261226160700_staff_walk_visits.sql',import.meta.url),'utf8'));
+await db.exec(await fs.readFile(new URL('../supabase/migrations/20261228010000_staff_walk_appearance.sql',import.meta.url),'utf8'));
 const adminSql=await fs.readFile(new URL('../supabase/migrations/20261224000300_admin_and_crop_thieves.sql',import.meta.url),'utf8');
 await db.exec(adminSql.slice(adminSql.indexOf('create or replace function public.require_farm_admin()'),adminSql.indexOf('create or replace function public.admin_farm_dashboard(')));
 await db.exec(await fs.readFile(new URL('../supabase/migrations/20261225002600_staff_target_lookup.sql',import.meta.url),'utf8'));
@@ -57,6 +58,34 @@ assert.equal(result.map,player);assert.equal(result.peers.length,2);assert.deepE
 assert.deepEqual(await heartbeat(player),[]);await as(staff);
 result=await walk(guest,player,false,result.revision);assert.equal(result.state,null);
 assert.equal((await heartbeat(player))[0].id,staff);assert.equal((await heartbeat(guest,player))[0].id,staff);
+// All premium models and effect IDs are read from existing server-owned state,
+// not accepted as visitor movement RPC arguments. Only appearance is exposed.
+const appearances=[
+  ['owner-moonfox','firefly-aura'],['owner-mushroom','sakura-wings'],
+  ['owner-starlight','star-halo'],['owner-catroyal','wing02'],['gardener-man','wing01']
+];
+for(const [outfit,wing] of appearances){
+  await db.exec('reset role');
+  await db.query('insert into farm_characters(owner_id,selected) values($1,$2) on conflict(owner_id) do update set selected=excluded.selected',[staff,outfit]);
+  await db.query("update farms set snapshot=snapshot||jsonb_build_object('equippedWing',$2::text,'santaHatEquipped',true,'harvestInventory',jsonb_build_object($2::text,1,'santa-hat',1,'secret',999)) where owner_id=$1",[staff,wing]);
+  const seen=(await heartbeat(player))[0];assert.equal(seen.id,staff);assert.equal(seen.outfit,outfit);assert.equal(seen.wing,wing);assert.equal(seen.hat,true);
+  assert.deepEqual(Object.keys(seen).sort(),['hat','id','name','outfit','wing','x','y']);
+  assert.equal((await heartbeat(guest,player))[0].wing,wing);
+}
+await db.exec('reset role');
+await db.query("update farms set snapshot=snapshot||jsonb_build_object('equippedWing','star-halo','santaHatEquipped',true,'harvestInventory',jsonb_build_object('star-halo',0,'santa-hat','bad','secret',999)) where owner_id=$1",[staff]);
+assert.equal((await heartbeat(player))[0].wing,null);assert.equal((await heartbeat(player))[0].hat,false);
+await db.exec('reset role');
+await db.query("update farms set snapshot=(snapshot-'equippedWing')||jsonb_build_object('wingEquipped',true,'harvestInventory',jsonb_build_object('wing01',1)) where owner_id=$1",[staff]);
+assert.equal((await heartbeat(player))[0].wing,'wing01','legacy saved equipped wing respected');
+await db.exec('reset role');
+await db.query("insert into farm_characters values($1,'owner-catroyal')",[player]);
+await db.query("update farms set snapshot=snapshot||jsonb_build_object('equippedWing','sakura-wings','harvestInventory',jsonb_build_object('sakura-wings',1)) where owner_id=$1",[player]);
+await as(staff);const seenPeer=(await walk(player,player,false)).peers.find(x=>x.id===player);
+assert.equal(seenPeer.outfit,'owner-catroyal');assert.equal(seenPeer.wing,'sakura-wings');
+assert.deepEqual(Object.keys(seenPeer).sort(),['hat','id','name','outfit','wing','x','y']);
+console.log('PASS SQL: all premium skins/effects, legacy Wing01, no fake unowned effects, projected visitor and player only');
+
 await as(staff);await walk(guest,player,true);assert.deepEqual(await heartbeat(player),[]);
 await as(staff);await assert.rejects(walk(offline),/offline/);await assert.rejects(walk(banned),/offline/);
 await assert.rejects(walk(guest,offline),/changed map/);
