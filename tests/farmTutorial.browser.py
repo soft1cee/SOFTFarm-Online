@@ -103,13 +103,13 @@ with sync_playwright() as p:
             assert saved['gold']==250 and saved['seedInventory']['potato-lv1']==6
             check(not any('tutorial' in k.lower() for k in saved),'tutorial does not change save format')
             # World plot col16,row10, camera follow initial position, zoom 1.
-            page.mouse.click(672,432);step(1)
+            page.mouse.click(528,432);step(1)
             page.wait_for_timeout(1200)
             assert len(saved['plots'])==1 and saved['hoeCharges']['stone']==24,saved
-            page.keyboard.press('2');page.mouse.click(672,432);step(2)
-            page.keyboard.press('3');page.mouse.click(672,432);step(3)
+            page.keyboard.press('2');page.mouse.click(528,432);step(2)
+            page.keyboard.press('3');page.mouse.click(528,432);step(3)
             page.wait_for_timeout(1800)
-            page.keyboard.press('4');page.mouse.click(672,432);step(4)
+            page.keyboard.press('4');page.mouse.click(528,432);step(4)
             page.wait_for_timeout(1500)
             assert saved['seedInventory']['potato-lv1']==5 and saved['harvestInventory']['potato']==1 and not saved['plots'],saved
             page.locator('[data-action=market]').click()
@@ -149,3 +149,4 @@ with sync_playwright() as p:
         check(not any('tutorial' in path for _,path,_ in reqs),'no tutorial API requests')
         page.close()
     browser.close()
+
