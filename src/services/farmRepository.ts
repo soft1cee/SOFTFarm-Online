@@ -271,10 +271,10 @@ export class FarmRepository {
   async visitFarm(ownerId:string):Promise<FarmSnapshot|null>{
     if(!supabase)throw new Error('Supabase is not configured.');const {data,error}=await supabase.from('farms').select('snapshot').eq('owner_id',ownerId).maybeSingle();if(error)throw error;return (data?.snapshot as FarmSnapshot|undefined)??null;
   }
-  async signUp(username: string, password: string): Promise<void> {
+  async signUp(username: string, password: string): Promise<boolean> {
     if (!supabase) throw new Error('Supabase is not configured.');
     if(password.length<8)throw new Error('รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร');
-    const { error } = await supabase.auth.signUp({ email:usernameEmail(username), password }); if (error) throw error;
+    const { data,error } = await supabase.auth.signUp({ email:usernameEmail(username), password }); if (error) throw error;return !!data.session;
   }
   async signIn(username: string, password: string): Promise<void> {
     if (!supabase) throw new Error('Supabase is not configured.');
@@ -286,13 +286,14 @@ export class FarmRepository {
     const {error}=await supabase.auth.signOut();
     if(error){if(userId)startOnlinePresence(supabase,userId);throw error;}
   }
-  async save(snapshot: FarmSnapshot, source?:string): Promise<void> {
+  async save(snapshot: FarmSnapshot, source?:string,signal?:AbortSignal): Promise<void> {
     if (!supabase) throw new Error('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.');
     // The session is a local readiness check only. The RPC verifies the JWT
     // and auth.uid() server-side for every save; no extra /auth/v1/user request.
     const { data: { session }, error: authError } = await supabase.auth.getSession();
     if (authError || !session?.user) throw new Error('Sign in before saving your farm.');
-    const { error } = await supabase.rpc('save_game_farm',{state:snapshot,source:source??''});
+    const query=supabase.rpc('save_game_farm',{state:snapshot,source:source??''});
+    const {error}=await (signal?query.abortSignal(signal):query);
     if (error) throw error;
   }
   async load(): Promise<FarmSnapshot | null> {

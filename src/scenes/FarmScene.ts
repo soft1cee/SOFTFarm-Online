@@ -148,6 +148,8 @@ export class FarmScene extends Phaser.Scene {
   private cloudActionBusy=false;
   private farmReady = false;
   private farmLoading = false;
+  private farmBootAbort?:AbortController;
+  private firstFarmPending=false;
   private openToolDropdown: Tool|null = null;
   private selectedFeedKind:AnimalKind='chicken';
   private touchPointers = new Map<number,TouchDirection>();
@@ -946,7 +948,7 @@ export class FarmScene extends Phaser.Scene {
     this.input.on('wheel',(_p:unknown,_o:unknown,_dx:number,dy:number)=>this.cameras.main.setZoom(Phaser.Math.Clamp(this.cameras.main.zoom-dy*.001,this.minimumZoom(),1.8)));
     const retry=document.querySelector<HTMLButtonElement>('#farm-load-retry')!;
     retry.onclick=()=>void this.initializeFarm();
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{retry.onclick=null;document.querySelector<HTMLElement>('#farm-load-status')!.hidden=true;});
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{retry.onclick=null;this.farmBootAbort?.abort();document.querySelector<HTMLElement>('#farm-load-status')!.hidden=true;});
     void this.initializeFarm();
   }
 
@@ -956,30 +958,50 @@ export class FarmScene extends Phaser.Scene {
     this.farmLoading=true;
     const status=document.querySelector<HTMLElement>('#farm-load-status')!,message=document.querySelector<HTMLElement>('#farm-load-message')!,retry=document.querySelector<HTMLButtonElement>('#farm-load-retry')!;
     status.hidden=false;retry.hidden=true;message.textContent='กำลังโหลดฟาร์มของคุณ…';
-    let timeout:number|undefined;
+    const boot=new AbortController();this.farmBootAbort=boot;
+    const deadline=<T>(request:Promise<T>,controller?:AbortController):Promise<T>=>{
+      let timer:number|undefined;
+      return Promise.race([request,new Promise<never>((_,reject)=>{
+        timer=window.setTimeout(()=>{controller?.abort();reject(Error('การเชื่อมต่อใช้เวลานานเกินไป'));},15000);
+      })]).finally(()=>window.clearTimeout(timer));
+    };
+    let saved:FarmSnapshot|null;
     try{
-      const saved=await Promise.race([this.repository.load(),new Promise<never>((_,reject)=>{
-        timeout=window.setTimeout(()=>reject(new Error('การเชื่อมต่อใช้เวลานานเกินไป')),15000);
-      })]);
-      if(timeout!==undefined)window.clearTimeout(timeout);
+      saved=await deadline(this.repository.load());
+      if(boot.signal.aborted||!this.socialAlive)return;
       if(saved){this.restore(saved);this.authStatus.textContent='โหลดฟาร์มที่บันทึกไว้แล้ว';}
-      else{await this.repository.save(this.snapshot());this.authStatus.textContent='สร้างฟาร์มใหม่และบันทึกแล้ว';}
+      else{
+        this.firstFarmPending=true;
+        message.textContent='กำลังสร้างฟาร์มใหม่ของคุณ…';
+        // The first-world source is server-side insert-only; a duplicate/lost
+        // reply can never overwrite a farm already created by another tab.
+        const creation=new AbortController();boot.signal.addEventListener('abort',()=>creation.abort(),{once:true});
+        await deadline(this.repository.save(this.snapshot(),'initial-farm',creation.signal),creation);
+        if(boot.signal.aborted||!this.socialAlive)return;
+        const canonical=await deadline(this.repository.load());
+        if(boot.signal.aborted||!this.socialAlive)return;
+        if(!canonical)throw Error('ยังไม่ได้รับการยืนยันฟาร์มใหม่');
+        this.restore(canonical);
+        this.authStatus.textContent='สร้างฟาร์มใหม่และบันทึกแล้ว';
+      }
       this.farmReady=true;
       this.initSeedGift();
-      if(this.accountId)initFarmTutorial(this.accountId,!saved,tool=>this.tutorialPlotGuide(tool));
-      else void supabase.auth.getSession().then(({data})=>{if(this.farmReady&&this.sys.isActive()&&data.session)initFarmTutorial(data.session.user.id,!saved,tool=>this.tutorialPlotGuide(tool));}).catch(()=>{});
+      if(this.accountId)initFarmTutorial(this.accountId,this.firstFarmPending||!saved,tool=>this.tutorialPlotGuide(tool));
+      else void supabase.auth.getSession().then(({data})=>{if(this.farmReady&&this.sys.isActive()&&data.session)initFarmTutorial(data.session.user.id,this.firstFarmPending||!saved,tool=>this.tutorialPlotGuide(tool));}).catch(()=>{});
       void this.loadOutfit().catch(console.error);
       status.hidden=true;
       const room=await this.repository.ownRoom().then(value=>{this.coopRoomKnown=true;return value;}).catch(()=>{this.coopRoomKnown=false;return null;});
+      if(boot.signal.aborted||!this.socialAlive)return;
       if(room&&!this.coopOwner)await this.connectCoop(room,false);
       else void this.refreshPlotQuota();
       this.syncCoopUi();
       this.scheduleAutoSave();
     }catch(error){
+      if(boot.signal.aborted||!this.socialAlive)return;
       this.authStatus.textContent=error instanceof Error?`โหลดฟาร์มไม่สำเร็จ · ${error.message}`:'โหลดฟาร์มไม่สำเร็จ';
       if(!this.farmReady){status.hidden=false;message.textContent='โหลดฟาร์มไม่สำเร็จ ข้อมูลเดิมยังไม่ถูกเขียนทับ';retry.hidden=false;}
       // Keep the default state from being written over a real save if loading failed.
-    }finally{if(timeout!==undefined)window.clearTimeout(timeout);this.farmLoading=false;}
+    }finally{if(this.farmBootAbort===boot){this.farmBootAbort=undefined;this.farmLoading=false;}}
   }
 
   private resizeCamera(size:Phaser.Structs.Size):void {

@@ -33,35 +33,61 @@ const welcomeHint=document.querySelector<HTMLElement>('.hint')!;
 
 let adminReady = false;
 let routingAuth = false;
+let authenticating = false;
+let authGeneration = 0;
+let authUserId: string|undefined;
+let preloadFailed=false;
+function withEntryDeadline<T>(task:Promise<T>,ms=20000):Promise<T>{
+  let timer:number|undefined;
+  return Promise.race([task,new Promise<never>((_,reject)=>{timer=window.setTimeout(()=>reject(Error('การเชื่อมต่อใช้เวลานานเกินไป')),ms);})]).finally(()=>window.clearTimeout(timer));
+}
+const retryEntry=document.querySelector<HTMLButtonElement>('#login-retry')!;
+function resetEntryButtons():void {
+  loginButton.disabled=false;signupButton.disabled=false;
+}
+function showEntryFailure(error:unknown,generation:number):void{
+  if(generation!==authGeneration)return;
+  gate.classList.remove('is-leaving');
+  gate.hidden=false;
+  gateStatus.textContent='เข้าสู่ระบบแล้ว แต่ยังเปิดเกมไม่สำเร็จ กรุณาลองอีกครั้ง';
+  retryEntry.hidden=false;
+  resetEntryButtons();
+  console.error('Game entry failed',error);
+}
 
-async function enterGame(): Promise<void> {
+async function enterGame(generation:number): Promise<void> {
   if (enteringGame || gameReady || adminReady) return;
   enteringGame = true;
   gateStatus.textContent = 'กำลังเปิดฟาร์ม…';
   loginButton.disabled = true;
   signupButton.disabled = true;
-  gate.classList.add('is-leaving');
+  retryEntry.hidden=true;
   try {
-    runtime ??= await import('./startGame');
+    // Keep the status readable while the first (cold-cache) game bundle loads.
+    runtime ??= await withEntryDeadline(import('./startGame'));
+    if(generation!==authGeneration)return;
     runtime.startGame();
+    gate.classList.add('is-leaving');
     gameRoot.classList.remove('game-fade-in');
     void gameRoot.offsetWidth;
     gameRoot.classList.add('game-fade-in');
     document.body.classList.add('game-ready');
     gameReady = true;
     window.setTimeout(() => {
-      if(!gameReady)return;
+      if(!gameReady||generation!==authGeneration)return;
       gate.hidden = true;
       gate.classList.remove('is-leaving');
       welcomeHint.hidden=false;
       welcomeTimer=window.setTimeout(()=>{welcomeHint.hidden=true;},10000);
     },520);
   } catch (error) {
-    enteringGame = false;
-    gate.classList.remove('is-leaving');
-    loginButton.disabled = false;
-    signupButton.disabled = false;
-    gateStatus.textContent = error instanceof Error ? error.message : 'เปิดเกมไม่สำเร็จ ลองอีกครั้ง';
+    if(generation===authGeneration){
+      enteringGame=false;
+      runtime?.stopGame();
+      showEntryFailure(error,generation);
+    }
+  } finally {
+    if(generation===authGeneration&&!gameReady)enteringGame=false;
   }
 }
 
@@ -73,28 +99,50 @@ async function showDashboard():Promise<void>{
 }
 
 async function routeSignedInUser():Promise<void>{
-  if(routingAuth||gameReady||enteringGame||adminReady)return;routingAuth=true;
-  try{const {repository}=await authService;if(await repository.isCurrentUserAdmin())await showDashboard();else await enterGame();}
-  catch(error){gateStatus.textContent=error instanceof Error?error.message:'ตรวจสอบสิทธิ์บัญชีไม่สำเร็จ';loginButton.disabled=false;signupButton.disabled=false;}
-  finally{routingAuth=false;}
+  if(routingAuth||gameReady||enteringGame||adminReady||!authUserId)return;
+  routingAuth=true;const generation=authGeneration;
+  retryEntry.hidden=true;loginButton.disabled=true;signupButton.disabled=true;
+  gateStatus.textContent='กำลังตรวจสอบบัญชี…';
+  try{
+    const {repository}=await authService;
+    const admin=await withEntryDeadline(repository.isCurrentUserAdmin());
+    if(generation!==authGeneration)return;
+    if(admin)await showDashboard();else await enterGame(generation);
+  }catch(error){showEntryFailure(error,generation);}
+  finally{if(generation===authGeneration)routingAuth=false;}
 }
 
 async function authenticate(mode: 'login' | 'signup'): Promise<void> {
+  if(authenticating||routingAuth||enteringGame||gameReady||adminReady)return;
+  authenticating=true;
   loginButton.disabled = true;
   signupButton.disabled = true;
+  retryEntry.hidden=true;
   try {
     const { repository, supabase } = await authService;
     if (!supabase) throw new Error('ยังไม่ได้ตั้งค่า Supabase สำหรับ Login');
-    gateStatus.textContent = mode === 'login' ? 'กำลังตรวจสอบบัญชี…' : 'กำลังสร้างบัญชี…';
-    if (mode === 'signup') await repository.signUp(username.value, password.value);
-    await repository.signIn(username.value, password.value);
+    gateStatus.textContent = mode === 'login' ? 'กำลังเข้าสู่ระบบ…' : 'กำลังสมัครสมาชิก…';
+    const signedUpSession=mode==='signup' ? await repository.signUp(username.value,password.value):false;
+    if(!signedUpSession)await repository.signIn(username.value,password.value);
+    const {data:{session},error}=await supabase.auth.getSession();
+    if(error||!session)throw Error('เข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่');
+    if(authUserId!==session.user.id){authUserId=session.user.id;++authGeneration;}
+    authenticating=false;
     await routeSignedInUser();
   } catch (error) {
     gateStatus.textContent = error instanceof Error ? error.message : 'เข้าสู่ระบบไม่สำเร็จ';
-    loginButton.disabled = false;
-    signupButton.disabled = false;
-  }
+    resetEntryButtons();
+  } finally {authenticating=false;}
 }
+retryEntry.onclick=()=>void routeSignedInUser();
+// Vite's stale hashed chunk can no longer be fetched after deployment. A normal
+// retry works for account/network errors, but failed dynamic module imports are
+// cached by the document. Offer an explicit same-location refresh only then.
+window.addEventListener('vite:preloadError',()=>{
+  preloadFailed=true;
+  retryEntry.textContent='โหลดเกมเวอร์ชันล่าสุด';
+  retryEntry.onclick=()=>window.location.reload();
+});
 
 form.addEventListener('submit', event => {
   event.preventDefault();
@@ -109,7 +157,7 @@ function returnToLogin(): void {
   window.clearTimeout(welcomeTimer);
   welcomeHint.hidden=true;
   if(gameReady)runtime?.stopGame();
-  if(!gameReady&&!adminReady)return;
+  ++authGeneration;authUserId=undefined;routingAuth=false;authenticating=false;retryEntry.hidden=true;
   gameReady = false;
   adminReady=false;
   enteringGame = false;
@@ -189,13 +237,17 @@ void authService.then(({ supabase }) => {
       if(session)startOnlinePresence(removalClient,session.user.id);
       else void stopOnlinePresence(false);
     },0);
-    if (event === 'SIGNED_OUT') returnToLogin();
-    else if (session && !gameReady && !enteringGame && !adminReady) void routeSignedInUser();
+    if(event==='SIGNED_OUT'){returnToLogin();return;}
+    if(session){
+      if(authUserId!==session.user.id){authUserId=session.user.id;++authGeneration;}
+      // Do not start authenticated network work inside GoTrue's callback/lock.
+      if(!authenticating)window.setTimeout(()=>void routeSignedInUser(),0);
+    }
   });
   void supabase.auth.getSession().then(({ data, error }) => {
     if (error) gateStatus.textContent = 'ตรวจสอบ Session ไม่สำเร็จ · ลอง Login อีกครั้ง';
-    else if (data.session) {startOnlinePresence(removalClient,data.session.user.id);void routeSignedInUser();}
-    else if (!enteringGame) gateStatus.textContent = 'เข้าสู่ระบบเพื่อเริ่มเล่นฟาร์ม';
+    else if (data.session) {startOnlinePresence(removalClient,data.session.user.id);if(authUserId!==data.session.user.id){authUserId=data.session.user.id;++authGeneration;}if(!authenticating)void routeSignedInUser();}
+    else if (!enteringGame&&!routingAuth&&!authenticating&&!authUserId) gateStatus.textContent = 'เข้าสู่ระบบเพื่อเริ่มเล่นฟาร์ม';
   }).catch(() => {
     if (!enteringGame) gateStatus.textContent = 'ตรวจสอบ Session ไม่สำเร็จ · เข้าสู่ระบบเพื่อเริ่มเล่น';
   });
@@ -208,6 +260,7 @@ void authService.then(({ supabase }) => {
   gateStatus.textContent = error instanceof Error ? error.message : 'โหลดระบบ Login ไม่สำเร็จ';
   loginButton.disabled = true;
   signupButton.disabled = true;
+  if(preloadFailed)retryEntry.hidden=false;
 });
 
 const cropHost=document.querySelector<HTMLElement>('#admin-crops')!;
