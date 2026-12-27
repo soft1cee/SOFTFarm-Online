@@ -1,3 +1,4 @@
+import { fashionNames } from '../simulation/fashionEffects';
 import { CROPS } from '../simulation/farming';
 import type { AdminPlayer, FarmRepository } from '../services/farmRepository';
 import './dashboard.css';
@@ -104,7 +105,7 @@ export function setupAdminDashboard(repository:FarmRepository):void {
     editor.querySelector<HTMLElement>('h2')!.focus();editor.scrollIntoView({block:'nearest',behavior:'smooth'});
     const select=editor.querySelector('select')!;
     const items=[...CROPS.flatMap(c=>[...Array.from({length:5},(_,i)=>['seed:'+c.id+'-lv'+(i+1),c.name+' เมล็ด Lv.'+(i+1)]),['item:'+c.id,c.name],['item:crop-thief-'+c.id,'ที่ขโมย'+c.name]]),
-      ...[['fish-carp','ปลาตะเพียน'],['fish-snakehead','ปลาช่อน'],['fish-tilapia','ปลาทับทิม'],['wooden-rod','เบ็ดตกปลาไม้'],['fishing-bait','เหยื่อตกปลา'],['shop-coupon','บัตรส่วนลด 10%'],['wing01','Wing01'],['wing02','Wing02'],['santa-hat','Santa hat'],['egg','ไข่'],['bacon','เบคอน'],['milk','นมวัว'],['chicken-feed','อาหารไก่'],['pig-feed','อาหารหมู'],['cow-feed','อาหารวัว']].map(([id,label])=>['item:'+id,label!]),
+      ...[['fish-carp','ปลาตะเพียน'],['fish-snakehead','ปลาช่อน'],['fish-tilapia','ปลาทับทิม'],['wooden-rod','เบ็ดตกปลาไม้'],['fishing-bait','เหยื่อตกปลา'],['shop-coupon','บัตรส่วนลด 10%'],...Object.entries(fashionNames),['santa-hat','Santa hat'],['egg','ไข่'],['bacon','เบคอน'],['milk','นมวัว'],['chicken-feed','อาหารไก่'],['pig-feed','อาหารหมู'],['cow-feed','อาหารวัว']].map(([id,label])=>['item:'+id,label!]),
       ...[['stone','จอบหิน'],['iron','จอบเหล็ก'],['diamond','จอบเพชร']].map(([id,label])=>['hoe:'+id,label!])];
     for(const [prefix,label] of [['seed:','เมล็ด'],['hoe:','จอบ'],['item:','ผลผลิต / ไอเทม']]){const group=document.createElement('optgroup');group.label=label!;for(const [id,name] of items.filter(([id])=>id?.startsWith(prefix!))){const option=document.createElement('option');option.value=id!;option.textContent=name!;group.append(option);}select.append(group);}
     const run=async(fn:()=>Promise<unknown>)=>{const buttons=[...editor.querySelectorAll<HTMLButtonElement>('button')],result=editor.querySelector<HTMLElement>('.admin-editor-feedback')!;buttons.forEach(b=>b.disabled=true);result.textContent='กำลังบันทึก…';try{await fn();announce('บันทึกข้อมูลผู้เล่นแล้ว');if(selected===p.id)resetEditor();if(activePage==='players'&&!root.hidden)await refresh();}catch(error){result.textContent=String((error as {message?:string}).message??error);result.className='admin-editor-feedback is-error';}finally{buttons.forEach(b=>b.disabled=false);}};

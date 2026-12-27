@@ -1,0 +1,55 @@
+// Embedded PostgreSQL: execute the actual catalog patch over existing save/item functions.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+const {PGlite}=await import(process.env.PGLITE_MODULE??'@electric-sql/pglite');
+const db=new PGlite();
+const player='11111111-1111-4111-8111-111111111111',admin='22222222-2222-4222-8222-222222222222';
+const read=name=>fs.readFile(new URL('../supabase/migrations/'+name,import.meta.url),'utf8');
+await db.exec(`
+create role anon;create role authenticated;
+create schema auth; create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+create table public.profiles(id uuid primary key,is_admin boolean not null);
+create table public.farms(owner_id uuid primary key,snapshot jsonb not null,updated_at timestamptz default now());
+create table public.coop_rooms(owner_id uuid primary key);
+grant select on public.farms to authenticated;
+`);
+const base=await read('20261224000300_admin_and_crop_thieves.sql');
+const fn=(name,next)=>base.slice(base.indexOf('create or replace function public.'+name),base.indexOf(next,base.indexOf('create or replace function public.'+name)));
+await db.exec(fn('save_game_farm','create or replace function public.coop_act'));
+await db.exec(fn('require_farm_admin','create or replace function public.admin_farm_dashboard'));
+await db.exec(fn('admin_farm_item','grant execute on function public.admin_farm_item')+'grant execute on function public.admin_farm_item(uuid,text,integer) to authenticated;');
+for(const name of ['20261225001800_wing01.sql','20261225001900_wing02.sql','20261225002800_santa_hat.sql'])await db.exec(await read(name));
+await db.query('insert into profiles values($1,false),($2,true)',[player,admin]);
+const before={version:1,gold:425,harvestInventory:{turnip:5,wing01:1,wing02:2,'santa-hat':1},seedInventory:{'turnip-lv1':3},plots:[]};
+await db.query('insert into farms(owner_id,snapshot) values($1,$2)',[player,JSON.stringify(before)]);
+const state=async()=>(await db.query('select snapshot from farms where owner_id=$1',[player])).rows[0].snapshot;
+await db.exec(await read('20261227170000_cosmetic_catalog.sql'));
+assert.deepEqual(await state(),before,'migration never rewrites player rows');
+const context=async(id,role='authenticated')=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[id]);await db.exec('set role '+role);};
+const save=async(s)=>db.query("select public.save_game_farm($1,'player')",[JSON.stringify(s)]);
+const item=async(id,q)=>db.query('select public.admin_farm_item($1,$2,$3)',[player,'item:'+id,q]);
+const ids=['firefly-aura','sakura-wings','star-halo'];
+await context(player);
+await assert.rejects(item(ids[0],1),/Admin required/);
+await save({...before,equippedWing:ids[0],harvestInventory:{...before.harvestInventory,...Object.fromEntries(ids.map(id=>[id,100]))}});
+let row=await state();
+for(const id of ids)assert.equal(row.harvestInventory[id],0);
+assert.equal(row.equippedWing,null);
+assert.equal(row.harvestInventory.wing01,1);assert.equal(row.harvestInventory.wing02,2);assert.equal(row.harvestInventory['santa-hat'],1);
+console.log('PASS: forged grants/equip denied, legacy cosmetic counts preserved');
+await context(admin);
+for(const id of ids)await item(id,1);
+await context(player);
+for(const id of ids){
+  row=await state();await save({...row,equippedWing:id,harvestInventory:{turnip:5}});
+  row=await state();assert.equal(row.equippedWing,id);
+  for(const owned of ids)assert.equal(row.harvestInventory[owned],1);
+}
+assert.equal(row.gold,425);assert.equal(row.harvestInventory.turnip,5);
+assert.deepEqual(row.seedInventory,before.seedInventory);
+await context(admin);await item('star-halo',0);
+await context(player);row=await state();await save({...row,equippedWing:'star-halo'});
+row=await state();assert.equal(row.equippedWing,null);assert.equal(row.harvestInventory['star-halo'],0);
+await context('', 'anon');await assert.rejects(item(ids[0],1),/permission denied/);
+await db.exec('reset role');await db.close();
+console.log('PASS: controlled admin catalog, save preserves counts, valid equip and revoked ownership, no economy changes');

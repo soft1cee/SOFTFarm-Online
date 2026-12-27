@@ -1,3 +1,4 @@
+import type { FashionEffectId } from '../simulation/fashionEffects';
 import { supabase } from './supabase';
 import type { HarvestIntent } from '../simulation/harvestInput';
 import type { PlotQuota } from '../simulation/farming';
@@ -14,7 +15,7 @@ export interface FarmSnapshot {
   santaHatEquipped?: boolean;
   fishingReadyAt?:number|null;
   discountUntil?:number|null;
-  equippedWing?: 'wing01'|'wing02'|null;
+  equippedWing?: FashionEffectId|null;
   resetToken?:string; plotRevision?:number; adminRevision?:number; harvestRevision?:number; bulkPurchaseRevision?:number; adminItem?:string; saveSource?:string; version: 1; houseLevel?:number; gold: number; level: number; exp: number; seeds: number; turnips: number; seedInventory?: Record<string,number>; harvestInventory?: Record<string,number>; selectedSeedId?: string; selectedFeedKind?:AnimalKind; activeTool?: Tool; hoeId?: 'stone'|'iron'|'diamond'; hoeUses?: number; hoeInventory?: Array<'stone'|'iron'|'diamond'>; hoeCharges?: Partial<Record<'stone'|'iron'|'diamond',number>>; animalZoneUnlocked?: boolean; animalZonesUnlocked?:Partial<Record<AnimalKind,boolean>>; animalPenPurchasedAt?:Partial<Record<AnimalKind,string>>; player: { x:number; y:number }; animals: Animal[]; queue: Order[]; plots: Array<{ col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: string | null; cropLevel?: number|null; plantedBy?:string; tilledBy?:string; growthRate?:number }> }
 export interface AdminPlayer {id:string;username:string;staff?:boolean;created_at:string;banned_until:string|null;snapshot:Partial<FarmSnapshot>}
 export interface AdminOverview {total:number;gold:number;levelled:number;days:Array<{day:string;count:number}>;players:AdminPlayer[]}
