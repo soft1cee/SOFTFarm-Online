@@ -37,6 +37,7 @@ import { AdaptiveCheck, DirtyBatch } from '../services/networkPolicy';
 import { normalizeFarmSnapshot } from '../services/normalizeFarm';
 import { toolSlots, hasThief, toolChoices, visibleTools } from '../ui/toolSlots';
 import { initFarmTutorial, recordTutorialAction, destroyFarmTutorial } from '../ui/farmTutorial';
+import { SeedGiftUi } from '../ui/seedGift';
 import { setupAccountTabs } from '../ui/accountTabs';
 import '../ui/touchLayout.css';
 
@@ -52,7 +53,7 @@ export class FarmScene extends Phaser.Scene {
 
   private async trySantaDraw(now:number):Promise<void> {
     const round=Math.floor(now/1_800_000);
-    if(!supabase||!this.farmReady||this.staffVisit||this.staffWalkTransition||this.santaDrawBusy||this.coopActBusy||this.fishingBusy||this.bulkPurchaseBusy||this.penPurchaseBusy||this.harvestInFlight
+    if(this.seedGiftPreparing||!supabase||!this.farmReady||this.staffVisit||this.staffWalkTransition||this.santaDrawBusy||this.coopActBusy||this.fishingBusy||this.bulkPurchaseBusy||this.penPurchaseBusy||this.harvestInFlight
       ||now<this.nextSantaDraw||round===this.santaDrawRound||!winterPhase(now))return;
     this.santaDrawBusy=true;
     let ownsActionLock=false;
@@ -119,6 +120,10 @@ export class FarmScene extends Phaser.Scene {
   private selfGrantSelection='';
   private bulkPurchaseInFlight=false;
   private bulkPurchaseRevision=0;
+  private seedGiftRevision=0;
+  private seedGiftUi?:SeedGiftUi;
+  private seedGiftLocked=false;
+  private seedGiftPreparing=false;
   private penPurchaseBusy=false;
   private penPurchaseInFlight=false;
   private farmSaveConflict=false;
@@ -252,7 +257,7 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private async doFishing(action:'cast'|'reel'|'rod'|'bait'|'coupon'):Promise<void>{
-    if(!supabase||!this.farmReady||this.staffVisit||this.staffWalkTransition||this.observingId||this.fishingBusy||this.coopActBusy)return;
+    if(this.seedGiftPreparing||!supabase||!this.farmReady||this.staffVisit||this.staffWalkTransition||this.observingId||this.fishingBusy||this.coopActBusy)return;
     this.fishingBusy=true;
     let ownsActionLock=false;
     try{
@@ -849,9 +854,9 @@ export class FarmScene extends Phaser.Scene {
         if(tool)this.selectTool(tool);
       });
     }
-    this.input.mouse?.disableContextMenu();
+    // Context menu remains native except when opening a validated co-op peer gift.
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      if(pointer.rightButtonDown()||this.isGameMenuOpen())return;
+      if(this.seedGiftPreparing||this.seedGiftLocked||pointer.rightButtonDown()||this.isGameMenuOpen())return;
       const p=this.cameras.main.getWorldPoint(pointer.x,pointer.y);
       if(this.staff){
         const target=this.staffTargetAt(p.x,p.y);
@@ -950,6 +955,7 @@ export class FarmScene extends Phaser.Scene {
       if(saved){this.restore(saved);this.authStatus.textContent='โหลดฟาร์มที่บันทึกไว้แล้ว';}
       else{await this.repository.save(this.snapshot());this.authStatus.textContent='สร้างฟาร์มใหม่และบันทึกแล้ว';}
       this.farmReady=true;
+      this.initSeedGift();
       if(this.accountId)initFarmTutorial(this.accountId,!saved,tool=>this.tutorialPlotGuide(tool));
       else void supabase.auth.getSession().then(({data})=>{if(this.farmReady&&this.sys.isActive()&&data.session)initFarmTutorial(data.session.user.id,!saved,tool=>this.tutorialPlotGuide(tool));}).catch(()=>{});
       void this.loadOutfit().catch(console.error);
@@ -1216,6 +1222,7 @@ export class FarmScene extends Phaser.Scene {
       catch(error){
         this.saveDirty=true;
         const message=String((error as Error).message??error);
+        if(message.includes('Seed gift update pending')){this.requireFreshFarmState('ข้อมูลส่งเมล็ดบนเซิร์ฟเวอร์เปลี่ยนแล้ว กรุณาโหลดเกมใหม่');return;}
         if(message.includes('Pen state changed')){
           this.requireFreshFarmState();return;
         }
@@ -1305,7 +1312,7 @@ export class FarmScene extends Phaser.Scene {
     return error instanceof Error?error.message:'ดำเนินการไม่สำเร็จ กรุณาลองใหม่';
   }
   private bindCoop():void {
-    const blockDuringAction=(event:MouseEvent):void=>{if(this.coopActBusy&&event.target instanceof HTMLElement&&event.target.closest('#shop-panel,#account-modal,#farm-actions,.tools')){event.preventDefault();event.stopImmediatePropagation();}};
+    const blockDuringAction=(event:MouseEvent):void=>{if((this.coopActBusy||this.seedGiftPreparing)&&event.target instanceof HTMLElement&&event.target.closest('#shop-panel,#account-modal,#farm-actions,.tools')){event.preventDefault();event.stopImmediatePropagation();}};
     document.addEventListener('click',blockDuringAction,true);
 
 
@@ -1400,6 +1407,7 @@ export class FarmScene extends Phaser.Scene {
         for(const tile of payload.tiles.slice(0,HARVEST_BATCH_SIZE))
           if(tile&&Number.isInteger(tile.col)&&Number.isInteger(tile.row)&&this.isCropTile(tile.col,tile.row))this.playToolFx('harvest',tile.col,tile.row);
       })
+      .on('broadcast',{event:'seed-gift'},({payload})=>{if(this.coopChannel===channel)void this.seedGiftUi?.receiveEvent(payload);})
       .on('broadcast',{event:'chat'},({payload})=>{
         if(this.coopChannel!==channel||typeof payload?.id!=='string'||payload.id===this.coopId)return;
         const sprite=this.peers.get(payload.id);
@@ -1456,6 +1464,77 @@ export class FarmScene extends Phaser.Scene {
     if(guest)this.coopHeartbeat=window.setInterval(()=>{void (async()=>{const {error}=await supabase!.rpc('coop_join',{target:id});if(error&&this.coopGuest&&/Room closed|Friends only|Room full/.test(error.message))await this.leaveCoop();})().catch(console.error);},10000);
     void this.refreshPlotQuota();
   }
+  private giftContext(){
+    return this.farmReady&&!this.staff&&!this.staffVisit&&!this.observingId&&!this.staffWalkTransition&&this.coopOwner&&this.coopChannel&&this.coopId
+      ?{room:this.coopOwner,me:this.coopId}:null;
+  }
+  private giftPeerName(id:string):string|null{
+    const channel=this.coopChannel;
+    if(!this.giftContext()||!channel||!this.hasCoopPresence(channel,id)||!this.peers.get(id)?.visible)return null;
+    return this.peerLabels.get(id)?.text??null;
+  }
+  private giftPeerAt(x:number,y:number):string|null{
+    if(!this.giftContext()||this.isGameMenuOpen()||this.seedGiftPreparing||this.seedGiftLocked)return null;
+    const canvas=this.game.canvas,rect=canvas.getBoundingClientRect();
+    const p=this.cameras.main.getWorldPoint((x-rect.left)*this.scale.gameSize.width/rect.width,(y-rect.top)*this.scale.gameSize.height/rect.height);
+    const peers=[...this.peers].filter(([id,sprite])=>this.giftPeerName(id)&&sprite.getBounds().contains(p.x,p.y));
+    return peers.sort((a,b)=>b[1].depth-a[1].depth)[0]?.[0]??null;
+  }
+  private async acquireSeedGift(){
+    if(!this.giftContext()||this.seedGiftLocked||this.seedGiftPreparing||this.coopActBusy||this.fishingBusy||this.bulkPurchaseBusy||this.penPurchaseBusy||this.santaDrawBusy||this.housePanelBusy||this.cloudActionBusy||this.coopUiBusy||this.harvestInFlight||this.cropQueue.length||this.drainingCrops||this.isGameMenuOpen())throw Error('รายการก่อนหน้ายังไม่เสร็จ');
+    this.seedGiftPreparing=true;this.cropDrag=null;
+    try{
+      await this.flushAutoSave();
+      if(!this.giftContext()||this.saveDirty||this.savePromise||this.coopActBusy||this.fishingBusy||this.santaDrawBusy||this.bulkPurchaseBusy||this.penPurchaseBusy||this.cropQueue.length||this.drainingCrops)throw Error('บันทึกฟาร์มไม่สำเร็จ');
+      this.seedGiftLocked=true;this.coopActBusy=true;
+      return {p_revision:this.adminRevision,p_gift_revision:this.seedGiftRevision,p_reset:this.resetToken??null};
+    }finally{this.seedGiftPreparing=false;}
+  }
+  private releaseSeedGift(){
+    if(!this.seedGiftLocked)return;
+    this.seedGiftLocked=false;this.coopActBusy=false;
+    if(this.farmReady)this.scheduleAutoSave(1200);
+  }
+  private reconcileSeedGift(snapshot:FarmSnapshot):boolean{
+    const gift=snapshot.seedGiftRevision??0,revision=snapshot.adminRevision??0;
+    if(gift===this.seedGiftRevision&&revision<=this.adminRevision)return true;
+    if(!this.seedGiftLocked||this.saveDirty||this.savePromise||snapshot.resetToken!==this.resetToken||
+      gift!==this.seedGiftRevision+1||revision!==this.adminRevision+1||!snapshot.seedInventory)return false;
+    this.farm.inventory.seeds={...snapshot.seedInventory};this.seedGiftRevision=gift;this.adminRevision=revision;
+    this.farm.message='อัปเดตเมล็ดจากเซิร์ฟเวอร์แล้ว';this.refreshHud();
+    if(this.activePanel==='inventory')this.openPanel('inventory');
+    return true;
+  }
+  private initSeedGift(){
+    if(this.seedGiftUi||!supabase)return;
+    this.seedGiftUi=new SeedGiftUi({
+      context:()=>this.giftContext(),peer:id=>this.giftPeerName(id),
+      seeds:()=>this.farm.seedVariants().map(s=>({id:s.id,name:cropName(s.cropId)+' Lv.'+s.level,count:this.farm.seedCount(s.id)})),
+      acquire:()=>this.acquireSeedGift(),release:()=>this.releaseSeedGift(),reconcile:s=>this.reconcileSeedGift(s),
+      uncertain:()=>this.requireFreshFarmState('ยังยืนยันการส่งเมล็ดไม่ได้ กรุณาโหลดเกมใหม่เพื่อดูข้อมูลจริง'),
+      broadcast:event=>{void this.coopChannel?.send({type:'broadcast',event:'seed-gift',payload:event});}
+    });
+    const canvas=this.game.canvas,controller=new AbortController(),signal=controller.signal;
+    let touch:{id:number;x:number;y:number;peer:string;timer:number}|null=null;
+    const cancelTouch=()=>{if(touch)window.clearTimeout(touch.timer);touch=null;};
+    canvas.addEventListener('contextmenu',event=>{
+      const id=this.giftPeerAt(event.clientX,event.clientY);if(!id)return;
+      event.preventDefault();event.stopImmediatePropagation();this.seedGiftUi?.open(id);
+    },{capture:true,signal});
+    canvas.addEventListener('pointerdown',event=>{
+      if(event.pointerType!=='touch')return;
+      const id=this.giftPeerAt(event.clientX,event.clientY);if(!id)return;
+      event.preventDefault();event.stopImmediatePropagation();cancelTouch();
+      touch={id:event.pointerId,x:event.clientX,y:event.clientY,peer:id,timer:window.setTimeout(()=>{
+        if(!touch)return;const peer=touch.peer;touch=null;if(this.giftPeerName(peer))this.seedGiftUi?.open(peer);
+      },550)};
+    },{capture:true,signal});
+    canvas.addEventListener('pointermove',event=>{if(touch&&event.pointerId===touch.id&&Math.hypot(event.clientX-touch.x,event.clientY-touch.y)>12)cancelTouch();},{capture:true,signal});
+    for(const event of ['pointerup','pointercancel','pointerleave'] as const)canvas.addEventListener(event,cancelTouch,{capture:true,signal});
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{controller.abort();cancelTouch();this.seedGiftUi?.destroy();this.seedGiftUi=undefined;});
+  }
+
+
   private hasCoopPresence(channel:NonNullable<typeof this.coopChannel>,id:string):boolean {
     return Object.values(channel.presenceState<{playerId?:string}>()).some(sessions=>sessions.some(session=>session.playerId===id));
   }
@@ -1591,7 +1670,7 @@ export class FarmScene extends Phaser.Scene {
     }catch{if(this.socialAlive&&this.isFriendsTabOpen())list.textContent='โหลดรายชื่อไม่สำเร็จ กดอัปเดตเพื่อลองใหม่';}
     finally{this.friendRefreshRunning=false;if(this.socialAlive){refresh.disabled=false;refresh.textContent='⟳ อัปเดต';if(this.friendRefreshAgain){this.friendRefreshAgain=false;this.queueFriendRefresh();}}}
   }
-  private snapshot():FarmSnapshot {return {version:1,plotRevision:this.mapRevision,santaHatEquipped:this.santaHatEquipped,wingEquipped:this.equippedWing==='wing01',equippedWing:this.equippedWing,resetToken:this.resetToken,adminRevision:this.adminRevision,bulkPurchaseRevision:this.bulkPurchaseRevision,houseLevel:this.houseLevel,gold:this.management.gold,level:this.management.level,exp:this.management.exp,seeds:this.farm.seedCount('turnip-lv1'),turnips:this.farm.productCount('turnip'),seedInventory:{...this.farm.inventory.seeds},harvestInventory:{...this.farm.inventory.harvest},selectedSeedId:this.farm.selectedSeedId,selectedFeedKind:this.selectedFeedKind,activeTool:this.farm.activeTool,hoeId:this.farm.hoeId,hoeUses:this.farm.hoeUses,hoeInventory:[...this.farm.hoeInventory],hoeCharges:{...this.farm.hoeCharges},animalZoneUnlocked:this.management.animalZoneUnlocked,animalZonesUnlocked:{...this.management.animalZonesUnlocked},player:{...this.position},animals:this.management.animals.map(a=>({...a})),queue:this.management.queue.map(o=>({...o})),plots:[...this.farm.plots.values()].map(plot=>({...plot}))};}
+  private snapshot():FarmSnapshot {return {version:1,plotRevision:this.mapRevision,santaHatEquipped:this.santaHatEquipped,wingEquipped:this.equippedWing==='wing01',equippedWing:this.equippedWing,resetToken:this.resetToken,adminRevision:this.adminRevision,bulkPurchaseRevision:this.bulkPurchaseRevision,seedGiftRevision:this.seedGiftRevision,houseLevel:this.houseLevel,gold:this.management.gold,level:this.management.level,exp:this.management.exp,seeds:this.farm.seedCount('turnip-lv1'),turnips:this.farm.productCount('turnip'),seedInventory:{...this.farm.inventory.seeds},harvestInventory:{...this.farm.inventory.harvest},selectedSeedId:this.farm.selectedSeedId,selectedFeedKind:this.selectedFeedKind,activeTool:this.farm.activeTool,hoeId:this.farm.hoeId,hoeUses:this.farm.hoeUses,hoeInventory:[...this.farm.hoeInventory],hoeCharges:{...this.farm.hoeCharges},animalZoneUnlocked:this.management.animalZoneUnlocked,animalZonesUnlocked:{...this.management.animalZonesUnlocked},player:{...this.position},animals:this.management.animals.map(a=>({...a})),queue:this.management.queue.map(o=>({...o})),plots:[...this.farm.plots.values()].map(plot=>({...plot}))};}
   private restore(snapshot:FarmSnapshot):void {
     const revision=this.plotRevisionOf(snapshot.plotRevision);
     if(revision<this.mapRevision){snapshot={...snapshot,plots:[...this.farm.plots.values()].map(p=>({...p})),plotRevision:this.mapRevision};}
@@ -1602,6 +1681,7 @@ export class FarmScene extends Phaser.Scene {
     this.equippedWing=fashionEffect(snapshot.equippedWing,snapshot.wingEquipped===true);
     this.adminRevision=snapshot.adminRevision??0;
     this.harvestRevision=snapshot.harvestRevision??0;
+    this.seedGiftRevision=snapshot.seedGiftRevision??0;
     this.bulkPurchaseRevision=snapshot.bulkPurchaseRevision??0;
     snapshot=normalizeFarmSnapshot(snapshot,tileToWorld(25,9));
     const level=Math.max(1,Math.min(5,Math.trunc(snapshot.houseLevel??1)));if(level!==this.houseLevel){this.houseLevel=level;this.drawHouse();}
@@ -1882,7 +1962,7 @@ export class FarmScene extends Phaser.Scene {
     try{await request;}finally{if(this.outfitLoadPending===request)this.outfitLoadPending=undefined;}
   }
   private async openHousePanel():Promise<void>{
-    if(this.housePanelBusy||this.coopGuest||this.staffVisit||this.observingId||!this.farmReady)return;
+    if(this.seedGiftPreparing||this.seedGiftLocked||this.housePanelBusy||this.coopGuest||this.staffVisit||this.observingId||!this.farmReady)return;
     const panel=document.querySelector<HTMLElement>('#shop-panel')!,content=document.querySelector<HTMLElement>('#shop-content')!;
     const generation=++this.housePanelGeneration;
     const current=()=>!panel.hidden&&panel.dataset.mode==='house'&&generation===this.housePanelGeneration;
@@ -2099,7 +2179,7 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private openPanel(mode:'shop'|'market'|'factory'|'inventory', shopTab:'seeds'|'tools'|'animals'|'factory'=this.shopTab, shopCrop:'turnip'|'carrot'|'potato'|'tomato'|'pumpkin'=this.shopCrop):void{
-    if(this.bulkPurchaseBusy)return;
+    if(this.bulkPurchaseBusy||this.seedGiftPreparing||this.seedGiftLocked&&mode!=='inventory')return;
     if(mode==='factory'&&!this.hasUnlockedAnimalZone())return;
     this.activePanel=mode;const panel=document.querySelector<HTMLElement>('#shop-panel')!,title=document.querySelector<HTMLElement>('#shop-title')!,content=document.querySelector<HTMLElement>('#shop-content')!;
     this.shopTab=shopTab;this.shopCrop=shopCrop;panel.dataset.mode=mode;panel.hidden=false;title.textContent=mode==='shop'?'ร้านค้าฟาร์ม':mode==='factory'?'โรงงานผลิตอาหารสัตว์':mode==='inventory'?'กระเป๋าไอเทม':'ตลาดรับซื้อผลผลิต';
@@ -2688,7 +2768,7 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private async useTool(pointer?: Phaser.Input.Pointer, worldPoint?: {x:number;y:number}): Promise<void> {
-    if(this.isGameMenuOpen()||this.observingId||this.staffVisit||this.farm.activeTool==='fish')return;
+    if(this.seedGiftPreparing||this.seedGiftLocked||this.isGameMenuOpen()||this.observingId||this.staffVisit||this.farm.activeTool==='fish')return;
     if(!this.farmReady){this.farm.message='กำลังโหลดฟาร์ม กรุณารอสักครู่';this.refreshHud();return;}
     const at = worldPoint ?? (pointer ? this.cameras.main.getWorldPoint(pointer.x,pointer.y) : this.position);
     if(this.farm.activeTool==='harvest'){
@@ -2820,6 +2900,9 @@ export class FarmScene extends Phaser.Scene {
 
   private applyAdminUpdate(snapshot:FarmSnapshot):boolean{
     const revision=snapshot.adminRevision??0;
+    const giftRevision=snapshot.seedGiftRevision??0;
+    if(giftRevision<this.seedGiftRevision)return true;
+    if(giftRevision>this.seedGiftRevision){if(!this.reconcileSeedGift(snapshot))this.requireFreshFarmState('ข้อมูลส่งเมล็ดบนเซิร์ฟเวอร์เปลี่ยนแล้ว กรุณาโหลดเกมใหม่');return true;}
     const newBulk=(snapshot.bulkPurchaseRevision??0)>this.bulkPurchaseRevision;
     const bulkSource=snapshot.saveSource==='bulk-purchase';
     if(newBulk&&!this.bulkPurchaseInFlight){
@@ -2837,7 +2920,7 @@ export class FarmScene extends Phaser.Scene {
     const santaSource=snapshot.saveSource==='santa-reward';
     const incomingHarvestRevision=snapshot.harvestRevision??0;
     const newHarvest=incomingHarvestRevision>this.harvestRevision;
-    if(revision<=this.adminRevision&&!newHarvest&&!newBulk)return snapshot.saveSource==='admin'||snapshot.saveSource==='admin-gold'||snapshot.saveSource==='fishing'||penSource||harvestSource||bulkSource||santaSource;
+    if(revision<=this.adminRevision&&!newHarvest&&!newBulk)return snapshot.saveSource==='admin'||snapshot.saveSource==='admin-gold'||snapshot.saveSource==='fishing'||penSource||harvestSource||bulkSource||santaSource||snapshot.saveSource==='seed-gift';
     if(newHarvest&&!this.harvestInFlight){
       if(revision<this.adminRevision||this.saveDirty||this.savePromise||this.coopActBusy||this.coopGuest||this.staffVisit||this.observingId){
         this.requireFreshFarmState('ข้อมูลเก็บเกี่ยวบนเซิร์ฟเวอร์เปลี่ยนแล้ว กรุณาโหลดเกมใหม่เพื่อป้องกันเซฟทับ');return true;
