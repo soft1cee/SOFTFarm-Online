@@ -123,6 +123,7 @@ export class FarmScene extends Phaser.Scene {
   private socialNames=new Map<string,string>();
   private socialAlive=true;
   private accountFeedbackTimer?:number;
+  private cloudActionBusy=false;
   private farmReady = false;
   private farmLoading = false;
   private openToolDropdown: Tool|null = null;
@@ -946,9 +947,30 @@ export class FarmScene extends Phaser.Scene {
 
   private bindAuthUi():void {
     const run=async(action:()=>Promise<void>)=>{this.authStatus.textContent='กำลังทำรายการ…';try{await action();}catch(error){this.authStatus.textContent=error instanceof Error?error.message:'เกิดข้อผิดพลาด';}};
-    document.querySelector('#auth-logout')!.addEventListener('click',()=>void run(async()=>{await this.flushAutoSave();if(this.saveDirty)throw new Error('บันทึกฟาร์มไม่สำเร็จ จึงยังออกจากระบบไม่ได้');await this.repository.signOut();this.authStatus.textContent='ออกจากระบบแล้ว';}));
-    document.querySelector('#auth-save')!.addEventListener('click',()=>void run(async()=>{if(!this.farmReady)throw new Error('กำลังโหลดฟาร์ม กรุณารอสักครู่');this.scheduleAutoSave();await this.flushAutoSave();if(this.saveDirty)throw new Error('บันทึกไม่สำเร็จ');this.authStatus.textContent='บันทึกฟาร์มบน Supabase แล้ว';}));
-    document.querySelector('#auth-load')!.addEventListener('click',()=>void run(async()=>{const snapshot=await this.repository.load();if(!snapshot){this.authStatus.textContent='ยังไม่มีข้อมูลฟาร์มบนบัญชีนี้';return;}this.restore(snapshot);this.authStatus.textContent='โหลดฟาร์มจาก Supabase แล้ว';}));
+    const saveButton=document.querySelector<HTMLButtonElement>('#auth-save')!,loadButton=document.querySelector<HTMLButtonElement>('#auth-load')!,logoutButton=document.querySelector<HTMLButtonElement>('#auth-logout')!;
+    const cloudButtons=[saveButton,loadButton,logoutButton];
+    const accountAction=async(title:string,action:()=>Promise<void>)=>{
+      if(this.cloudActionBusy||this.coopActBusy||!this.farmReady)return;
+      this.cloudActionBusy=true;this.syncCloudUi();
+      try{this.authStatus.textContent='กำลังทำรายการ…';await action();if(this.socialAlive)this.showAccountFeedback(title,this.authStatus.textContent??'เสร็จเรียบร้อย','success');}
+      catch(error){if(this.socialAlive){this.authStatus.textContent=error instanceof Error?error.message:'ทำรายการไม่สำเร็จ กรุณาลองใหม่';this.showAccountFeedback('ทำรายการไม่สำเร็จ',this.authStatus.textContent,'error');}}
+      finally{this.cloudActionBusy=false;if(this.socialAlive)this.syncCloudUi();}
+    };
+    logoutButton.onclick=()=>void accountAction('ออกจากระบบแล้ว',async()=>{
+      if(this.coopGuest)throw Error('กลับฟาร์มตัวเองก่อนออกจากระบบ');
+      await this.flushAutoSave();if(this.saveDirty)throw Error('บันทึกฟาร์มไม่สำเร็จ จึงยังออกจากระบบไม่ได้');
+      await this.repository.signOut();this.authStatus.textContent='ออกจากระบบแล้ว';
+    });
+    saveButton.onclick=()=>void accountAction('บันทึกฟาร์มเรียบร้อย',async()=>{
+      this.scheduleAutoSave();await this.flushAutoSave();if(this.saveDirty)throw Error('บันทึกไม่สำเร็จ');this.authStatus.textContent='บันทึกข้อมูลล่าสุดแล้ว';
+    });
+    loadButton.onclick=()=>void accountAction('โหลดฟาร์มเรียบร้อย',async()=>{
+      if(this.coopGuest)throw Error('กลับฟาร์มตัวเองก่อนโหลดข้อมูล');
+      await this.flushAutoSave();if(this.saveDirty)throw Error('บันทึกความคืบหน้าก่อนโหลดไม่สำเร็จ');
+      const snapshot=await this.repository.load();if(!snapshot)throw Error('ยังไม่มีข้อมูลฟาร์มบนบัญชีนี้');
+      this.restore(snapshot);this.authStatus.textContent='โหลดข้อมูลฟาร์มล่าสุดแล้ว';
+    });
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>cloudButtons.forEach(button=>button.onclick=null));
     const friendButton=document.querySelector<HTMLButtonElement>('#friend-request')!;
     const friendInput=document.querySelector<HTMLInputElement>('#friend-username')!;
     let friendUiAlive=true;
@@ -982,7 +1004,39 @@ export class FarmScene extends Phaser.Scene {
     friendInput.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();void sendFriend();}};
     document.querySelector<HTMLButtonElement>('#friend-refresh')!.onclick=()=>void run(async()=>{await this.refreshFriends();});
     this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{friendUiAlive=false;this.socialAlive=false;window.clearTimeout(this.accountFeedbackTimer);document.querySelector<HTMLElement>('#friend-feedback')!.hidden=true;friendButton.onclick=null;friendInput.onkeydown=null;});
-    document.querySelector<HTMLFormElement>('#password-change-form')!.addEventListener('submit',event=>{event.preventDefault();void run(async()=>{const current=document.querySelector<HTMLInputElement>('#current-password')!,next=document.querySelector<HTMLInputElement>('#new-password')!,confirm=document.querySelector<HTMLInputElement>('#confirm-password')!;if(next.value!==confirm.value)throw new Error('ยืนยันรหัสผ่านใหม่ไม่ตรงกัน');await this.repository.changePassword(current.value,next.value);current.value='';next.value='';confirm.value='';this.authStatus.textContent='เปลี่ยนรหัสผ่านเรียบร้อยแล้ว';});});
+    const passwordForm=document.querySelector<HTMLFormElement>('#password-change-form')!;
+    const current=document.querySelector<HTMLInputElement>('#current-password')!,next=document.querySelector<HTMLInputElement>('#new-password')!,confirm=document.querySelector<HTMLInputElement>('#confirm-password')!;
+    const passwordFields=[current,next,confirm],passwordButton=document.querySelector<HTMLButtonElement>('#password-submit')!;
+    const match=document.querySelector<HTMLElement>('#password-match')!,result=document.querySelector<HTMLElement>('#password-result')!;
+    const showButtons=[...passwordForm.querySelectorAll<HTMLButtonElement>('[data-show-password]')];
+    const refreshMatch=()=>{const matching=next.value.length>0&&confirm.value===next.value;match.textContent=!confirm.value?'กรอกให้ตรงกับรหัสผ่านใหม่':matching?'✓ รหัสผ่านตรงกัน':'รหัสผ่านยังไม่ตรงกัน';match.dataset.kind=!confirm.value?'neutral':matching?'success':'error';};
+    const hidePasswords=()=>{for(const input of passwordFields)input.type='password';for(const button of showButtons){button.textContent='แสดง';button.setAttribute('aria-pressed','false');button.setAttribute('aria-label',(button.getAttribute('aria-label')??'แสดงรหัสผ่าน').replace(/^ซ่อน/,'แสดง'));}};
+    const clearPasswords=()=>{passwordForm.reset();hidePasswords();result.hidden=true;refreshMatch();};
+    let passwordPending=false;
+    const passwordModal=document.querySelector<HTMLElement>('#account-modal')!;
+    const passwordEvents=new AbortController();
+    const passwordHidden=new MutationObserver(()=>{if(passwordModal.hidden&&!passwordPending)clearPasswords();});
+    passwordHidden.observe(passwordModal,{attributes:true,attributeFilter:['hidden']});
+    passwordModal.addEventListener('accounttabchange',event=>{if((event as CustomEvent<string>).detail!=='security'&&!passwordPending)clearPasswords();},{signal:passwordEvents.signal});
+    for(const input of [next,confirm])input.addEventListener('input',refreshMatch,{signal:passwordEvents.signal});
+    for(const button of showButtons)button.onclick=()=>{const input=document.querySelector<HTMLInputElement>('#'+button.dataset.showPassword)!;const visible=input.type==='password';input.type=visible?'text':'password';button.setAttribute('aria-pressed',String(visible));button.textContent=visible?'ซ่อน':'แสดง';button.setAttribute('aria-label',(button.getAttribute('aria-label')??'แสดงรหัสผ่าน').replace(/^(แสดง|ซ่อน)/,visible?'ซ่อน':'แสดง'));};
+    const passwordResult=(message:string,kind:'info'|'success'|'error')=>{result.textContent=message;result.dataset.kind=kind;result.hidden=false;};
+    passwordForm.onsubmit=async event=>{
+      event.preventDefault();if(passwordPending)return;
+      if(next.value!==confirm.value){passwordResult('ยืนยันรหัสผ่านใหม่ไม่ตรงกัน','error');return;}
+      if(next.value===current.value){passwordResult('รหัสผ่านใหม่ต้องแตกต่างจากรหัสเดิม','error');return;}
+      passwordPending=true;passwordButton.disabled=true;passwordButton.textContent='กำลังเปลี่ยนรหัสผ่าน…';passwordFields.forEach(input=>input.disabled=true);showButtons.forEach(button=>button.disabled=true);
+      passwordResult('กำลังยืนยันและบันทึกรหัสผ่านใหม่…','info');
+      try{
+        await this.repository.changePassword(current.value,next.value);
+        clearPasswords();if(this.socialAlive){passwordResult('เปลี่ยนรหัสผ่านเรียบร้อยแล้ว','success');this.showAccountFeedback('เปลี่ยนรหัสผ่านสำเร็จ','ใช้รหัสผ่านใหม่ในการเข้าสู่ระบบครั้งถัดไป','success');}
+      }catch(error){if(this.socialAlive){const detail=String((error as {message?:string}|null)?.message??'');const message=/(invalid|incorrect).*current.*password|current.*password.*(invalid|incorrect)|invalid login credentials/i.test(detail)?'รหัสผ่านปัจจุบันไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง':'เปลี่ยนรหัสผ่านไม่สำเร็จ กรุณาลองใหม่';passwordResult(message,'error');}}
+      finally{
+        passwordPending=false;passwordButton.disabled=false;passwordButton.textContent='ยืนยันการเปลี่ยนรหัสผ่าน';passwordFields.forEach(input=>input.disabled=false);showButtons.forEach(button=>button.disabled=false);hidePasswords();
+        if(passwordModal.hidden||passwordModal.querySelector<HTMLElement>('.account-layout')?.dataset.activeTab!=='security')clearPasswords();
+      }
+    };
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{passwordEvents.abort();passwordHidden.disconnect();passwordForm.onsubmit=null;showButtons.forEach(button=>button.onclick=null);clearPasswords();});
     if(!supabase){this.authStatus.textContent='ยังไม่ได้ตั้งค่า Supabase';return;}
     void supabase.auth.getSession().then(({data})=>{this.authStatus.textContent=data.session?'เข้าสู่ระบบแล้ว':'เข้าสู่ระบบเพื่อใช้ Cloud Save';});
     const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{this.authStatus.textContent=session?'เข้าสู่ระบบแล้ว':'ออกจากระบบแล้ว';});
@@ -994,6 +1048,7 @@ export class FarmScene extends Phaser.Scene {
     const tabs=new AbortController();
     modal.addEventListener('accounttabchange',event=>{
       const tab=(event as CustomEvent<string>).detail;
+      if(tab==='account'&&!modal.hidden)this.syncCloudUi();
       if(tab==='friends'&&!modal.hidden)void this.refreshFriends().catch(console.error);
       if(tab==='coop'&&!modal.hidden){this.syncCoopUi();if(!this.coopRoomKnown&&!this.coopGuest&&!this.coopUiBusy)void this.refreshCoopState();}
     },{signal:tabs.signal});
@@ -1130,10 +1185,16 @@ export class FarmScene extends Phaser.Scene {
   private openAccountPanel():void{
     const modal=document.querySelector<HTMLElement>('#account-modal')!;modal.hidden=false;
     document.querySelector<HTMLButtonElement>('#account-close')!.focus();
-    void this.refreshAccountDetails();this.syncCoopUi();
+    void this.refreshAccountDetails();this.syncCoopUi();this.syncCloudUi();
     const tab=modal.querySelector<HTMLElement>('.account-layout')?.dataset.activeTab;
     if(tab==='friends')void this.refreshFriends().catch(console.error);
     if(tab==='coop'&&!this.coopRoomKnown&&!this.coopGuest&&!this.coopUiBusy)void this.refreshCoopState();
+  }
+  private syncCloudUi():void{
+    const guestNote=document.querySelector<HTMLElement>('#cloud-guest-note')!;
+    guestNote.hidden=!this.coopGuest;
+    (document.getElementById('auth-save') as HTMLButtonElement).disabled=this.cloudActionBusy;
+    for(const id of ['auth-load','auth-logout']){const button=document.getElementById(id) as HTMLButtonElement;button.disabled=this.coopGuest||this.cloudActionBusy;button.title=this.coopGuest?'กลับฟาร์มตัวเองก่อน':'';}
   }
   private showAccountFeedback(title:string,detail:string,kind:'success'|'info'|'error'):void{
     if(!this.socialAlive)return;
@@ -1190,7 +1251,7 @@ export class FarmScene extends Phaser.Scene {
     const blockDuringAction=(event:MouseEvent):void=>{if(this.coopActBusy&&event.target instanceof HTMLElement&&event.target.closest('#shop-panel,#account-modal,#farm-actions,.tools')){event.preventDefault();event.stopImmediatePropagation();}};
     document.addEventListener('click',blockDuringAction,true);
 
-    for(const selector of ['#auth-load','#auth-logout'])document.querySelector(selector)!.addEventListener('click',event=>{if(this.coopGuest){event.stopImmediatePropagation();this.authStatus.textContent='กลับฟาร์มตัวเองก่อน';}},true);
+
     const run=async(fn:()=>Promise<void>,reconcile=false)=>{
       if(this.coopUiBusy||this.coopActBusy||!this.farmReady)return;
       this.coopUiBusy=true;this.syncCoopUi();
@@ -1382,7 +1443,18 @@ export class FarmScene extends Phaser.Scene {
     const room=await this.repository.ownRoom().then(value=>{this.coopRoomKnown=true;return value;}).catch(()=>{this.coopRoomKnown=false;return null;});if(room)await this.connectCoop(room,false);else void this.refreshPlotQuota();
     this.syncCoopUi();this.authStatus.textContent='ออกจากห้องแล้ว';
   }
-  private async refreshAccountDetails():Promise<void>{const host=document.querySelector<HTMLElement>('#account-details')!;host.textContent='กำลังโหลดข้อมูลบัญชี…';try{const account=await this.repository.accountInfo();host.replaceChildren();for(const [label,value] of [['ชื่อผู้ใช้',account.username],['สถานะ',account.isAdmin?'ผู้ดูแลระบบ':'ผู้เล่น'],['รหัสบัญชี',account.userId],['สร้างบัญชี',new Date(account.createdAt).toLocaleString('th-TH')]]){const term=document.createElement('dt'),description=document.createElement('dd');term.textContent=label;description.textContent=value;host.append(term,description);}}catch(error){host.textContent=error instanceof Error?error.message:'โหลดข้อมูลบัญชีไม่สำเร็จ';}}
+  private async refreshAccountDetails():Promise<void>{
+    const host=document.querySelector<HTMLElement>('#account-details')!,username=document.querySelector<HTMLElement>('#account-username')!,role=document.querySelector<HTMLElement>('#account-role')!;
+    host.textContent='กำลังโหลดข้อมูลบัญชี…';
+    try{
+      const account=await this.repository.accountInfo();if(!this.socialAlive)return;
+      username.textContent=account.username;role.textContent=account.isAdmin?'ผู้ดูแลระบบ':'ผู้เล่น';
+      host.replaceChildren();
+      for(const [label,value] of [['รหัสบัญชี',account.userId],['วันที่สมัคร',new Date(account.createdAt).toLocaleDateString('th-TH')]]){
+        const term=document.createElement('dt'),description=document.createElement('dd');term.textContent=label;description.textContent=value;host.append(term,description);
+      }
+    }catch{host.textContent='โหลดข้อมูลบัญชีไม่สำเร็จ กรุณาเปิดเมนูใหม่อีกครั้ง';}
+  }
   private isFriendsTabOpen():boolean{
     const modal=document.querySelector<HTMLElement>('#account-modal');
     return !!modal&&!modal.hidden&&modal.querySelector<HTMLElement>('.account-layout')?.dataset.activeTab==='friends';

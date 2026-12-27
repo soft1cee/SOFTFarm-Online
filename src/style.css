@@ -461,3 +461,54 @@ body.staff-visiting #farm-chat{display:none!important}
  .coop-status-card{padding:13px}
  #account-modal .social-heading h3{font-size:16px}
 }
+
+/* Account and password tabs share the social panels' calm green/wood palette. */
+#account-modal .account-layout[data-active-tab="account"]{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:auto;align-items:stretch}
+#account-modal .account-layout[data-active-tab="account"]>.social-section{grid-column:auto;align-content:start}
+#account-modal .account-layout[data-active-tab="security"]{grid-template-columns:minmax(0,1fr);grid-auto-rows:auto}
+#account-modal .account-layout[data-active-tab="security"]>.social-section{grid-column:1/-1}
+#account-modal .profile-identity{display:flex;align-items:center;gap:12px;padding:14px;background:#192d23;border:1px solid #c8d6a044;border-radius:12px;min-width:0}
+.profile-icon{flex:none;width:48px;height:48px;display:grid;place-items:center;border-radius:12px;background:#40583c;font-size:25px}
+.profile-identity>div{min-width:0;display:grid;gap:3px}
+.profile-identity small{color:#cdddc5;font-size:12px}
+#account-username{color:#ffe6af;font:900 clamp(17px,2vw,22px) Nunito,sans-serif;overflow-wrap:anywhere}
+#account-role{justify-self:start;border:1px solid #759964;padding:4px 9px;border-radius:20px;background:#36553a;font:800 11px Nunito,sans-serif;color:#e4f7d8}
+#account-modal #account-details{grid-template-columns:minmax(0,1fr);gap:7px;margin:0;padding:12px;background:#192d23;border:1px solid #c8d6a035;border-radius:12px}
+#account-modal #account-details dt{font:800 12px Nunito,sans-serif;color:#d2ddca}
+#account-modal #account-details dd{margin:0 0 8px;padding:8px;border-radius:8px;background:#ffffff09;color:#fff2d0;font:700 13px Nunito,sans-serif;overflow-wrap:anywhere}
+#account-modal #account-details dd:last-child{margin-bottom:0}
+.cloud-info{display:flex;gap:10px;align-items:center;min-height:60px;padding:10px;border-radius:10px;background:#192d23;border:1px solid #c8d6a044}
+.cloud-info>span{font-size:24px}
+.cloud-info>div{display:grid;gap:3px}
+.cloud-info b{font:900 14px Nunito,sans-serif;color:#ffe0a5}
+.cloud-info small{font:700 12px Nunito,sans-serif;color:#cbd9c3;line-height:1.4}
+.cloud-actions{display:grid;gap:9px}
+#account-modal .cloud-actions button{padding:11px 12px;border:1px solid #b9cf94;border-radius:10px;display:grid;gap:4px;justify-items:start;text-align:left;cursor:pointer;background:#405f39;color:#fff2d0;min-height:58px}
+#account-modal .cloud-actions #auth-load{background:#354f3d;border-color:#afc3a0}
+#account-modal .cloud-actions #auth-logout{background:#663d34;border-color:#dca28e}
+#account-modal .cloud-actions button:disabled{opacity:.55;cursor:not-allowed}
+.cloud-actions b{font:900 14px Nunito,sans-serif;color:#fff1d2}
+.cloud-actions small{font:700 12px Nunito,sans-serif;color:#e0dfca;line-height:1.45}
+#cloud-guest-note{margin:0;padding:10px;border-radius:8px;background:#5b472b;color:#ffe9bc;font:700 12px Nunito,sans-serif}
+#cloud-guest-note[hidden]{display:none}
+#security-section .password-form{display:grid;gap:12px}
+.password-group{display:grid;gap:6px;padding:12px;border:1px solid #c3d29238;border-radius:11px;background:#192d23}
+#security-section .password-group>label{font:900 14px Nunito,sans-serif;color:#ffdda0}
+#security-section .password-field{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+#security-section .password-field input{min-width:0;min-height:44px;font-size:14px;padding:10px}
+#security-section .password-visibility{min-width:62px;min-height:44px;border-radius:8px;border:1px solid #c9d4a1;background:#435d3b;color:#fff1d5;font:800 12px Nunito,sans-serif;cursor:pointer}
+#security-section .password-group small{font:700 12px Nunito,sans-serif;color:#cbd9c3;line-height:1.5}
+#security-section #password-match[data-kind="success"]{color:#c9fac2}
+#security-section #password-match[data-kind="error"]{color:#ffc6ad}
+#security-section #password-submit{min-height:46px;font:900 15px Nunito,sans-serif;background:#4d7044;border-color:#b8d696;color:#fff2da}
+#security-section #password-submit:disabled{opacity:.6;cursor:wait}
+#password-result{padding:10px;border-radius:8px;font:800 13px Nunito,sans-serif;background:#334b34;color:#eff5d7}
+#password-result[hidden]{display:none}
+#password-result[data-kind="error"]{background:#603b34;color:#ffd7c4}
+#password-result[data-kind="success"]{background:#345d39;color:#d9ffd4}
+@media(max-width:680px){
+ #account-modal .account-layout[data-active-tab="account"]{grid-template-columns:minmax(0,1fr)}
+ #account-modal .cloud-actions button{min-height:54px}
+}
+
+#account-modal .account-card>#player-feedback-open,#account-modal .account-card>#farm-tutorial-open{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;width:calc(50% - 8px);margin:8px 4px 0;min-height:42px;text-align:center;white-space:normal;font-size:12px;padding:8px;box-sizing:border-box}
