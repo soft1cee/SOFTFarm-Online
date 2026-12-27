@@ -1,0 +1,34 @@
+/* Staff roster and read-only visit inspection, scoped to the existing shop overlay. */
+#shop-panel[data-mode=staff] .staff-menu-lead{margin:0 0 12px;color:#dce8cb;font-size:13px;line-height:1.55}
+#shop-panel[data-mode=staff] .staff-roster-count{font-weight:800;color:#ecd398}
+#shop-panel[data-mode=staff] .staff-inventory-toolbar{display:flex;flex-wrap:nowrap;margin:0 0 10px}
+#shop-panel[data-mode=staff] .staff-inventory-toolbar select[hidden]{display:none}
+#shop-panel[data-mode=staff] .staff-inventory-toolbar button,#shop-panel[data-mode=staff] .staff-actions button{min-height:44px;text-align:center;font-size:13px}
+#shop-panel[data-mode=staff] .staff-player-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-height:245px;overflow:auto;padding:3px;margin-bottom:10px}
+#shop-panel[data-mode=staff] .staff-player-card{display:flex;align-items:center;gap:10px;padding:11px;border:1px solid #ffffff2f;border-radius:12px;background:#1e352a;min-width:0;min-height:65px}
+#shop-panel[data-mode=staff] .staff-player-card[aria-pressed=true]{background:#3e6249;border-color:#e8c981;box-shadow:inset 0 0 0 1px #e8c98170}
+#shop-panel[data-mode=staff] .staff-player-avatar{width:36px;height:36px;flex-shrink:0;display:grid;place-items:center;border:1px solid #d7b67b;border-radius:10px;background:#71543d;color:#ffebba;font-size:17px}
+#shop-panel[data-mode=staff] .staff-player-card div{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
+#shop-panel[data-mode=staff] .staff-player-card small{font-size:11px;line-height:1.4;color:#e7e4c5}
+#shop-panel[data-mode=staff] .staff-player-card .online{color:#b6f0b7}
+#shop-panel[data-mode=staff] .staff-player-card .waiting{color:#f4d187}
+#shop-panel[data-mode=staff] .staff-player-card .offline{color:#c2c9bd}
+#shop-panel[data-mode=staff] .staff-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 12px}
+#shop-panel[data-mode=staff] .staff-actions button:first-child:not(:disabled){background:#527f44;color:#fff5d3;border-color:#a4d27f}
+#shop-panel[data-mode=staff] button:disabled{opacity:.5;cursor:not-allowed}
+#shop-panel[data-mode=staff] .staff-profile{display:flex;gap:14px;align-items:center;padding:12px;border:1px solid #a591585c;border-radius:14px;background:linear-gradient(145deg,#3d5940,#243a2a)}
+#shop-panel[data-mode=staff] .staff-profile[hidden]{display:none}
+#shop-panel[data-mode=staff] .staff-profile>div{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+#shop-panel[data-mode=staff] .staff-profile b{font-size:17px;color:#fff1ca}
+#shop-panel[data-mode=staff] .staff-profile small{font-size:12px;color:#d7e5c0}
+#shop-panel[data-mode=staff] .staff-profile strong{font-size:14px;color:#ffe091}
+.staff-outfit-preview{display:grid;place-items:center;background:#1c3227;border:1px solid #b99b5b;border-radius:10px;width:72px;height:72px;flex-shrink:0;overflow:hidden}
+.staff-outfit-preview img{height:64px;width:64px;object-fit:contain;image-rendering:pixelated}
+#shop-panel[data-mode=staff] .staff-detail-status{margin:6px 0 10px;color:#d6e7c5;font-size:12px}
+#shop-panel[data-mode=staff] article.inventory-card{cursor:default}
+@media(max-width:600px){#shop-panel[data-mode=staff] .staff-player-list{grid-template-columns:1fr;max-height:205px}#shop-panel[data-mode=staff] .staff-actions button{font-size:12px;padding:8px 4px}#shop-panel[data-mode=staff] .staff-profile{padding:9px}#shop-panel[data-mode=staff] .staff-menu-lead{font-size:12px}}
+.staff-outfit-art{display:block;width:40px;height:60px;background-size:120px 240px;background-position:0 0;background-repeat:no-repeat;image-rendering:pixelated}
+.staff-outfit-art.detailed{width:64px;height:64px;background-size:contain;background-position:center}
+body.staff-visiting #shop-panel[data-mode=staff]{height:auto;width:min(760px,calc(100vw - 24px));max-height:86dvh}
+body.staff-visiting #shop-panel[data-mode=staff] #shop-content{max-height:calc(86dvh - 62px)}
+@media(max-width:600px){body.staff-visiting #shop-panel[data-mode=staff]{width:calc(100vw - 20px)}}

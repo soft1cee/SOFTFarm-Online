@@ -19,8 +19,8 @@ def check(condition,msg):
     print('PASS:',msg,flush=True)
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get('ADMIN_TEST_CHROMIUM'),headless=True,args=['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader'])
-    for hosting in [False,True]:
-        page=browser.new_page(viewport={'width':1280,'height':800})
+    for hosting,width,height in [(False,1280,800),(True,1280,800),(True,390,844)]:
+        page=browser.new_page(viewport={'width':width,'height':height},has_touch=width<500,is_mobile=width<500)
         reqs=[]; subscriptions=[]; sockets={};errors=[];saved=dict(original); room_open=hosting; staff=hosting; target_online=True
         def handler(route):
             global saved,room_open,target_online
@@ -47,7 +47,7 @@ with sync_playwright() as p:
                 body=[{'id':friend,'name':'farmer','online':target_online,'warpable':target_online},{'id':'33333333-3333-4333-8333-333333333333','name':'offline','online':False,'warpable':False}]
             elif path=='/rest/v1/rpc/farm_observe':
                 t=json.loads(req.post_data or '{}').get('target')
-                body=[{'id':t,'name':'farmer' if t==friend else 'offline','online':t==friend and target_online,'gold':999,'items':{},'seeds':{},'hoes':{}}]
+                body=[{'id':t,'name':'farmer' if t==friend else 'offline','online':t==friend and target_online,'gold':777,'outfit':'owner-monk','items':{'wing01':2,'egg':5},'seeds':{'turnip-lv1':7},'hoes':{'stone':3}}]
             elif path=='/rest/v1/rpc/farm_staff_walk':
                 args=json.loads(req.post_data or '{}')
                 if not target_online:return route.fulfill(status=400,headers=headers,body=json.dumps({'message':'Player offline or not in game','code':'P0001'}))
@@ -99,15 +99,17 @@ with sync_playwright() as p:
         else:
             page.locator('[data-action=staff]').wait_for(state='visible')
             page.locator('[data-action=staff]').click()
-            roster=page.get_by_label('รายชื่อผู้เล่นทั้งหมด')
+            roster=page.locator('.staff-player-list')
             roster.wait_for()
-            check(roster.locator('option').count()==2,'staff sees both online and offline players')
-            roster.select_option(label='⚪ offline · ออฟไลน์')
+            check(roster.locator('button').count()==2,'staff sees both online and offline players')
+            roster.get_by_role('button',name='O offline ออฟไลน์').click()
             check(page.get_by_role('button',name='วาร์ปไปหา',exact=True).is_disabled(),'offline warp disabled')
             page.get_by_label('ค้นหาชื่อผู้เล่น').fill('farmer')
-            check(roster.locator('option').count()==1,'search filters by player name')
+            check(roster.locator('button').count()==1,'search filters by player name')
             check(not page.get_by_role('button',name='วาร์ปไปหา',exact=True).is_disabled(),'online non-friend warp enabled')
             page.wait_for_timeout(1000)
+            os.makedirs('work/staff-screens',exist_ok=True)
+            page.screenshot(path=f'work/staff-screens/roster-{width}.png')
             saved_before=dict(saved)
             page.get_by_role('button',name='วาร์ปไปหา',exact=True).click()
             page.locator('body.staff-visiting').wait_for(state='attached',timeout=15000)
@@ -116,12 +118,28 @@ with sync_playwright() as p:
             walk_calls=lambda:[json.loads(data) for _,path,data in reqs if path.endswith('/farm_staff_walk')]
             initial=next(x for x in walk_calls() if x.get('p_map'))
             check(initial['p_map']==friend and initial['p_hidden']==False,'actual visible visit uses target current map')
+            # Click the visible peer sprite, not a DOM/test hook. Camera follows
+            # the staff avatar; peer is 24 world pixels to the left.
+            before=len([1 for _,path,_ in reqs if path.endswith('/farm_observe')])
+            zoom=max(width/2560,height/1440,1)
+            click=page.touchscreen.tap if width<500 else page.mouse.click
+            page.screenshot(path=f'work/staff-screens/before-click-{width}.png')
+            click(width/2-24*zoom,280*zoom)
+            expect(page.locator('.staff-profile')).to_be_visible(timeout=5000)
+            expect(page.locator('.staff-profile')).to_contain_text('farmer')
+            expect(page.locator('.staff-profile')).to_contain_text('777')
+            expect(page.locator('.staff-profile')).to_contain_text('พระ')
+            check(page.locator('.staff-inventory-grid article').count()==4,'read-only inventory shows exact items and seeds')
+            check(page.locator('.staff-items').count()==0 and page.locator('.staff-inventory-grid button').count()==0,'inspection never offers item mutation')
+            check(len([1 for _,path,_ in reqs if path.endswith('/farm_observe')])==before+1,'one inspection request only')
+            page.screenshot(path=f'work/staff-screens/inspection-{width}.png')
+            page.locator('#shop-close').click()
             page.keyboard.down('d');page.wait_for_timeout(900);page.keyboard.up('d');page.wait_for_timeout(1800)
             moved=walk_calls()[-1]
             check(moved['px']!=initial['px'] or moved['py']!=initial['py'],'staff avatar walks in target map')
             check(saved==saved_before,'no farm save or currency/item change while visiting')
             check(not any(path.endswith('/coop_join') for _,path,_ in reqs),'no friendship/co-op membership bypass or bonus')
-            page.screenshot(path='/tmp/softfarm-staff-walk.png')
+            page.screenshot(path=f'work/staff-screens/visit-{width}.png')
             page.get_by_role('button',name='กลับฟาร์มตัวเอง').click()
             page.locator('body.staff-visiting').wait_for(state='detached',timeout=15000)
             check('999' in page.locator('#header-level').inner_text(),'returned to own farm with same gold')
@@ -129,7 +147,7 @@ with sync_playwright() as p:
             check(saved['player']==saved_before['player'] and saved['gold']==999 and saved['seedInventory']['turnip-lv1']==4,'saved return position and resources equal original')
             page.locator('#account-close').click()
             page.locator('[data-action=staff]').click()
-            page.get_by_label('รายชื่อผู้เล่นทั้งหมด').select_option(friend)
+            page.locator('[data-staff-player="'+friend+'"]').click()
             page.get_by_role('button',name='วาร์ปไปหา',exact=True).click()
             page.locator('body.staff-visiting').wait_for(state='attached',timeout=15000)
             target_online=False

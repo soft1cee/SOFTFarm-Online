@@ -7,7 +7,8 @@ import { FarmAudio } from '../services/farmAudio';
 import { ANIMAL_ZONE_HOUSE_LEVEL, ANIMAL_ZONE_PRICES } from '../simulation/management';
 import { HolidayEffects, preloadHoliday, SANTA_HAT, SANTA_HAT_ART } from '../world/holiday';
 import { winter, winterPhase } from '../world/winter';
-import { OUTFITS, isDetailedOutfit, type Outfit } from '../simulation/outfits';
+import { OUTFITS, isDetailedOutfit, outfitPreview, type Outfit } from '../simulation/outfits';
+import '../ui/staffMenu.css';
 import { houseMenuMarkup, houseCelebrationMarkup, type HouseTab } from '../ui/houseMenu';
 const FISHING_ART=new Set(['wooden-rod','fishing-bait','fish-carp','fish-snakehead','fish-tilapia','shop-coupon']);
 const FISHING_ITEMS:Record<string,string>={'wooden-rod':'เบ็ดตกปลาไม้','fishing-bait':'เหยื่อตกปลา','fish-carp':'ปลาตะเพียน','fish-snakehead':'ปลาช่อน','fish-tilapia':'ปลาทับทิม','shop-coupon':'บัตรส่วนลด 10%','chicken-feed':'อาหารไก่','pig-feed':'อาหารหมู','cow-feed':'อาหารวัว'};
@@ -495,6 +496,8 @@ export class FarmScene extends Phaser.Scene {
   private async endStaffWalk(message='กลับฟาร์มของคุณแล้ว'):Promise<void>{
     const visit=this.staffVisit;if(!visit||visit.stopping)return;
     visit.stopping=true;this.staffWalkTransition=true;
+    const panel=document.querySelector<HTMLElement>('#shop-panel')!;
+    if(panel.dataset.mode==='staff'){panel.hidden=true;this.staffPanelVersion++;}
     try{
       await this.staffWalkPending?.catch(()=>{});
       await supabase?.rpc('farm_staff_walk_leave').abortSignal(AbortSignal.timeout(3000));
@@ -571,7 +574,8 @@ export class FarmScene extends Phaser.Scene {
   private staffTargetAt(x:number,y:number):string|undefined {
     if(this.observingId&&this.observedSprite?.getBounds().contains(x,y))return this.observingId;
     let frontmost: {id:string;depth:number}|undefined;
-    for(const [id,sprite] of this.peers){
+    const targets=this.staffVisit?Array.from(this.walkPeers,([id,peer])=>[id,peer.sprite] as const):this.peers;
+    for(const [id,sprite] of targets){
       if(!sprite.visible||!sprite.getBounds().contains(x,y))continue;
       if(!frontmost||sprite.depth>frontmost.depth)frontmost={id,depth:sprite.depth};
     }
@@ -579,15 +583,17 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private async openStaffPanel(playerId?:string):Promise<void>{
-    if(!supabase||!this.staff||this.staffVisit||this.staffWalkTransition||(this.observingId&&playerId!==this.observingId))return;
+    if(!supabase||!this.staff||this.staffWalkTransition||(this.observingId&&playerId!==this.observingId))return;
+    const visit=this.staffVisit;
+    if(visit&&(!playerId||visit.stopping||!this.walkPeers.has(playerId)))return;
     const client=supabase,panel=document.querySelector<HTMLElement>('#shop-panel')!,content=document.querySelector<HTMLElement>('#shop-content')!;
     this.activePanel=null;panel.hidden=false;panel.dataset.mode='staff';
-    document.querySelector('#shop-title')!.textContent='ผู้ดูแล · รายชื่อผู้เล่น';
+    document.querySelector('#shop-title')!.textContent=visit?'ตรวจสอบผู้เล่น':'ผู้ดูแล · จัดการผู้เล่น';
     const panelVersion=++this.staffPanelVersion;this.refreshStaffRoster=undefined;
     document.querySelector<HTMLButtonElement>('#shop-close')!.onclick=()=>{panel.hidden=true;this.refreshStaffRoster=undefined;};
     content.textContent='กำลังโหลดรายชื่อผู้เล่น…';
-    const {data,error}=await client.rpc('farm_staff_roster');
-    const current=()=>this.staff&&!panel.hidden&&panel.dataset.mode==='staff'&&panelVersion===this.staffPanelVersion;
+    const {data,error}=visit?{data:[{id:playerId,name:this.walkPeers.get(playerId!)?.label.text??visit.name,online:true,warpable:false}],error:null}:await client.rpc('farm_staff_roster');
+    const current=()=>this.staff&&!panel.hidden&&panel.dataset.mode==='staff'&&panelVersion===this.staffPanelVersion&&this.staffVisit===visit&&!visit?.stopping;
     if(!current())return;
     content.replaceChildren();
     const visibility=document.createElement('label');
@@ -596,20 +602,21 @@ export class FarmScene extends Phaser.Scene {
     toggle.type='checkbox';toggle.checked=this.staffHidden;toggle.setAttribute('role','switch');
     toggle.onchange=()=>{this.staffHidden=this.staff&&toggle.checked;};
     visibility.append(toggle,'ซ่อนตัวจากผู้เล่นเมื่อเยี่ยมฟาร์มหรือ Co-op');
-    content.append(visibility);
+    if(!visit)content.append(visibility);
     if(error){const message=document.createElement('p');message.textContent=error.message;content.append(message);return;}
     let roster=((data??[]) as StaffRosterPlayer[]).filter(row=>!playerId||row.id===playerId);
     const select=document.createElement('select');
     select.setAttribute('aria-label','รายชื่อผู้เล่นทั้งหมด');
     const search=document.createElement('input');search.type='search';search.placeholder='ค้นหาชื่อผู้เล่น';search.setAttribute('aria-label','ค้นหาชื่อผู้เล่น');
     search.hidden=!!playerId;
+    const cards=document.createElement('div');cards.className='staff-player-list';cards.setAttribute('role','group');cards.setAttribute('aria-label','รายชื่อผู้เล่น');
     const count=document.createElement('p');count.className='staff-roster-count';
     const reload=document.createElement('button');reload.type='button';reload.textContent='รีเฟรช';
     if(playerId)select.disabled=true;
     const selected=()=>roster.find(row=>row.id===select.value);
     const renderRoster=()=>{
       const old=select.value,query=search.value.trim().toLowerCase();
-      select.replaceChildren();
+      select.replaceChildren();cards.replaceChildren();
       for(const row of roster.filter(row=>row.name.toLowerCase().includes(query))){
         select.add(new Option((row.warpable?'🟢 ':row.online?'🟡 ':'⚪ ')+row.name+(row.warpable?' · ในเกม':row.online?' · ออนไลน์':' · ออฟไลน์'),row.id));
       }
@@ -617,22 +624,45 @@ export class FarmScene extends Phaser.Scene {
       if(Array.from(select.options).some(option=>option.value===old))select.value=old;
       else if(select.options.length)select.selectedIndex=0;
       count.textContent='ทั้งหมด '+roster.length+' คน · ออนไลน์ '+roster.filter(row=>row.online).length+' คน';
+      for(const row of roster.filter(row=>row.name.toLowerCase().includes(query))){
+        const card=document.createElement('button');card.type='button';card.className='staff-player-card';
+        card.dataset.staffPlayer=row.id;card.setAttribute('aria-pressed',String(select.value===row.id));
+        const icon=document.createElement('span');icon.className='staff-player-avatar';icon.textContent=row.name.slice(0,1).toUpperCase();
+        const name=document.createElement('b');name.textContent=row.name;
+        const state=document.createElement('small');state.className=row.warpable?'online':row.online?'waiting':'offline';
+        state.textContent=row.warpable?'ออนไลน์ · วาปได้':row.online?'ออนไลน์ · ยังไม่พร้อม':'ออฟไลน์';
+        const detail=document.createElement('div');detail.append(name,state);card.append(icon,detail);
+        card.onclick=()=>{if(this.staffWalkTransition||select.value===row.id)return;select.value=row.id;cards.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.staffPlayer===row.id)));void refresh();};
+        cards.append(card);
+      }
       return old!==select.value;
     };
-    const info=document.createElement('p');info.setAttribute('role','status');
+    const info=document.createElement('p');info.className='staff-detail-status';info.setAttribute('role','status');
+    const profile=document.createElement('div');profile.className='staff-profile';profile.hidden=true;
     const stock=document.createElement('div');stock.className='inventory-grid staff-inventory-grid';
+    let detailVersion=0;
     const refresh=async()=>{
-      const targetId=select.value;
+      const requestVersion=++detailVersion;
+      const targetId=select.value;profile.hidden=true;stock.replaceChildren();empty.hidden=true;
       warp.disabled=!selected()?.warpable||!!this.observingId;
       if(!targetId){info.textContent='ไม่พบผู้เล่นที่ตรงกับคำค้นหา';stock.replaceChildren();follow.disabled=true;form.querySelectorAll('button').forEach(button=>button.disabled=true);return;}
-      form.querySelectorAll('button').forEach(button=>button.disabled=false);
+      form.querySelectorAll('button').forEach(button=>button.disabled=!!visit);
+      info.textContent='กำลังโหลดข้อมูลผู้เล่น…';
       const response=await client.rpc('farm_observe',{target:targetId}).abortSignal(AbortSignal.timeout(5000));
-      if(!current()||select.value!==targetId)return;
-      const row=(response.data as ObservedPlayer[]|null)?.[0];
-      info.textContent=response.error?response.error.message:row?'เหรียญ '+(row.gold??0).toLocaleString()+(row.online?' · ออนไลน์':' · ข้อมูลล่าสุดที่บันทึกไว้'):'ไม่พบข้อมูลผู้เล่นที่เลือก';
+      if(!current()||select.value!==targetId||requestVersion!==detailVersion)return;
+      const row=response.error?undefined:(response.data as ObservedPlayer[]|null)?.[0];
+      info.textContent=response.error?'ไม่สามารถโหลดข้อมูลผู้เล่น กรุณาลองใหม่':row?'เหรียญ '+(row.gold??0).toLocaleString()+(row.online?' · ออนไลน์':' · ข้อมูลล่าสุดที่บันทึกไว้'):'ไม่พบข้อมูลผู้เล่นที่เลือก';
       follow.disabled=!row||(!selected()?.warpable&&!this.peers.has(targetId));
       stock.replaceChildren();
       if(row){
+        profile.hidden=false;profile.replaceChildren();
+        const outfit=row.outfit&&Object.hasOwn(OUTFITS,row.outfit)?row.outfit as Outfit:'gardener-man';
+        const art=document.createElement('span');art.className='staff-outfit-preview';
+        const image=document.createElement('span');image.className='staff-outfit-art'+(isDetailedOutfit(outfit)?' detailed':'');image.style.backgroundImage='url('+outfitPreview(outfit)+')';image.setAttribute('aria-hidden','true');art.append(image);
+        const meta=document.createElement('div');const title=document.createElement('b');title.textContent=row.name;
+        const character=document.createElement('small');character.textContent='ตัวละครปัจจุบัน: '+OUTFITS[outfit];
+        const money=document.createElement('strong');money.textContent='🪙 '+(row.gold??0).toLocaleString('th-TH')+' เหรียญ';
+        meta.append(title,character,money);profile.append(art,meta);
         const inventoryGroups=[
           ['seed',row.seeds??{}],
           ['item',row.items??{}],
@@ -645,7 +675,7 @@ export class FarmScene extends Phaser.Scene {
           const key=group+':'+id;
           const seed=group==='seed'?seeds.get(id):undefined;
           const fashion=group==='item'&&['wing01','wing02','shop-coupon',SANTA_HAT].includes(id);
-          const card=document.createElement('button');card.type='button';
+          const card=document.createElement(visit?'article':'button');if(card instanceof HTMLButtonElement)card.type='button';
           card.className='inventory-card'+(fashion?' fashion-item':'');
           const icon=document.createElement('span');
           if(group==='hoe'&&Object.hasOwn(HOES,id))icon.innerHTML=this.itemArt('hoe-'+id);
@@ -661,8 +691,7 @@ export class FarmScene extends Phaser.Scene {
           detail.append(name,category);
           const amount=document.createElement('strong');amount.textContent='×'+count;
           card.append(icon,detail,amount);
-          card.disabled=!labels.has(key);
-          card.onclick=()=>{items.value=key;qty.focus();};
+          if(card instanceof HTMLButtonElement){card.disabled=!labels.has(key);card.onclick=()=>{items.value=key;qty.focus();};}
           stock.append(card);
         }
       }
@@ -671,6 +700,7 @@ export class FarmScene extends Phaser.Scene {
     const follow=document.createElement('button');follow.textContent='ติดตามแบบไม่แสดงตัว';
     const warp=document.createElement('button');warp.type='button';warp.textContent='วาร์ปไปหา';
     warp.onclick=async()=>{
+      if(!current()||this.staffWalkTransition||!selected()?.warpable)return;
       warp.disabled=true;follow.disabled=true;select.disabled=true;
       try{await this.startStaffWalk(select.value);}
       catch(e){if(current())info.textContent=String((e as Error).message??e);}
@@ -725,7 +755,7 @@ export class FarmScene extends Phaser.Scene {
     form.onsubmit=async event=>{
       event.preventDefault();
       const delta=Number(qty.value)*Number((event.submitter as HTMLButtonElement|null)?.value);
-      if(!Number.isSafeInteger(delta)||!delta||!select.value||!current()||this.staffWalkTransition)return;
+      if(visit||!Number.isSafeInteger(delta)||!delta||!select.value||!current()||this.staffWalkTransition)return;
       const buttons=form.querySelectorAll('button');buttons.forEach(button=>button.disabled=true);
       try{await this.repository.adjustItem(select.value,items.value,delta);await refresh();}
       catch(error){info.textContent=String((error as {message?:string}).message??error);}
@@ -735,7 +765,7 @@ export class FarmScene extends Phaser.Scene {
     search.oninput=()=>{if(renderRoster())void refresh();};
     let rosterPending=false;
     this.refreshStaffRoster=async()=>{
-      if(rosterPending||!current()||this.staffWalkTransition)return;
+      if(visit||rosterPending||!current()||this.staffWalkTransition)return;
       rosterPending=true;reload.disabled=true;
       try{
         const response=await client.rpc('farm_staff_roster').abortSignal(AbortSignal.timeout(5000));
@@ -752,11 +782,18 @@ export class FarmScene extends Phaser.Scene {
     reload.onclick=()=>void this.refreshStaffRoster?.();
     follow.disabled=true;warp.hidden=!!this.observingId;
     renderRoster();this.nextStaffRoster=this.time.now+10000;
+    if(visit)this.refreshStaffRoster=undefined;
     follow.hidden=!!this.observingId;
     const toolbar=document.createElement('div');toolbar.className='staff-inventory-toolbar';select.className='staff-roster-list';toolbar.append(search,reload,select,warp,follow);
     const heading=document.createElement('h3');heading.textContent='กระเป๋าผู้เล่น';
     const empty=document.createElement('p');empty.className='empty-market';empty.hidden=true;empty.textContent='กระเป๋าว่าง';
-    content.append(count,toolbar,info,heading,stock,empty,form);
+    select.hidden=true;select.setAttribute('aria-hidden','true');select.tabIndex=-1;
+    const lead=document.createElement('p');lead.className='staff-menu-lead';
+    lead.textContent=visit?'โหมดตรวจสอบระหว่างเยี่ยมฟาร์ม · ดูข้อมูลได้เท่านั้น ไม่แก้ไขข้อมูลผู้เล่น':'เลือกผู้เล่นเพื่อดูข้อมูล วาปไปหาได้เมื่อผู้เล่นออนไลน์';
+    toolbar.replaceChildren(search,reload,select);
+    const actions=document.createElement('div');actions.className='staff-actions';actions.append(warp,follow);
+    if(visit)content.append(lead,profile,info,heading,stock,empty);
+    else content.append(lead,count,toolbar,cards,actions,profile,info,heading,stock,empty,form);
     void refresh();
   }
 
