@@ -1,6 +1,7 @@
 import { mountStaffSelfGrant, type GrantOption } from '../ui/staffSelfGrant';
 import { grantFashionPreview } from '../ui/grantFashionPreview';
-import { growthRemaining } from '../simulation/rain';
+import { growthClock, growthRemaining } from '../simulation/rain';
+import { cropArtwork, cropArtFrame, CROP_ART_WIDTH,CROP_ART_HEIGHT,CROP_ART_ORIGIN_Y,type CropArtFrame } from '../world/cropArtwork';
 import { cropVisualAddress, HARVEST_BATCH_SIZE, HARVEST_BATCH_WINDOW_MS, type HarvestIntent } from '../simulation/harvestInput';
 import { farmNature } from '../world/nature';
 import { FarmChat, CHAT_SELF } from '../ui/farmChat';
@@ -30,7 +31,7 @@ import { shrubArt,tilledArt } from '../world/meadowArt';
 import Phaser from 'phaser';
 import { MAP_COLUMNS, MAP_HEIGHT, MAP_ROWS, MAP_WIDTH, TILE_SIZE, tileToWorld, worldToTile } from '../world/topDown';
 import { move, type Rect } from '../simulation/movement';
-import { CROPS, HOES, SEEDS, FarmingState, growthRate, ownsTilledPlot, cropName, plotCapacity, type PlotQuota, type CropStage, type Tool } from '../simulation/farming';
+import { CROPS, HOES, SEEDS, FarmingState, growthRate, ownsTilledPlot, cropName, plotCapacity, type PlotQuota, type Plot, type CropId, type Tool } from '../simulation/farming';
 import { FarmManagement, type AnimalKind } from '../simulation/management';
 import { FarmRepository, type FarmSnapshot } from '../services/farmRepository';
 import { supabase } from '../services/supabase';
@@ -107,7 +108,7 @@ export class FarmScene extends Phaser.Scene {
   private hoePrices:Record<'stone'|'iron'|'diamond',number>={stone:HOES.stone.price,iron:HOES.iron.price,diamond:HOES.diamond.price};
   private animalPrices:Record<AnimalKind,number>={chicken:100,pig:300,cow:180};
   private plotViews = new Map<string, Phaser.GameObjects.Container>();
-  private plotStages = new Map<string, CropStage | null>();
+  private plotVisualFrames = new Map<string, CropArtFrame | null>();
   private nextCropRefresh = 0;
   private nextHudRefresh = 0;
   private activePanel: 'shop'|'market'|'factory'|'inventory'|null = null;
@@ -1697,7 +1698,7 @@ export class FarmScene extends Phaser.Scene {
     if(!this.farm.hoeInventory.includes(hoeId))this.farm.hoeInventory.push(hoeId);
     this.farm.hoeCharges={stone:0,iron:0,diamond:0};
     for(const id of this.farm.hoeInventory){const saved=snapshot.hoeCharges?.[id],fallback=id===hoeId?snapshot.hoeUses??HOES[id].capacity:HOES[id].capacity;this.farm.hoeCharges[id]=Math.max(0,Math.min(HOES[id].capacity,Number.isFinite(saved)?saved!:fallback));}
-    this.farm.hoeUses=this.farm.hoeCharges[hoeId];this.farm.plots.clear();for(const view of this.plotViews.values())view.destroy();this.plotViews.clear();this.plotStages.clear();this.position={x:Phaser.Math.Clamp(snapshot.player.x+this.movementBeforeFarmReady.x,2*TILE_SIZE+12,MAP_WIDTH-2*TILE_SIZE-12),y:Phaser.Math.Clamp(snapshot.player.y+this.movementBeforeFarmReady.y,2*TILE_SIZE+12,MAP_HEIGHT-2*TILE_SIZE-12)};this.movementBeforeFarmReady={x:0,y:0};
+    this.farm.hoeUses=this.farm.hoeCharges[hoeId];this.farm.plots.clear();for(const view of this.plotViews.values())view.destroy();this.plotViews.clear();this.plotVisualFrames.clear();this.position={x:Phaser.Math.Clamp(snapshot.player.x+this.movementBeforeFarmReady.x,2*TILE_SIZE+12,MAP_WIDTH-2*TILE_SIZE-12),y:Phaser.Math.Clamp(snapshot.player.y+this.movementBeforeFarmReady.y,2*TILE_SIZE+12,MAP_HEIGHT-2*TILE_SIZE-12)};this.movementBeforeFarmReady={x:0,y:0};
     const {x,y}=this.position;
     if(this.blockers.some(b=>x+8>b.x&&x-8<b.x+b.width&&y+2>b.y&&y-14<b.y+b.height))this.position=tileToWorld(25,9);
     this.player.setPosition(this.position.x,this.position.y);
@@ -3135,18 +3136,19 @@ export class FarmScene extends Phaser.Scene {
     return isGardenTile(col,row);
   }
   private drawPlot(col:number,row:number):void {
-    const key=`${col},${row}`,plot=this.farm.get(col,row);this.plotViews.get(key)?.destroy();this.plotViews.delete(key);this.plotStages.delete(key);if(!plot)return;
+    const key=`${col},${row}`,plot=this.farm.get(col,row);this.plotViews.get(key)?.destroy();this.plotViews.delete(key);this.plotVisualFrames.delete(key);if(!plot)return;
     const preview=this.pendingCropVisuals.get(key);
     const pending=preview?.intent.plantedAt===plot.plantedAt?preview:undefined;
-    if(pending?.action==='harvest'){this.plotStages.set(key,this.farm.stage(plot,Date.now()));return;}
+    const frame=this.cropVisualFrame(plot,Date.now());
+    if(pending?.action==='harvest'){this.plotVisualFrames.set(key,frame);return;}
     const p=plotPoint(col,row),container=this.add.container(p.x,p.y).setDepth(p.y+1),soil=this.add.graphics();
     container.add(this.add.image(0,0,tilledArt(this,pending?.action==='water')));
     container.add(soil);
     if(ownsTilledPlot(plot,this.accountId??(this.coopId||undefined),!this.coopGuest&&!this.observingId)){
       this.drawOwnSoilHighlight(soil,plot.plantedAt===null);
     }
-    if(plot.plantedAt!==null){const plant=this.add.graphics();this.drawPlantModel(plant,plot.cropId??'turnip',this.farm.stage(plot,Date.now()));container.add(plant);}
-    this.plotViews.set(key,container);this.plotStages.set(key,plot.plantedAt===null?null:this.farm.stage(plot,Date.now()));
+    if(frame!==null)container.add(this.cropSprite(plot.cropId??'turnip',frame));
+    this.plotViews.set(key,container);this.plotVisualFrames.set(key,frame);
   }
   private drawOwnSoilHighlight(soil:Phaser.GameObjects.Graphics,empty:boolean):void {
     const alpha=empty?0.95:0.42;
@@ -3158,46 +3160,25 @@ export class FarmScene extends Phaser.Scene {
     }
   }
 
-  private drawPlantModel(g:Phaser.GameObjects.Graphics,crop:string,stage:CropStage|null):void{
-    const size=stage==='ready'?1:stage==='growing'?.8:stage==='sprout'?.55:.25;
-    const h=Math.round(17*size);
-    g.fillStyle(0x422d28,.45).fillEllipse(0,7,25*size,8*size);
-    for(const side of [-1,1])for(let i=0;i<3;i++){
-      const x=side*(4+i*3)*size,y=2-h+i*4*size;
-      g.fillStyle(0x224b37).fillEllipse(x,y,10*size,9*size)
-        .fillStyle(i===1?0x82bf38:0x58a342).fillEllipse(x,y-2,9*size,7*size)
-        .fillStyle(0xc0e958).fillRect(x-2,y-4,4*size,2*size);
+  private cropVisualFrame(plot:Plot,now:number):CropArtFrame|null {
+    const stage=this.farm.stage(plot,now);
+    if(stage===null)return null;
+    if(plot.wateredAt===null||!plot.cropId||!plot.cropLevel)return cropArtFrame(stage,false,0);
+    const duration=this.farm.seedVariant(plot.cropId,plot.cropLevel).growthMs/growthRate(plot);
+    const elapsed=growthClock(now)-growthClock(plot.wateredAt);
+    return cropArtFrame(stage,true,elapsed/Math.max(1,duration));
+  }
+  private cropSprite(crop:CropId,frame:CropArtFrame):Phaser.GameObjects.Image {
+    const key='crop-art:'+crop+':'+frame;
+    // Each visual frame is baked once per game texture manager, rather than
+    // replaying pixel draw calls per plant or sending any new game requests.
+    if(!this.textures.exists(key)){
+      const g=this.add.graphics();
+      for(const run of cropArtwork(crop,frame))g.fillStyle(run.color,run.alpha).fillRect(run.x,run.y,run.w,1);
+      g.generateTexture(key,CROP_ART_WIDTH,CROP_ART_HEIGHT);
+      g.destroy();
     }
-    g.fillStyle(0x315d35).fillRect(-2,1-h,4,h+5);
-    if(crop==='carrot'){
-      g.fillStyle(0x4e9d48).fillRect(-8,-h+2,6,4).fillRect(2,-h-3,5,5);
-      if(stage==='ready')g.fillStyle(0xe68a32).fillTriangle(-5,0,6,0,0,8);
-    }else if(crop==='potato'){
-      g.fillStyle(0x478d45).fillEllipse(-6,-h/2,9,5).fillEllipse(5,-h,9,6);
-      if(stage==='ready')g.fillStyle(0xc99a52).fillEllipse(-5,4,8,5).fillEllipse(5,5,7,5);
-    }else if(crop==='tomato'){
-      g.fillStyle(0x41954b).fillRect(-8,-h,6,4).fillRect(2,-h+3,7,4);
-      if(stage==='growing'||stage==='ready')g.fillStyle(stage==='ready'?0xd94c35:0x83b83e).fillCircle(-6,-3,4).fillCircle(6,-7,4);
-    }else if(crop==='pumpkin'){
-      g.fillStyle(0x438c41).fillRect(-10,-h+4,9,6).fillRect(2,-h,8,6);
-      if(stage==='ready')g.fillStyle(0xe89427).fillEllipse(0,2,15,10).fillStyle(0xb96823).fillRect(-1,-2,2,8);
-    }else{
-      g.fillStyle(0x5ba34d).fillEllipse(-5,-h+2,8,5).fillEllipse(5,-h,8,5);
-      if(stage==='ready')g.fillStyle(0xf0dfbb).fillEllipse(0,3,11,8).fillStyle(0xb98bb9).fillRect(-4,-1,8,3);
-    }
-    g.fillStyle(0xc5ec6a).fillRect(-4,-h,3,2);
-    if(stage==='growing')g.fillStyle(0xffefb6).fillRect(-6,-h-2,4,4).fillRect(5,-h+3,4,4);
-    if(stage!=='ready')return;
-    if(crop==='pumpkin'){
-      for(const x of [-6,6,0])g.fillStyle(0xb34e1f).fillEllipse(x,2,10,15).fillStyle(0xff9221).fillEllipse(x,1,8,13).fillStyle(0xffcf42).fillRect(x-2,-4,3,4);
-      g.fillStyle(0x52652a).fillRect(-1,-9,4,5);
-    }else if(crop==='tomato'){
-      for(const [x,y] of [[-7,-3],[6,-7],[3,3]])g.fillStyle(0xa02f24).fillCircle(x,y,6).fillStyle(0xff5336).fillCircle(x,y-1,5).fillStyle(0xffc588).fillRect(x-3,y-4,3,2).fillStyle(0x49842b).fillRect(x-2,y-7,5,3);
-    }else if(crop==='turnip'){
-      g.fillStyle(0xfff1ca).fillCircle(0,3,8).fillTriangle(-3,9,4,8,0,14).fillStyle(0xd38ac2).fillEllipse(0,-1,16,7).fillStyle(0xffc7e4).fillRect(-5,-3,5,2);
-    }else if(crop==='carrot'){
-      g.fillStyle(0xff8824).fillTriangle(-8,-3,8,-3,0,13).fillStyle(0xffcd55).fillRect(-5,-2,8,3).fillRect(-2,5,4,2);
-    }else for(const x of [-6,6])g.fillStyle(0x925027).fillCircle(x,4,7).fillStyle(0xe7ae59).fillCircle(x,3,6).fillStyle(0xffdf89).fillRect(x-4,0,5,2).fillStyle(0x996336).fillRect(x+1,4,2,2);
+    return this.add.image(0,0,key).setOrigin(.5,CROP_ART_ORIGIN_Y);
   }
   private drawGround():void{
     const key=landscape(this,road,(x,y)=>this.isCropTile(x-10,y-3));
@@ -3446,9 +3427,10 @@ export class FarmScene extends Phaser.Scene {
     if(_time>=this.nextHudRefresh){this.nextHudRefresh=_time+500;this.updateCountdown(Date.now());this.updateHoveredCrop(undefined);this.syncAnimalViews();this.updateFishingHud();}
     if(_time>=this.nextCropRefresh){
       this.nextCropRefresh=_time+250;
+      const now=Date.now();
       for(const plot of this.farm.plots.values()){
-        const key=`${plot.col},${plot.row}`,stage=plot.plantedAt===null?null:this.farm.stage(plot,Date.now());
-        if(this.plotStages.get(key)!==stage)this.drawPlot(plot.col,plot.row);
+        const key=`${plot.col},${plot.row}`,frame=this.cropVisualFrame(plot,now);
+        if(this.plotVisualFrames.get(key)!==frame)this.drawPlot(plot.col,plot.row);
       }
     }
     const input=blocked?{x:0,y:0}:{x:Phaser.Math.Clamp(Number(this.keys.right.isDown||this.keys.right2.isDown)-Number(this.keys.left.isDown||this.keys.left2.isDown)+this.touchAxes.x,-1,1),y:Phaser.Math.Clamp(Number(this.keys.down.isDown||this.keys.down2.isDown)-Number(this.keys.up.isDown||this.keys.up2.isDown)+this.touchAxes.y,-1,1)};
