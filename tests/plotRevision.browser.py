@@ -53,8 +53,8 @@ async def run_case(browser,guest):
             else:result={'is_admin':False,'username':'tester'}
         elif path=='/rest/v1/farms':result={'snapshot':copy.deepcopy(map_state if guest and friend in url else own)}
         elif path=='/rest/v1/farm_removed_accounts':result=None
-        elif path=='/rest/v1/coop_rooms':result=None if guest else {'owner_id':uid}
-        elif path=='/rest/v1/friend_requests':result=[] if 'pending' in url else [{'sender_id':uid,'recipient_id':friend,'status':'accepted'}]
+        elif path=='/rest/v1/coop_rooms':result=[{'owner_id':friend}] if 'in.' in url else (None if guest else {'owner_id':uid})
+        elif path=='/rest/v1/friend_requests':result=[] if 'pending' in url else [{'id':'33333333-3333-4333-8333-333333333333','sender_id':uid,'recipient_id':friend,'status':'accepted'}]
         elif path=='/rest/v1/rpc/save_game_farm':
             incoming=json.loads(route.request.post_data)['state'];saves.append(copy.deepcopy(incoming))
             if incoming.get('adminRevision',0)!=own.get('adminRevision',0):
@@ -134,7 +134,7 @@ async def run_case(browser,guest):
     if guest:
         await page.locator('[data-action=account]').click()
         await page.locator('.account-tabs [data-tab=friends]').click()
-        await page.locator('#friend-list button',has_text='Join').click()
+        await page.locator('#friend-list [data-action=visit-friend]').click()
         await expect(page.locator('#coop-location-name')).to_contain_text('friend',timeout=15000)
     topic='realtime:coop-'+owner if guest else 'realtime:softfarm-'+uid
     for _ in range(120):

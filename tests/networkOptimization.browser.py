@@ -37,7 +37,7 @@ with sync_playwright() as p:
             elif path=='/rest/v1/farms':body={'snapshot':original if friend in url else saved}
             elif path=='/rest/v1/farm_removed_accounts':body=None
             elif path=='/rest/v1/coop_rooms':
-                if method=='GET':body={'owner_id':uid} if room_open else None
+                if method=='GET':body=[{'owner_id':friend}] if 'in.' in url else ({'owner_id':uid} if room_open else None)
                 elif method=='POST':room_open=True
                 elif method=='DELETE':room_open=False
             elif path=='/rest/v1/rpc/save_game_farm':
@@ -54,7 +54,7 @@ with sync_playwright() as p:
             elif path=='/rest/v1/rpc/coop_growth_percent':body=20
             elif path=='/rest/v1/rpc/farm_is_staff':body=False
             elif path=='/rest/v1/rpc/farm_santa_rewards_draw':body={'status':'complete','awards':[]}
-            elif path=='/rest/v1/friend_requests':body=[] if 'pending' in url else [{'sender_id':uid,'recipient_id':friend,'status':'accepted'}]
+            elif path=='/rest/v1/friend_requests':body=[] if 'pending' in url else [{'id':'33333333-3333-4333-8333-333333333333','sender_id':uid,'recipient_id':friend,'status':'accepted'}]
             elif path=='/rest/v1/farm_characters':body={'selected':'gardener-man','unlocked':['gardener-man']}
             elif path=='/rest/v1/rpc/coop_touch' or path=='/rest/v1/rpc/coop_join':body=None
             elif path.startswith('/rest/v1/rpc/'):body=None
@@ -93,7 +93,7 @@ with sync_playwright() as p:
         if not hosting:
             page.locator('[data-action=account]').click()
             page.locator('.account-tabs button[data-tab=friends]').click()
-            page.locator('#friend-list button',has_text='Join').click()
+            page.locator('#friend-list [data-action=visit-friend]').click()
             page.locator('#coop-location').wait_for(state='visible')
         room=uid if hosting else friend
         topic='realtime:coop-'+room

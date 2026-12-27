@@ -394,3 +394,70 @@ body.staff-visiting #farm-chat{display:none!important}
 #friend-feedback span{font:700 13px Nunito,sans-serif;overflow-wrap:anywhere;line-height:1.5}
 .friend-form button:disabled{opacity:.65;cursor:wait}
 @keyframes friend-feedback-in{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translate(-50%,0)}}
+
+/* Calm, balanced social panels; use the existing wooden frame and cream type. */
+#account-modal .account-layout[data-active-tab="friends"],
+#account-modal .account-layout[data-active-tab="coop"]{grid-template-columns:minmax(0,1fr);grid-auto-rows:auto}
+#account-modal .social-section{grid-column:1/-1;display:grid;gap:14px;padding:clamp(12px,2vw,18px);border:1px solid #ddbb7545;background:#23392d}
+#account-modal .social-section[hidden]{display:none}
+#account-modal .social-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#account-modal .social-heading h3{font-size:18px;line-height:1.3}
+#account-modal .social-heading p{margin:4px 0 0;color:#d6dec7;line-height:1.45;font-size:13px}
+#friend-refresh{flex:none;min-height:42px;padding:8px 12px;border:1px solid #afc58b;border-radius:9px;background:#3b5438;color:#f3edce;font:800 13px Nunito,sans-serif;cursor:pointer}
+#friend-refresh:disabled{opacity:.6;cursor:wait}
+.social-add{display:grid;gap:8px;padding:14px;border-radius:12px;background:#182b21;border:1px solid #b3bf8250}
+.social-add>label{font:900 14px Nunito,sans-serif;color:#ffdfa0}
+.social-add>small{font:700 12px Nunito,sans-serif;color:#cbdac0;line-height:1.5}
+#friends-section .friend-form{grid-template-columns:minmax(0,1fr) minmax(106px,140px);gap:8px}
+#friends-section .friend-form input,#friends-section .friend-form button{min-height:44px;font-size:14px}
+#friends-section .friend-form button{background:#547447;border-color:#e5d194;color:#fff5db}
+#account-modal #friend-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-height:none;overflow:visible;align-items:stretch}
+#friend-list .friend-group{display:grid;gap:8px;padding:10px;border:1px solid #d0d9a32c;border-radius:11px;background:#192d23;min-width:0}
+#friend-list .friend-group[data-friend-group="accepted"]{grid-column:1/-1}
+#friend-list .friend-group>header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:2px 2px 7px;border-bottom:1px solid #d9e3a42a}
+#friend-list .friend-group>header b{font:800 14px Nunito,sans-serif;color:#ffe0a2}
+#friend-list .friend-group>header span{flex:none;min-width:23px;text-align:center;padding:3px 5px;border-radius:12px;background:#506240;color:#fff5dc;font-size:12px}
+#friend-list .friend-empty{margin:0;padding:10px 4px;text-align:center;font-size:12px;color:#afc0ac}
+#account-modal #friend-list .friend-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:9px;border-radius:8px;background:#ffffff0a;min-width:0}
+#account-modal #friend-list [data-friend-group="accepted"] .friend-row{grid-template-columns:minmax(0,1fr) auto minmax(88px,auto)}
+#friend-list .friend-name{min-width:0;color:#fff5dc;font:800 14px Nunito,sans-serif;overflow-wrap:anywhere}
+#friend-list .friend-badge{font:800 11px Nunito,sans-serif;border-radius:20px;padding:5px 8px;white-space:nowrap}
+.friend-badge.pending{color:#ffe0a1;background:#66512f}
+.friend-badge.open{color:#d9ffd7;background:#365b3b}
+.friend-badge.closed{color:#ffd7c8;background:#664135}
+#account-modal #friend-list .friend-row button{min-height:38px;padding:7px 10px!important;border-radius:8px;border:1px solid #c9d7a0;background:#4c6a40;color:#fff5dc;font:800 12px Nunito,sans-serif;cursor:pointer}
+#account-modal #friend-list .friend-row button:disabled{opacity:.55;cursor:not-allowed}
+.coop-status-card{display:flex;align-items:center;gap:14px;padding:18px;background:#192d23;border:1px solid #c8d6a044;border-radius:12px}
+.coop-status-dot{flex:none;width:18px;height:18px;border-radius:50%;background:#b5aa88;box-shadow:0 0 0 5px #b5aa8823}
+.coop-status-card[data-state="open"] .coop-status-dot{background:#9ed58b;box-shadow:0 0 0 5px #9ed58b25}
+.coop-status-card[data-state="closed"] .coop-status-dot{background:#e1816d;box-shadow:0 0 0 5px #e1816d25}
+.coop-status-card[data-state="guest"] .coop-status-dot{background:#e2be73;box-shadow:0 0 0 5px #e2be7325}
+.coop-status-card small{color:#d4dbc4;font-size:12px}
+.coop-status-card b{display:block;font:900 20px Nunito,sans-serif;color:#fff2ca;margin:2px 0}
+.coop-status-card p{margin:0;font-size:13px;color:#ccd7c0;line-height:1.5}
+#account-modal #coop-toggle{display:flex;align-items:center;justify-content:flex-start;gap:15px;padding:14px 18px;min-height:70px;border:2px solid #dca28e;background:#703e33;border-radius:14px;text-align:left;color:#fff5dc}
+#account-modal #coop-toggle[aria-checked="true"]{border-color:#b5d18f;background:#416b42}
+#account-modal #coop-toggle:disabled{opacity:.65;cursor:wait}
+#account-modal #coop-toggle[hidden],#account-modal #coop-leave[hidden],#account-modal #coop-retry[hidden]{display:none}
+.coop-toggle-track{display:flex;align-items:center;flex:none;width:52px;height:29px;padding:3px;border-radius:30px;background:#2b2926;box-shadow:inset 0 1px 4px #1119;border:1px solid #ffffff30}
+.coop-toggle-track>span{display:block;width:21px;height:21px;border-radius:50%;background:#fff0d4;transition:transform .18s}
+#coop-toggle[aria-checked="true"] .coop-toggle-track>span{transform:translateX(22px)}
+.coop-toggle-copy{display:grid;gap:3px;min-width:0}
+.coop-toggle-copy>b{font:900 17px Nunito,sans-serif;color:#fff5dc}
+.coop-toggle-copy>small{font:700 12px Nunito,sans-serif;color:#f2e0c6}
+#account-modal #coop-leave,#account-modal #coop-retry{min-height:48px;border:1px solid #e0c482;border-radius:10px;background:#4b6941;color:#fff1ce;font:900 14px Nunito,sans-serif}
+.coop-help{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.coop-help article{display:grid;align-content:start;gap:5px;padding:12px;background:#192c23;border:1px solid #d5dc9f2b;border-radius:10px}
+.coop-help b{color:#ffdda0;font:900 13px Nunito,sans-serif}
+.coop-help span{color:#cbd9c3;font:700 12px Nunito,sans-serif;line-height:1.5}
+@media(max-width:550px){
+ #account-modal .social-section{padding:10px;gap:11px}
+ #account-modal #friend-list{grid-template-columns:minmax(0,1fr)}
+ #friends-section .friend-form{grid-template-columns:minmax(0,1fr)}
+ #account-modal #friend-list [data-friend-group="accepted"] .friend-row{grid-template-columns:minmax(0,1fr) auto}
+ #account-modal #friend-list [data-friend-group="accepted"] .friend-row>button{grid-column:1/-1;min-height:44px}
+ #friend-list .friend-row button{min-height:42px}
+ .coop-help{grid-template-columns:minmax(0,1fr)}
+ .coop-status-card{padding:13px}
+ #account-modal .social-heading h3{font-size:16px}
+}

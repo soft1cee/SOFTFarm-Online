@@ -117,6 +117,12 @@ export class FarmScene extends Phaser.Scene {
   private menuBlocked=false;
   private friendChannel?: ReturnType<NonNullable<typeof supabase>['channel']>;
   private friendRefreshTimer?: number;
+  private friendRefreshRunning=false;
+  private friendRefreshAgain=false;
+  private socialNoticeKeys=new Set<string>();
+  private socialNames=new Map<string,string>();
+  private socialAlive=true;
+  private accountFeedbackTimer?:number;
   private farmReady = false;
   private farmLoading = false;
   private openToolDropdown: Tool|null = null;
@@ -132,6 +138,9 @@ export class FarmScene extends Phaser.Scene {
   private authStatus!: HTMLElement;
   private coopOwner:string|null=null;
   private coopGuest=false;
+  private coopGuestName='';
+  private coopRoomKnown=false;
+  private coopUiBusy=false;
   private ownSnapshot:FarmSnapshot|null=null;
   private coopChannel:ReturnType<NonNullable<typeof supabase>['channel']>|null=null;
   private resetToken?:string;
@@ -887,9 +896,10 @@ export class FarmScene extends Phaser.Scene {
       this.farmReady=true;
       void this.loadOutfit().catch(console.error);
       status.hidden=true;
-      const room=await this.repository.ownRoom().catch(()=>null);
+      const room=await this.repository.ownRoom().then(value=>{this.coopRoomKnown=true;return value;}).catch(()=>{this.coopRoomKnown=false;return null;});
       if(room&&!this.coopOwner)await this.connectCoop(room,false);
       else void this.refreshPlotQuota();
+      this.syncCoopUi();
       this.scheduleAutoSave();
     }catch(error){
       this.authStatus.textContent=error instanceof Error?`โหลดฟาร์มไม่สำเร็จ · ${error.message}`:'โหลดฟาร์มไม่สำเร็จ';
@@ -941,16 +951,9 @@ export class FarmScene extends Phaser.Scene {
     document.querySelector('#auth-load')!.addEventListener('click',()=>void run(async()=>{const snapshot=await this.repository.load();if(!snapshot){this.authStatus.textContent='ยังไม่มีข้อมูลฟาร์มบนบัญชีนี้';return;}this.restore(snapshot);this.authStatus.textContent='โหลดฟาร์มจาก Supabase แล้ว';}));
     const friendButton=document.querySelector<HTMLButtonElement>('#friend-request')!;
     const friendInput=document.querySelector<HTMLInputElement>('#friend-username')!;
-    const friendFeedback=document.querySelector<HTMLElement>('#friend-feedback')!;
-    let friendTimer:number|undefined,friendUiAlive=true;
+    let friendUiAlive=true;
     const feedback=(title:string,detail:string,kind:'success'|'info'|'error')=>{
-      if(!friendUiAlive)return;
-      window.clearTimeout(friendTimer);
-      friendFeedback.dataset.kind=kind;
-      friendFeedback.querySelector('strong')!.textContent=title;
-      friendFeedback.querySelector('span')!.textContent=detail;
-      friendFeedback.hidden=false;
-      friendTimer=window.setTimeout(()=>{friendFeedback.hidden=true;},5000);
+      if(friendUiAlive)this.showAccountFeedback(title,detail,kind);
     };
     const sendFriend=async()=>{
       if(friendButton.disabled||!friendUiAlive)return;
@@ -958,25 +961,27 @@ export class FarmScene extends Phaser.Scene {
       if(!value){feedback('กรอกชื่อเพื่อนก่อน','ระบุ Username ของเพื่อนที่ต้องการเพิ่ม','error');return;}
       friendButton.disabled=true;
       friendButton.textContent='กำลังส่ง…';
+      feedback('กำลังส่งคำขอ…','กรุณารอสักครู่','info');
       try{
         const result=await this.repository.requestFriend(value);
         if(!friendUiAlive)return;
         if(result.status==='sent')feedback('ส่งคำขอเป็นเพื่อนแล้ว',`รอ ${result.username} ตอบรับคำขอของคุณ`,'success');
         else if(result.status==='pending')feedback('ส่งคำขอไปแล้ว',`กำลังรอ ${result.username} ตอบรับ ไม่ต้องส่งซ้ำ`,'info');
         else if(result.status==='accepted')feedback('เป็นเพื่อนกันแล้ว',`คุณกับ ${result.username} เป็นเพื่อนกันอยู่แล้ว`,'info');
-        else {feedback('มีคำขอจากเพื่อนคนนี้',`กดรับคำขอของ ${result.username} ในรายชื่อด้านล่าง`,'info');void this.refreshFriends().catch(console.error);}
+        else feedback('มีคำขอจากเพื่อนคนนี้',`กดรับคำขอของ ${result.username} ในรายชื่อด้านล่าง`,'info');
+        this.queueFriendRefresh();
         if(friendInput.value.trim()===value)friendInput.value='';
       }catch(error){
         const detail=error instanceof Error?error.message:'ไม่สามารถเชื่อมต่อระบบเพื่อนได้ กรุณาลองใหม่';
         feedback('เพิ่มเพื่อนไม่สำเร็จ',detail,'error');
-      }finally{if(friendUiAlive){friendButton.disabled=false;friendButton.textContent='เพิ่มเพื่อน';}}
+      }finally{if(friendUiAlive){friendButton.disabled=false;friendButton.textContent='ส่งคำขอ';}}
     };
     friendButton.disabled=false;
-    friendButton.textContent='เพิ่มเพื่อน';
+    friendButton.textContent='ส่งคำขอ';
     friendButton.onclick=()=>void sendFriend();
     friendInput.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();void sendFriend();}};
     document.querySelector<HTMLButtonElement>('#friend-refresh')!.onclick=()=>void run(async()=>{await this.refreshFriends();});
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{friendUiAlive=false;window.clearTimeout(friendTimer);friendFeedback.hidden=true;friendButton.onclick=null;friendInput.onkeydown=null;});
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{friendUiAlive=false;this.socialAlive=false;window.clearTimeout(this.accountFeedbackTimer);document.querySelector<HTMLElement>('#friend-feedback')!.hidden=true;friendButton.onclick=null;friendInput.onkeydown=null;});
     document.querySelector<HTMLFormElement>('#password-change-form')!.addEventListener('submit',event=>{event.preventDefault();void run(async()=>{const current=document.querySelector<HTMLInputElement>('#current-password')!,next=document.querySelector<HTMLInputElement>('#new-password')!,confirm=document.querySelector<HTMLInputElement>('#confirm-password')!;if(next.value!==confirm.value)throw new Error('ยืนยันรหัสผ่านใหม่ไม่ตรงกัน');await this.repository.changePassword(current.value,next.value);current.value='';next.value='';confirm.value='';this.authStatus.textContent='เปลี่ยนรหัสผ่านเรียบร้อยแล้ว';});});
     if(!supabase){this.authStatus.textContent='ยังไม่ได้ตั้งค่า Supabase';return;}
     void supabase.auth.getSession().then(({data})=>{this.authStatus.textContent=data.session?'เข้าสู่ระบบแล้ว':'เข้าสู่ระบบเพื่อใช้ Cloud Save';});
@@ -986,6 +991,13 @@ export class FarmScene extends Phaser.Scene {
   private bindAccountModal():void{
     setupAccountTabs();
     const modal=document.querySelector<HTMLElement>('#account-modal')!;
+    const tabs=new AbortController();
+    modal.addEventListener('accounttabchange',event=>{
+      const tab=(event as CustomEvent<string>).detail;
+      if(tab==='friends'&&!modal.hidden)void this.refreshFriends().catch(console.error);
+      if(tab==='coop'&&!modal.hidden){this.syncCoopUi();if(!this.coopRoomKnown&&!this.coopGuest&&!this.coopUiBusy)void this.refreshCoopState();}
+    },{signal:tabs.signal});
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>tabs.abort());
     document.querySelector<HTMLButtonElement>('#account-close')!.onclick=()=>{modal.hidden=true;};
     modal.addEventListener('click',event=>{if(event.target===modal)modal.hidden=true;});
     this.input.keyboard?.on('keydown-ESC',()=>{if(!modal.hidden)modal.hidden=true;});
@@ -1045,8 +1057,8 @@ export class FarmScene extends Phaser.Scene {
       if(!data.user||!supabase)return;const ownerId=data.user.id;this.accountId=ownerId;
       for(const plot of this.farm.plots.values())this.drawPlot(plot.col,plot.row);
       this.friendChannel=supabase.channel('friends-'+ownerId)
-        .on('postgres_changes',{event:'*',schema:'public',table:'friend_requests',filter:'recipient_id=eq.'+ownerId},()=>this.queueFriendRefresh())
-        .on('postgres_changes',{event:'*',schema:'public',table:'friend_requests',filter:'sender_id=eq.'+ownerId},()=>this.queueFriendRefresh()).subscribe();
+        .on('postgres_changes',{event:'*',schema:'public',table:'friend_requests',filter:'recipient_id=eq.'+ownerId},payload=>{this.queueFriendRefresh();void this.handleSocialNotice(payload.eventType,payload.new,ownerId);})
+        .on('postgres_changes',{event:'*',schema:'public',table:'friend_requests',filter:'sender_id=eq.'+ownerId},payload=>{this.queueFriendRefresh();void this.handleSocialNotice(payload.eventType,payload.new,ownerId);}).subscribe();
       this.farmChannel=supabase.channel(`softfarm-${ownerId}`).on('postgres_changes',{event:'UPDATE',schema:'public',table:'farms',filter:`owner_id=eq.${ownerId}`},payload=>{
         const snapshot=(payload.new as {snapshot?:FarmSnapshot & {saveSource?:string}}).snapshot;if(!this.farmReady||!snapshot)return;
         if(snapshot.resetToken!==this.resetToken){this.farmReady=false;this.saveDirty=false;window.location.reload();return;}
@@ -1115,28 +1127,102 @@ export class FarmScene extends Phaser.Scene {
     return this.farmSaveConflict || this.staffWalkTransition || !document.querySelector<HTMLElement>('#account-modal')!.hidden ||
       !document.querySelector<HTMLElement>('#shop-panel')!.hidden;
   }
-  private openAccountPanel():void{const modal=document.querySelector<HTMLElement>('#account-modal')!;modal.hidden=false;document.querySelector<HTMLButtonElement>('#account-close')!.focus();void this.refreshAccountDetails();void this.refreshFriends();}
+  private openAccountPanel():void{
+    const modal=document.querySelector<HTMLElement>('#account-modal')!;modal.hidden=false;
+    document.querySelector<HTMLButtonElement>('#account-close')!.focus();
+    void this.refreshAccountDetails();this.syncCoopUi();
+    const tab=modal.querySelector<HTMLElement>('.account-layout')?.dataset.activeTab;
+    if(tab==='friends')void this.refreshFriends().catch(console.error);
+    if(tab==='coop'&&!this.coopRoomKnown&&!this.coopGuest&&!this.coopUiBusy)void this.refreshCoopState();
+  }
+  private showAccountFeedback(title:string,detail:string,kind:'success'|'info'|'error'):void{
+    if(!this.socialAlive)return;
+    const feedback=document.querySelector<HTMLElement>('#friend-feedback')!;
+    window.clearTimeout(this.accountFeedbackTimer);feedback.dataset.kind=kind;
+    feedback.querySelector('strong')!.textContent=title;feedback.querySelector('span')!.textContent=detail;
+    feedback.hidden=false;
+    this.accountFeedbackTimer=window.setTimeout(()=>{feedback.hidden=true;},5000);
+  }
+  private syncCoopUi():void{
+    const toggle=document.querySelector<HTMLButtonElement>('#coop-toggle')!;
+    const leave=document.querySelector<HTMLButtonElement>('#coop-leave')!;
+    const retry=document.querySelector<HTMLButtonElement>('#coop-retry')!;
+    const title=document.querySelector<HTMLElement>('#coop-state-title')!;
+    const detail=document.querySelector<HTMLElement>('#coop-state-detail')!;
+    const status=document.querySelector<HTMLElement>('.coop-status-card')!;
+    const label=document.querySelector<HTMLElement>('#coop-toggle-label')!;
+    const help=document.querySelector<HTMLElement>('#coop-toggle-help')!;
+    const open=!!this.coopOwner&&!this.coopGuest;
+    const known=this.coopRoomKnown;
+    toggle.hidden=this.coopGuest;leave.hidden=!this.coopGuest;
+    retry.hidden=known||this.coopGuest||this.coopUiBusy;
+    toggle.disabled=this.coopUiBusy||!known||!this.farmReady;
+    leave.disabled=this.coopUiBusy||!this.farmReady;
+    toggle.setAttribute('aria-checked',String(open));
+    toggle.dataset.state=open?'open':'closed';
+    status.dataset.state=this.coopGuest?'guest':!known?'loading':open?'open':'closed';
+    title.textContent=this.coopGuest?'อยู่ฟาร์มเพื่อน':!known?'ยังไม่ทราบสถานะฟาร์ม':open?'ฟาร์มเปิดอยู่':'ฟาร์มปิดอยู่';
+    detail.textContent=this.coopGuest?(this.coopGuestName?'กำลังเล่นที่ฟาร์มของ '+this.coopGuestName:'กำลังอยู่ที่ฟาร์มเพื่อน'):!known?'ตรวจสอบสถานะจากเซิร์ฟเวอร์ก่อนเปลี่ยนการตั้งค่า':open?'เพื่อนที่ตอบรับแล้วสามารถเข้ามาเล่นด้วยได้':'เพื่อนยังไม่สามารถเข้ามาเล่นในฟาร์มนี้ได้';
+    label.textContent=this.coopUiBusy?'กำลังดำเนินการ…':!known?'รอตรวจสอบสถานะ':open?'เปิดฟาร์มแล้ว':'ปิดฟาร์มอยู่';
+    help.textContent=!known?'ตรวจสอบสถานะก่อน':open?'กดเพื่อปิดฟาร์ม':'กดเพื่อเปิดฟาร์มให้เพื่อน';
+    leave.textContent=this.coopUiBusy?'กำลังกลับฟาร์ม…':'← กลับฟาร์มของฉัน';
+  }
+  private async refreshCoopState():Promise<void>{
+    if(this.coopUiBusy||this.coopGuest||!this.farmReady)return;
+    this.coopUiBusy=true;this.syncCoopUi();
+    try{
+      const room=await this.repository.ownRoom();
+      if(!this.socialAlive)return;
+      if(room&&this.coopOwner!==room)await this.connectCoop(room,false);
+      if(!room&&this.coopOwner)await this.disconnectCoop();
+      this.coopRoomKnown=true;
+    }catch{this.coopRoomKnown=false;this.showAccountFeedback('ตรวจสอบสถานะไม่สำเร็จ','ลองตรวจสอบสถานะอีกครั้ง','error');}
+    finally{this.coopUiBusy=false;if(this.socialAlive)this.syncCoopUi();}
+  }
+  private coopError(error:unknown):string{
+    const message=String((error as {message?:string}|null)?.message??error);
+    if(/Room closed|Host offline/i.test(message))return 'ฟาร์มเพื่อนปิดอยู่ ลองอัปเดตรายชื่ออีกครั้ง';
+    if(/Room full/i.test(message))return 'ฟาร์มเพื่อนเต็มแล้ว ลองใหม่ภายหลัง';
+    if(/Friends only/i.test(message))return 'ต้องตอบรับเป็นเพื่อนกันก่อน';
+    return error instanceof Error?error.message:'ดำเนินการไม่สำเร็จ กรุณาลองใหม่';
+  }
   private bindCoop():void {
     const blockDuringAction=(event:MouseEvent):void=>{if(this.coopActBusy&&event.target instanceof HTMLElement&&event.target.closest('#shop-panel,#account-modal,#farm-actions,.tools')){event.preventDefault();event.stopImmediatePropagation();}};
     document.addEventListener('click',blockDuringAction,true);
-    document.querySelector<HTMLButtonElement>('#coop-return')!.onclick=()=>void this.leaveCoop();
+
     for(const selector of ['#auth-load','#auth-logout'])document.querySelector(selector)!.addEventListener('click',event=>{if(this.coopGuest){event.stopImmediatePropagation();this.authStatus.textContent='กลับฟาร์มตัวเองก่อน';}},true);
-    const run=(fn:()=>Promise<void>)=>void fn().catch(error=>{this.authStatus.textContent=error instanceof Error?error.message:String(error.message??error);});
-    document.querySelector<HTMLButtonElement>('#coop-open')!.onclick=()=>run(async()=>{
-      if(this.coopGuest)throw new Error('ออกจากฟาร์มเพื่อนก่อน');
-      await this.flushAutoSave();if(this.saveDirty)throw new Error('บันทึกฟาร์มไม่สำเร็จ');
-      const id=await this.repository.openRoom();await this.connectCoop(id,false);this.authStatus.textContent='เปิดห้องแล้ว · ใช้ทรัพยากรของแต่ละคน';
-    });
-    document.querySelector<HTMLButtonElement>('#coop-close')!.onclick=()=>run(async()=>{if(this.coopGuest)throw new Error('เฉพาะเจ้าของห้อง');await this.repository.closeRoom();await this.disconnectCoop();void this.refreshPlotQuota();this.authStatus.textContent='ปิดห้องแล้ว';});
-    document.querySelector<HTMLButtonElement>('#coop-leave')!.onclick=()=>run(()=>this.leaveCoop());
+    const run=async(fn:()=>Promise<void>,reconcile=false)=>{
+      if(this.coopUiBusy||this.coopActBusy||!this.farmReady)return;
+      this.coopUiBusy=true;this.syncCoopUi();
+      try{await fn();}
+      catch(error){this.showAccountFeedback('ดำเนินการ Co-op ไม่สำเร็จ',this.coopError(error),'error');if(reconcile)this.coopRoomKnown=false;}
+      finally{this.coopUiBusy=false;if(this.socialAlive)this.syncCoopUi();}
+    };
+    const toggle=document.querySelector<HTMLButtonElement>('#coop-toggle')!;
+    toggle.onclick=()=>void run(async()=>{
+      if(this.coopGuest||!this.coopRoomKnown)return;
+      await this.flushAutoSave();if(this.saveDirty)throw new Error('บันทึกฟาร์มไม่สำเร็จ กรุณาลองใหม่');
+      if(this.coopOwner){
+        await this.repository.closeRoom();await this.disconnectCoop();void this.refreshPlotQuota();
+        this.coopRoomKnown=true;this.showAccountFeedback('ปิดฟาร์มแล้ว','เพื่อนไม่สามารถเข้ามาเล่นในฟาร์มได้','success');
+      }else{
+        const id=await this.repository.openRoom();await this.connectCoop(id,false);
+        this.coopRoomKnown=true;this.showAccountFeedback('เปิดฟาร์มแล้ว','เพื่อนที่ตอบรับกันแล้วสามารถเข้ามาได้','success');
+      }
+    },true);
+    document.querySelector<HTMLButtonElement>('#coop-retry')!.onclick=()=>void this.refreshCoopState();
+    const leave=()=>void run(async()=>{await this.leaveCoop();this.showAccountFeedback('กลับฟาร์มของคุณแล้ว','สามารถเล่นต่อได้ตามปกติ','success');});
+    document.querySelector<HTMLButtonElement>('#coop-leave')!.onclick=leave;
+    document.querySelector<HTMLButtonElement>('#coop-return')!.onclick=leave;
+    this.syncCoopUi();
     this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{document.removeEventListener('click',blockDuringAction,true);document.body.classList.remove('staff-visiting');if(this.staffVisit)void supabase?.rpc('farm_staff_walk_leave');void this.disconnectCoop();});
   }
   private async joinCoop(id:string,name:string):Promise<void>{
     if(this.coopGuest)throw new Error('ออกจากห้องเดิมก่อน');
-    const snapshot=await this.repository.joinRoom(id);
     await this.flushAutoSave();if(this.saveDirty)throw new Error('บันทึกฟาร์มตนเองไม่สำเร็จ');
+    const snapshot=await this.repository.joinRoom(id);
     await this.disconnectCoop();this.ownSnapshot=this.snapshot();this.coopGuest=true;
-    await this.connectCoop(id,true);this.applyGuestSnapshot(snapshot);
+    await this.connectCoop(id,true);this.coopGuestName=name;this.applyGuestSnapshot(snapshot);this.syncCoopUi();
     document.querySelector<HTMLElement>('#account-modal')!.hidden=true;
     document.querySelector<HTMLElement>('#coop-location-name')!.textContent='ฟาร์มของ '+name;
     document.querySelector<HTMLElement>('#coop-location')!.hidden=false;
@@ -1172,7 +1258,7 @@ export class FarmScene extends Phaser.Scene {
   }
   private async connectCoop(id:string,guest:boolean):Promise<void>{
     if(!supabase)throw new Error('Supabase unavailable');
-    await this.disconnectCoop();if(guest)this.mapRevision=0;this.coopOwner=id;this.coopGuest=guest;this.coopBonusChecks.burst(Date.now(),30000);this.coopId=await this.repository.userId();
+    await this.disconnectCoop();if(guest)this.mapRevision=0;this.coopOwner=id;this.coopGuest=guest;if(!guest)this.coopRoomKnown=true;this.coopBonusChecks.burst(Date.now(),30000);this.coopId=await this.repository.userId();
     this.coopName=(await this.repository.accountInfo()).username;
     const channel=supabase.channel('coop-'+id);this.coopChannel=channel;
     this.chat.setRoom(true);
@@ -1282,30 +1368,99 @@ export class FarmScene extends Phaser.Scene {
     if(this.coopChannel){const ch=this.coopChannel;void ch.send({type:'broadcast',event:'leave',payload:{id:this.coopId}});this.coopChannel=null;void supabase?.removeChannel(ch);}
     document.querySelector<HTMLElement>('#coop-growth-bonus')!.hidden=true;
     if(this.coopGuest)this.mapRevision=0;
-    this.coopOwner=null;for(const id of this.peers.keys())this.holiday?.removeHat(id);for(const sprite of this.peers.values())sprite.destroy();this.peers.clear();for(const label of this.peerLabels.values())label.destroy();this.peerLabels.clear();this.peerTargets.clear();
+    this.coopOwner=null;this.coopGuestName='';for(const id of this.peers.keys())this.holiday?.removeHat(id);for(const sprite of this.peers.values())sprite.destroy();this.peers.clear();for(const label of this.peerLabels.values())label.destroy();this.peerLabels.clear();this.peerTargets.clear();
     for(const id of this.peerWings.keys())this.removePeerWings(id);
     for(const id of this.peerFishingLines.keys())this.removeFishingLine(id);
     document.querySelector<HTMLElement>('#coop-location')!.hidden=true;
   }
   private async leaveCoop():Promise<void>{
-    if(this.coopActBusy)return;
-    const saved=this.personalSnapshot();await this.flushAutoSave();if(this.saveDirty)return;
+    if(this.coopActBusy||!this.coopGuest)return;
+    const saved=this.personalSnapshot();await this.flushAutoSave();if(this.saveDirty)throw new Error('บันทึกฟาร์มไม่สำเร็จ กรุณาลองใหม่');
     await this.disconnectCoop();this.coopGuest=false;this.ownSnapshot=null;this.guestHouseLevel=1;this.drawHouse();
     const latest=await this.repository.load().catch(()=>null);
     if(latest)this.restore(latest);else if(saved)this.restore(saved);
-    const room=await this.repository.ownRoom().catch(()=>null);if(room)await this.connectCoop(room,false);else void this.refreshPlotQuota();
-    this.authStatus.textContent='ออกจากห้องแล้ว';
+    const room=await this.repository.ownRoom().then(value=>{this.coopRoomKnown=true;return value;}).catch(()=>{this.coopRoomKnown=false;return null;});if(room)await this.connectCoop(room,false);else void this.refreshPlotQuota();
+    this.syncCoopUi();this.authStatus.textContent='ออกจากห้องแล้ว';
   }
   private async refreshAccountDetails():Promise<void>{const host=document.querySelector<HTMLElement>('#account-details')!;host.textContent='กำลังโหลดข้อมูลบัญชี…';try{const account=await this.repository.accountInfo();host.replaceChildren();for(const [label,value] of [['ชื่อผู้ใช้',account.username],['สถานะ',account.isAdmin?'ผู้ดูแลระบบ':'ผู้เล่น'],['รหัสบัญชี',account.userId],['สร้างบัญชี',new Date(account.createdAt).toLocaleString('th-TH')]]){const term=document.createElement('dt'),description=document.createElement('dd');term.textContent=label;description.textContent=value;host.append(term,description);}}catch(error){host.textContent=error instanceof Error?error.message:'โหลดข้อมูลบัญชีไม่สำเร็จ';}}
+  private isFriendsTabOpen():boolean{
+    const modal=document.querySelector<HTMLElement>('#account-modal');
+    return !!modal&&!modal.hidden&&modal.querySelector<HTMLElement>('.account-layout')?.dataset.activeTab==='friends';
+  }
   private queueFriendRefresh():void{
+    if(!this.isFriendsTabOpen())return;
     window.clearTimeout(this.friendRefreshTimer);
     this.friendRefreshTimer=window.setTimeout(()=>{void this.refreshFriends().catch(console.error);},100);
   }
+  private async handleSocialNotice(event:string,row:Record<string,unknown>,me:string):Promise<void>{
+    if(!this.socialAlive||typeof row.id!=='string')return;
+    const accepted=event==='UPDATE'&&row.status==='accepted'&&row.sender_id===me;
+    const incoming=event==='INSERT'&&row.status==='pending'&&row.recipient_id===me;
+    const other=accepted?row.recipient_id:incoming?row.sender_id:null;
+    if(typeof other!=='string'||other===me)return;
+    const key=row.id+':'+row.status;if(this.socialNoticeKeys.has(key))return;
+    this.socialNoticeKeys.add(key);
+    if(this.socialNoticeKeys.size>256)this.socialNoticeKeys.delete(this.socialNoticeKeys.values().next().value!);
+    let name=this.socialNames.get(other);
+    if(!name&&supabase){
+      const profile=await supabase.from('profiles').select('username').eq('id',other).maybeSingle();
+      if(!profile.error&&profile.data?.username){name=String(profile.data.username);this.socialNames.set(other,name);}
+    }
+    if(!this.socialAlive)return;
+    this.showReward('🤝',accepted?(name??'เพื่อน')+' ตอบรับคำขอเป็นเพื่อนแล้ว':(name??'ผู้เล่น')+' ส่งคำขอเป็นเพื่อนถึงคุณ');
+  }
   private async refreshFriends():Promise<void>{
-    const list=document.querySelector<HTMLElement>('#friend-list')!,requests=await this.repository.pendingRequests(),friends=await this.repository.friends();list.replaceChildren();
-    for(const request of requests){const row=document.createElement('div'),label=document.createElement('span'),button=document.createElement('button');label.textContent=`คำขอจาก ${request.username} `;button.textContent='รับ';button.onclick=()=>void this.repository.acceptFriend(request.id).then(()=>this.refreshFriends()).catch(error=>{this.authStatus.textContent=error instanceof Error?error.message:'เกิดข้อผิดพลาด';});row.append(label,button);list.append(row);}
-    for(const friend of friends){const row=document.createElement('div'),label=document.createElement('span'),button=document.createElement('button');label.textContent=friend.username;button.textContent='Join';button.onclick=()=>void this.joinCoop(friend.id,friend.username).catch(error=>{this.authStatus.textContent=error instanceof Error?error.message:String(error.message??error);});row.append(label,button);list.append(row);}
-    if(!requests.length&&!friends.length)list.textContent='ยังไม่มีคำขอหรือเพื่อน';
+    if(!this.isFriendsTabOpen()||!this.socialAlive)return;
+    if(this.friendRefreshRunning){this.friendRefreshAgain=true;return;}
+    this.friendRefreshRunning=true;
+    const list=document.querySelector<HTMLElement>('#friend-list')!,refresh=document.querySelector<HTMLButtonElement>('#friend-refresh')!;
+    refresh.disabled=true;refresh.textContent='กำลังอัปเดต…';
+    if(!list.childElementCount)list.textContent='กำลังโหลดรายชื่อเพื่อน…';
+    try{
+      const overview=await this.repository.friendOverview();if(!this.socialAlive||!this.isFriendsTabOpen())return;
+      for(const row of [...overview.incoming,...overview.outgoing,...overview.accepted])this.socialNames.set(row.id,row.username);
+      list.replaceChildren();
+      const group=(key:string,title:string,count:number,empty:string)=>{
+        const box=document.createElement('article');box.dataset.friendGroup=key;box.className='friend-group';
+        const head=document.createElement('header'),label=document.createElement('b'),num=document.createElement('span');
+        label.textContent=title;num.textContent=String(count);head.append(label,num);box.append(head);
+        if(!count){const hint=document.createElement('p');hint.className='friend-empty';hint.textContent=empty;box.append(hint);}
+        list.append(box);return box;
+      };
+      const incoming=group('incoming','คำขอที่ได้รับ',overview.incoming.length,'ยังไม่มีคำขอเข้ามา');
+      const outgoing=group('outgoing','รอเพื่อนตอบรับ',overview.outgoing.length,'ไม่มีคำขอที่รอตอบรับ');
+      const accepted=group('accepted','เพื่อนทั้งหมด',overview.accepted.length,'ยังไม่มีเพื่อนในรายชื่อ');
+      const row=(host:HTMLElement,id:string,username:string)=>{
+        const item=document.createElement('div');item.className='friend-row';item.dataset.friendId=id;
+        const label=document.createElement('span');label.className='friend-name';label.textContent=username;item.append(label);host.append(item);return item;
+      };
+      for(const request of overview.incoming){
+        const item=row(incoming,request.id,request.username),button=document.createElement('button');
+        button.type='button';button.textContent='รับคำขอ';button.dataset.action='accept-friend';
+        button.onclick=async()=>{if(button.disabled)return;button.disabled=true;button.textContent='กำลังรับ…';
+          try{await this.repository.acceptFriend(request.requestId);this.showAccountFeedback('รับเพื่อนแล้ว','คุณกับ '+request.username+' เป็นเพื่อนกันแล้ว','success');await this.refreshFriends();}
+          catch{this.showAccountFeedback('รับคำขอไม่สำเร็จ','กรุณาลองใหม่','error');button.disabled=false;button.textContent='รับคำขอ';}};
+        item.append(button);
+      }
+      for(const request of overview.outgoing){
+        const item=row(outgoing,request.id,request.username),badge=document.createElement('small');badge.className='friend-badge pending';badge.textContent='รอตอบรับ';item.append(badge);
+      }
+      for(const friend of overview.accepted){
+        const item=row(accepted,friend.id,friend.username),badge=document.createElement('small'),button=document.createElement('button');
+        badge.className='friend-badge '+(friend.roomOpen===true?'open':friend.roomOpen===false?'closed':'pending');
+        badge.textContent=friend.roomOpen===true?'ฟาร์มเปิด':friend.roomOpen===false?'ฟาร์มปิด':'ไม่ทราบสถานะ';
+        button.type='button';button.dataset.action='visit-friend';button.textContent='เข้าฟาร์ม';
+        button.disabled=friend.roomOpen===false||this.coopGuest||this.coopUiBusy;
+        if(this.coopGuest)button.title='กลับฟาร์มตัวเองก่อน';else if(friend.roomOpen===false)button.title='เพื่อนยังไม่เปิดฟาร์ม';
+        button.onclick=async()=>{if(button.disabled||this.coopUiBusy||this.coopActBusy)return;
+          this.coopUiBusy=true;button.disabled=true;button.textContent='กำลังเข้า…';this.syncCoopUi();
+          try{await this.joinCoop(friend.id,friend.username);}
+          catch(error){this.showAccountFeedback('เข้าฟาร์มไม่สำเร็จ',this.coopError(error),'error');}
+          finally{this.coopUiBusy=false;if(this.socialAlive){this.syncCoopUi();button.disabled=friend.roomOpen===false||this.coopGuest;button.textContent='เข้าฟาร์ม';}}};
+        item.append(badge,button);
+      }
+    }catch{if(this.socialAlive&&this.isFriendsTabOpen())list.textContent='โหลดรายชื่อไม่สำเร็จ กดอัปเดตเพื่อลองใหม่';}
+    finally{this.friendRefreshRunning=false;if(this.socialAlive){refresh.disabled=false;refresh.textContent='⟳ อัปเดต';if(this.friendRefreshAgain){this.friendRefreshAgain=false;this.queueFriendRefresh();}}}
   }
   private snapshot():FarmSnapshot {return {version:1,plotRevision:this.mapRevision,santaHatEquipped:this.santaHatEquipped,wingEquipped:this.equippedWing==='wing01',equippedWing:this.equippedWing,resetToken:this.resetToken,adminRevision:this.adminRevision,bulkPurchaseRevision:this.bulkPurchaseRevision,houseLevel:this.houseLevel,gold:this.management.gold,level:this.management.level,exp:this.management.exp,seeds:this.farm.seedCount('turnip-lv1'),turnips:this.farm.productCount('turnip'),seedInventory:{...this.farm.inventory.seeds},harvestInventory:{...this.farm.inventory.harvest},selectedSeedId:this.farm.selectedSeedId,selectedFeedKind:this.selectedFeedKind,activeTool:this.farm.activeTool,hoeId:this.farm.hoeId,hoeUses:this.farm.hoeUses,hoeInventory:[...this.farm.hoeInventory],hoeCharges:{...this.farm.hoeCharges},animalZoneUnlocked:this.management.animalZoneUnlocked,animalZonesUnlocked:{...this.management.animalZonesUnlocked},player:{...this.position},animals:this.management.animals.map(a=>({...a})),queue:this.management.queue.map(o=>({...o})),plots:[...this.farm.plots.values()].map(plot=>({...plot}))};}
   private restore(snapshot:FarmSnapshot):void {

@@ -211,6 +211,33 @@ export class FarmRepository {
     if(confirmed)return {username:friend.username,status:confirmed};
     throw new Error('ส่งคำขอไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
   }
+  async friendOverview():Promise<{incoming:Array<{id:string;requestId:string;username:string}>;outgoing:Array<{id:string;username:string}>;accepted:Array<{id:string;username:string;roomOpen:boolean|null}>}>{
+    if(!supabase)throw new Error('ยังไม่ได้เชื่อมต่อระบบเพื่อน');
+    const me=await this.userId();
+    const {data,error}=await supabase.from('friend_requests').select('id,sender_id,recipient_id,status').or(`sender_id.eq.${me},recipient_id.eq.${me}`);
+    if(error)throw error;
+    const rows=data??[],ids=[...new Set(rows.map(row=>row.sender_id===me?row.recipient_id:row.sender_id))];
+    const empty={incoming:[],outgoing:[],accepted:[]};
+    if(!ids.length)return empty;
+    const profiles=await supabase.from('profiles').select('id,username').in('id',ids);
+    if(profiles.error)throw profiles.error;
+    const acceptedIds=[...new Set(rows.filter(r=>r.status==='accepted').map(r=>r.sender_id===me?r.recipient_id:r.sender_id))];
+    // One room-status query on opening/refreshing the tab. No background polling.
+    let open:Set<string>|null=null;
+    if(acceptedIds.length){const rooms=await supabase.from('coop_rooms').select('owner_id').in('owner_id',acceptedIds);if(!rooms.error&&Array.isArray(rooms.data))open=new Set(rooms.data.map(r=>r.owner_id));}
+    const names=new Map((profiles.data??[]).map(r=>[r.id,r.username]));
+    const incoming:Array<{id:string;requestId:string;username:string}>=[],outgoing:Array<{id:string;username:string}>=[],accepted:Array<{id:string;username:string;roomOpen:boolean|null}>=[];
+    for(const id of ids){
+      const username=names.get(id);if(!username)continue;
+      const own=rows.filter(r=>r.sender_id===id||r.recipient_id===id);
+      if(acceptedIds.includes(id))accepted.push({id,username,roomOpen:open===null?null:open.has(id)});
+      else if(own.some(r=>r.status==='pending'&&r.sender_id===id)){
+        const request=own.find(r=>r.status==='pending'&&r.sender_id===id)!;incoming.push({id,username,requestId:request.id});
+      }else if(own.some(r=>r.status==='pending'&&r.recipient_id===id))outgoing.push({id,username});
+    }
+    for(const group of [incoming,outgoing,accepted])group.sort((a,b)=>a.username.localeCompare(b.username));
+    return {incoming,outgoing,accepted};
+  }
   async friends():Promise<Array<{id:string;username:string}>>{
     if(!supabase)throw new Error('Supabase is not configured.');const {data:{user}}=await supabase.auth.getUser();if(!user)throw new Error('Sign in first.');
     const {data,error}=await supabase.from('friend_requests').select('sender_id,recipient_id,status').eq('status','accepted').or(`sender_id.eq.${user.id},recipient_id.eq.${user.id}`);if(error)throw error;
@@ -221,7 +248,14 @@ export class FarmRepository {
     const {data,error}=await supabase.from('friend_requests').select('id,sender_id').eq('recipient_id',user.id).eq('status','pending');if(error)throw error;if(!data?.length)return[];
     const profiles=await supabase.from('profiles').select('id,username').in('id',data.map(row=>row.sender_id));if(profiles.error)throw profiles.error;return data.flatMap(row=>{const p=profiles.data.find(item=>item.id===row.sender_id);return p?[{id:row.id,username:p.username}]:[];});
   }
-  async acceptFriend(requestId:string):Promise<void>{if(!supabase)throw new Error('Supabase is not configured.');const {error}=await supabase.from('friend_requests').update({status:'accepted'}).eq('id',requestId);if(error)throw error;}
+  async acceptFriend(requestId:string):Promise<void>{
+    if(!supabase)throw new Error('ยังไม่ได้เชื่อมต่อระบบเพื่อน');
+    const {data,error}=await supabase.from('friend_requests').update({status:'accepted'}).eq('id',requestId).select('id,status').maybeSingle();
+    if(error)throw error;
+    if(data?.status==='accepted')return;
+    const existing=await supabase.from('friend_requests').select('id,status').eq('id',requestId).maybeSingle();
+    if(existing.error||existing.data?.status!=='accepted')throw new Error('ไม่พบคำขอที่สามารถตอบรับได้');
+  }
   async visitFarm(ownerId:string):Promise<FarmSnapshot|null>{
     if(!supabase)throw new Error('Supabase is not configured.');const {data,error}=await supabase.from('farms').select('snapshot').eq('owner_id',ownerId).maybeSingle();if(error)throw error;return (data?.snapshot as FarmSnapshot|undefined)??null;
   }
