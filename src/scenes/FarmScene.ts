@@ -46,6 +46,8 @@ type TouchDirection = 'up'|'down'|'left'|'right';
 type QueuedHarvest={action:'harvest'|'water';intent:HarvestIntent;room:string|null;target:string|null;account?:string;reset?:string;key:string};
 type QueuedCrop={x:number;y:number;tool:Tool;seed:string;animalId?:number;feed?:AnimalKind;animalRoom?:string|null;animalAccount?:string;animalReset?:string;harvest?:QueuedHarvest};
 import {pens as ANIMAL_PENS,isGardenTile,plotAddress,plotPoint,road,cottage,lake} from '../world/valley';
+import {penBarnArtwork,penFenceArtwork,penGateArtwork,penTroughArtwork,PEN_BARN_W,PEN_BARN_H,PEN_BARN_PAD_X,PEN_BARN_PAD_TOP} from '../world/penArt';
+import type {CottageMark} from '../world/houseArt';
 
 export class FarmScene extends Phaser.Scene {
   private santaDrawRound=-1;
@@ -3259,24 +3261,34 @@ export class FarmScene extends Phaser.Scene {
     this.houseBlocker={x,y:y+12,width:span,height:116};
     this.blockers.push(this.houseBlocker);
   }
-  private building(col:number,row:number,w:number,h:number,roof:number,wall:number,barn:boolean):Phaser.GameObjects.Container{
-    const c=this.add.container(col*TILE_SIZE,row*TILE_SIZE).setDepth((row+h)*TILE_SIZE),g=this.add.graphics();
-    g.fillStyle(0x213b2b,.35).fillRect(5,h*TILE_SIZE-3,w*TILE_SIZE,h===4?13:11).fillStyle(0x5b392c).fillRect(8,22,w*TILE_SIZE-16,h*TILE_SIZE-28).fillStyle(wall).fillRect(13,27,w*TILE_SIZE-26,h*TILE_SIZE-35);
-    g.fillStyle(0x472d29).fillRect(0,0,w*TILE_SIZE,45).fillStyle(roof).fillRect(3,2,w*TILE_SIZE-6,38);
-    for(let ry=0;ry<4;ry++)for(let rx=0;rx<w*2;rx++){const sx=6+rx*14-(ry%2)*7,sy=5+ry*9;g.fillStyle((rx+ry)%3===0?0x7f4435:(rx+ry)%2?0x9d4d39:0xb65b40).fillRect(sx,sy,11,6).fillStyle(0xd17a4d).fillRect(sx+1,sy,5,2);}
-    g.fillStyle(0x52372e).fillRect(w*TILE_SIZE/2-9,h*TILE_SIZE-35,18,33).fillStyle(0x79523a).fillRect(w*TILE_SIZE/2-6,h*TILE_SIZE-31,12,29);
-    for(const wx of [25,w*TILE_SIZE-40])g.fillStyle(0x543b30).fillRect(wx,46,19,19).fillStyle(0x65a9ad).fillRect(wx+3,49,13,13).fillStyle(0xb6d987).fillRect(wx+4,50,4,4).fillStyle(0x694b37).fillRect(wx+8,49,2,13).fillRect(wx+3,55,13,2);
-    g.fillStyle(0xe3c17b).fillRect(5,h*TILE_SIZE-8,w*TILE_SIZE-10,5).fillStyle(0xf0d698).fillRect(10,h*TILE_SIZE-8,w*TILE_SIZE-20,2);
-    if(!barn){g.fillStyle(0x594034).fillRect(w*TILE_SIZE-51,-8,19,25).fillStyle(0xa56146).fillRect(w*TILE_SIZE-48,-5,13,19).fillStyle(0x5e3a30).fillRect(w*TILE_SIZE/2-16,h*TILE_SIZE-3,32,9).fillStyle(0xe4c88a).fillRect(w*TILE_SIZE/2-20,h*TILE_SIZE+4,40,5);g.fillStyle(0x743e32).fillRect(w*TILE_SIZE/2-2,h*TILE_SIZE-29,4,4);}
-    if(barn){g.fillStyle(0x412d28).fillRect(w*TILE_SIZE/2-27,46,54,38).fillStyle(0xc78b52).fillRect(w*TILE_SIZE/2-23,49,46,32).lineStyle(3,0x6a3b2d).lineBetween(w*TILE_SIZE/2-21,51,w*TILE_SIZE/2+21,79).lineBetween(w*TILE_SIZE/2+21,51,w*TILE_SIZE/2-21,79);}c.add(g);return c;
+  private paintPenMarks(g:Phaser.GameObjects.Graphics,marks:readonly CottageMark[],dx=0,dy=0):void{
+    for(const mark of marks){
+      g.fillStyle(mark.color,mark.alpha);
+      if(mark.kind==='rect')g.fillRect(mark.x+dx,mark.y+dy,mark.w,mark.h);
+      else g.fillEllipse(mark.x+dx,mark.y+dy,mark.w,mark.h);
+    }
+  }
+  private cachedPenTexture(key:string,marks:readonly CottageMark[],width:number,height:number,dx=0,dy=0):string{
+    if(!this.textures.exists(key)){
+      const art=this.make.graphics({x:0,y:0},false);
+      this.paintPenMarks(art,marks,dx,dy);
+      art.generateTexture(key,width,height);
+      art.destroy();
+    }
+    return key;
+  }
+  private drawPenBarn(kind:AnimalKind,col:number,row:number):void{
+    const key=this.cachedPenTexture('farm-pen-barn-v2-'+kind,penBarnArtwork(kind),
+      PEN_BARN_W+PEN_BARN_PAD_X*2,PEN_BARN_H+PEN_BARN_PAD_TOP+8,PEN_BARN_PAD_X,PEN_BARN_PAD_TOP);
+    this.add.image(col*TILE_SIZE-PEN_BARN_PAD_X,row*TILE_SIZE-PEN_BARN_PAD_TOP,key).setOrigin(0).setDepth((row+3)*TILE_SIZE);
   }
   private drawFence(x1:number,y1:number,x2:number,y2:number):void{
     const dx=Math.sign(x2-x1),dy=Math.sign(y2-y1),steps=Math.max(Math.abs(x2-x1),Math.abs(y2-y1));
+    const horizontal=dx!==0;
+    const key=this.cachedPenTexture('farm-timber-fence-v2-'+(horizontal?'h':'v'),penFenceArtwork(horizontal),TILE_SIZE,TILE_SIZE);
     for(let i=0;i<=steps;i++){
       const x=(x1+i*dx)*TILE_SIZE,y=(y1+i*dy)*TILE_SIZE;
-      const g=this.add.graphics().setDepth(y+16);
-      if(dx!==0){g.fillStyle(0x69432e).fillRect(x+3,y+3,6,27).fillStyle(0xd0a061).fillRect(x+2,y+4,4,24).fillStyle(0x9c673e).fillRect(x,y+7,32,5).fillRect(x,y+20,32,5).fillStyle(0xe1b675).fillRect(x+8,y+7,19,2);}
-      else{g.fillStyle(0x69432e).fillRect(x+3,y+3,26,6).fillStyle(0xd0a061).fillRect(x+4,y+2,24,4).fillStyle(0x9c673e).fillRect(x+7,y,5,32).fillRect(x+20,y,5,32).fillStyle(0xe1b675).fillRect(x+7,y+8,2,18);}
+      this.add.image(x,y,key).setOrigin(0).setDepth(y+16);
     }
   }
   private drawGardenFence():void{
@@ -3292,12 +3304,15 @@ export class FarmScene extends Phaser.Scene {
   }
   private drawAnimalPen():void{
     for(const kind of ['chicken','pig','cow'] as const){const zone=ANIMAL_PENS[kind],left=zone.left,right=left+16,top=zone.top,bottom=zone.bottom,gate=top+5;
-      this.building(left+2,top+1,4,3,kind==='chicken'?0x9f5638:kind==='pig'?0x7e4d42:0x8d4336,kind==='chicken'?0xe0b96d:kind==='pig'?0xc58b75:0xe6dfc9,true);
+      this.drawPenBarn(kind,left+2,top+1);
       this.drawFence(left,top,right,top);this.drawFence(left,bottom,right,bottom);this.drawFence(left,top,left,gate-1);this.drawFence(left,gate+2,left,bottom);this.drawFence(right,top,right,bottom);
       const gateBlocker:Rect={x:left*TILE_SIZE,y:gate*TILE_SIZE,width:7,height:2*TILE_SIZE};this.animalGateBlockers[kind]=gateBlocker;
       this.blockers.push({x:(left+2)*TILE_SIZE,y:(top+1)*TILE_SIZE+12,width:4*TILE_SIZE,height:2*TILE_SIZE+20},{x:left*TILE_SIZE,y:top*TILE_SIZE,width:(right-left)*TILE_SIZE,height:7},{x:left*TILE_SIZE,y:bottom*TILE_SIZE,width:(right-left)*TILE_SIZE,height:7},{x:left*TILE_SIZE,y:top*TILE_SIZE,width:7,height:(gate-top)*TILE_SIZE},gateBlocker,{x:left*TILE_SIZE,y:(gate+2)*TILE_SIZE,width:7,height:(bottom-gate-2)*TILE_SIZE},{x:right*TILE_SIZE,y:top*TILE_SIZE,width:7,height:(bottom-top)*TILE_SIZE});
-      const trough=this.add.graphics().setDepth((bottom-2)*TILE_SIZE+18);trough.fillStyle(0x543c2b).fillRoundedRect((left+12)*TILE_SIZE,bottom* TILE_SIZE-3*TILE_SIZE,38,18,4).fillStyle(0x9a7040).fillRoundedRect((left+12)*TILE_SIZE+3,bottom*TILE_SIZE-3*TILE_SIZE+3,32,12,3).fillStyle(kind==='chicken'?0xd5b65d:kind==='pig'?0x9bc2cf:0xf0e9d2).fillRoundedRect((left+12)*TILE_SIZE+7,bottom*TILE_SIZE-3*TILE_SIZE+6,24,5,2);
-      const gateView=this.add.graphics().setDepth(gate*TILE_SIZE+20);gateView.fillStyle(0x67452f).fillRect(left*TILE_SIZE+4,gate*TILE_SIZE+3,5,58).fillRect(left*TILE_SIZE+23,gate*TILE_SIZE+3,5,58).fillStyle(0xd1a063).fillRect(left*TILE_SIZE+4,gate*TILE_SIZE+13,24,5).fillRect(left*TILE_SIZE+4,gate*TILE_SIZE+43,24,5);this.animalGateViews[kind]=gateView;
+      const troughKey=this.cachedPenTexture('farm-pen-trough-v2-'+kind,penTroughArtwork(kind),38,20);
+      this.add.image((left+12)*TILE_SIZE,(bottom-3)*TILE_SIZE,troughKey).setOrigin(0).setDepth((bottom-2)*TILE_SIZE+18);
+      const gateView=this.add.graphics().setDepth(gate*TILE_SIZE+20);
+      this.paintPenMarks(gateView,penGateArtwork(),left*TILE_SIZE,gate*TILE_SIZE);
+      this.animalGateViews[kind]=gateView;
       const lockAt=tileToWorld(left+8,top+4),lock=this.add.container(lockAt.x,lockAt.y).setDepth(lockAt.y+30),icon=this.add.graphics();icon.fillStyle(0x1d3028,.82).fillRoundedRect(-23,-21,46,42,9).lineStyle(2,0xffe19a).strokeRoundedRect(-23,-21,46,42,9);icon.lineStyle(4,0xffe19a).strokeRoundedRect(-8,-12,16,19,7);icon.fillStyle(0xffe19a).fillRoundedRect(-12,-3,24,18,4).fillStyle(0x503b2d).fillCircle(0,4,3);lock.add(icon);lock.add(this.add.text(0,28,zone.label,{fontFamily:'monospace',fontSize:'11px',color:'#fff1cf',stroke:'#243729',strokeThickness:3}).setOrigin(.5));this.animalLocks[kind]=lock;
     }
   }
