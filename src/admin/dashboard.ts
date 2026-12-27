@@ -1,10 +1,11 @@
 import { CROPS } from '../simulation/farming';
 import type { AdminPlayer, FarmRepository } from '../services/farmRepository';
 import './dashboard.css';
+import { createFeedbackInbox } from './feedbackInbox';
 import { startAdminOnlineActivity,stopAdminOnlineActivity } from './onlineActivity';
 
 const NAV=[
-  {group:'ภาพรวม',pages:[['overview','ภาพรวม','◈','สถิติและทางลัดของศูนย์ผู้ดูแล'],['online','ออนไลน์ / Log','●','สถานะผู้ใช้ออนไลน์และประวัติเข้าออก'],['players','ผู้เล่น','♟','ค้นหาและจัดการบัญชี เหรียญ และไอเทม']]},
+  {group:'ภาพรวม',pages:[['overview','ภาพรวม','◈','สถิติและทางลัดของศูนย์ผู้ดูแล'],['online','ออนไลน์ / Log','●','สถานะผู้ใช้ออนไลน์และประวัติเข้าออก'],['players','ผู้เล่น','♟','ค้นหาและจัดการบัญชี เหรียญ และไอเทม'],['feedback','ความคิดเห็น','✉','แจ้งบั๊กและไอเดียจากผู้เล่น']]},
   {group:'ตั้งค่าเกม',pages:[['crops','พืชผล','🌱','จัดการราคาเมล็ด ผลผลิต และการเติบโต'],['tools','อุปกรณ์','⛏','จอบและอุปกรณ์ขโมยพืช'],['animals','ปศุสัตว์','🐓','จัดการสัตว์ อาหาร และผลิตผล'],['fishing','ตกปลา','🎣','จัดการอุปกรณ์และราคาปลา'],['houses','บ้าน','🏠','ค่าอัปเกรดบ้านแต่ละระดับ'],['characters','ตัวละคร','👤','จัดการราคาและการขายตัวละคร']]}
 ];
 let initialized=false;
@@ -43,6 +44,7 @@ export function setupAdminDashboard(repository:FarmRepository):void {
   }
   root.replaceChildren(sidebar,workspace);
   for(const card of cards)pages.get(card.dataset.section!)?.append(card);
+  const feedbackInbox=createFeedbackInbox(pages.get('feedback')!);
   const overview=pages.get('overview')!;
   overview.innerHTML='<div class="admin-page-heading"><div><h1>ภาพรวม</h1><p>ติดตามภาพรวมของเกมและจัดการงานที่ใช้บ่อย</p></div><button type="button" data-refresh>รีเฟรช</button></div><p class="admin-feedback" data-overview-status role="status"></p><div class="admin-metrics" aria-label="สถิติรวม"></div><div class="admin-charts"><article><h2>สมาชิกใหม่ 7 วัน</h2><div class="admin-bars"></div></article><article><h2>ระดับผู้เล่น</h2><div class="admin-donut" role="img"></div><p class="admin-legend"></p></article></div><article class="admin-card"><h2>ทางลัด</h2><div class="admin-shortcuts"><button data-go="online">● <span>ผู้เล่นออนไลน์ / Log</span></button><button data-go="players">♟ <span>ค้นหาผู้เล่น</span></button><button data-go="crops">🌱 <span>ปรับเศรษฐกิจพืช</span></button></div></article>';
   const players=pages.get('players')!;
@@ -163,6 +165,7 @@ export function setupAdminDashboard(repository:FarmRepository):void {
     mobileNav.value=id;workspace.scrollTop=0;
     const settings=NAV[1]!.pages.some(([key])=>key===id);refreshSettings.hidden=!settings;settingsStatus.classList.toggle('admin-settings-hidden',!settings);
     if(id==='online')startAdminOnlineActivity(pages.get('online')!);else stopAdminOnlineActivity();
+    if(id==='feedback')void feedbackInbox.refresh();else feedbackInbox.deactivate();
     if(id==='overview'||id==='players')void refresh();
   };
   desktopNav.querySelectorAll<HTMLButtonElement>('button').forEach(b=>b.onclick=()=>navigate(b.dataset.page!));
@@ -173,7 +176,7 @@ export function setupAdminDashboard(repository:FarmRepository):void {
   manager.querySelector<HTMLInputElement>('input[type=search]')!.oninput=e=>{search=(e.target as HTMLInputElement).value.trim();offset=0;resetEditor();++request;list.replaceChildren();prev.disabled=next.disabled=true;feedback.textContent='กำลังค้นหา…';window.clearTimeout(debounce);debounce=window.setTimeout(()=>void refresh(),250);};
   prev.onclick=()=>{offset=Math.max(0,offset-50);resetEditor();void refresh();};
   next.onclick=()=>{offset+=50;resetEditor();void refresh();};
-  deactivate=()=>{++request;window.clearTimeout(debounce);window.clearTimeout(noticeTimer);notice.hidden=true;resetEditor();list.replaceChildren();overview.querySelector('.admin-metrics')!.replaceChildren();overview.querySelector('.admin-bars')!.replaceChildren();overview.querySelector('.admin-legend')!.textContent='';overview.querySelector('.admin-donut')!.textContent='';overview.querySelector<HTMLElement>('.admin-donut')!.style.removeProperty('--ratio');overviewStatus.textContent='';feedback.textContent='';search='';offset=0;manager.querySelector<HTMLInputElement>('input[type=search]')!.value='';stopAdminOnlineActivity();};
+  deactivate=()=>{feedbackInbox.deactivate();++request;window.clearTimeout(debounce);window.clearTimeout(noticeTimer);notice.hidden=true;resetEditor();list.replaceChildren();overview.querySelector('.admin-metrics')!.replaceChildren();overview.querySelector('.admin-bars')!.replaceChildren();overview.querySelector('.admin-legend')!.textContent='';overview.querySelector('.admin-donut')!.textContent='';overview.querySelector<HTMLElement>('.admin-donut')!.style.removeProperty('--ratio');overviewStatus.textContent='';feedback.textContent='';search='';offset=0;manager.querySelector<HTMLInputElement>('input[type=search]')!.value='';stopAdminOnlineActivity();};
   activate=()=>navigate('overview');
   activate();
 }

@@ -1,0 +1,10 @@
+.feedback-filter{display:flex;gap:10px;align-items:center;margin:0 0 12px;font-size:13px;font-weight:800;color:#d6e6c1}
+.feedback-filter select,.feedback-inbox-card select{max-width:100%;border:1px solid #fff4;border-radius:8px;background:#1e3529;color:#fff5dc;padding:8px;font:inherit}
+.feedback-inbox-list{display:grid;gap:12px}
+.feedback-inbox-card{padding:16px;border:1px solid #ffffff33;border-radius:13px;background:#ffffff08;min-width:0;overflow-wrap:anywhere}
+.feedback-inbox-card header,.feedback-inbox-card footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.feedback-inbox-card header span{color:#ffe199;background:#ffffff12;border-radius:6px;padding:4px 8px;font-size:12px;font-weight:800}
+.feedback-inbox-card header small,.feedback-inbox-card footer span{font-size:12px;color:#d6e6c1}
+.feedback-inbox-card h2{margin:12px 0 6px;font-size:17px;color:#fff2d0}
+.feedback-inbox-card [data-details]{white-space:pre-wrap;margin:0 0 14px;line-height:1.5;font-size:14px}
+.feedback-inbox-card footer label{font-size:12px;display:flex;align-items:center;gap:8px}
