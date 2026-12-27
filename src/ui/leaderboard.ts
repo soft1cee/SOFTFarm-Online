@@ -1,9 +1,10 @@
 import { supabase } from '../services/supabase';
+import './leaderboard.css';
 
 interface Standing { username:string; gold:number; crop_value:number; house_value:number; pen_value:number; total:number }
 
-export function openLeaderboard(content:HTMLElement):()=>void {
-  content.innerHTML='<div class="farm-ranks"><p class="leaderboard-note">เหรียญสด พืชที่กำลังโต บ้าน และคอกที่ปลดล็อก</p><p role="status">กำลังโหลดอันดับ…</p><ol class="farm-rank-list" aria-label="5 อันดับแรก"></ol></div>';
+export function openLeaderboard(content:HTMLElement,username=''):()=>void {
+  content.innerHTML='<div class="farm-ranks"><section class="rank-overview"><div class="rank-overview-icon" aria-hidden="true">🏆</div><div><small>อันดับฟาร์ม</small><h3>5 ฟาร์มมูลค่าสูงสุด</h3><p class="leaderboard-note">เหรียญสด + พืชที่กำลังโต + บ้าน + คอกที่ปลดล็อก</p></div></section><p role="status">กำลังโหลดอันดับ…</p><ol class="farm-rank-list" aria-label="5 อันดับแรก"></ol></div>';
   const status=content.querySelector('[role=status]')!,body=content.querySelector('ol')!;
   if(!supabase){status.textContent='ต้องเชื่อมต่อเกมออนไลน์เพื่อดูอันดับ';return ()=>{};}
   const client=supabase;
@@ -20,13 +21,14 @@ export function openLeaderboard(content:HTMLElement):()=>void {
       status.textContent=rows.length?'':'ยังไม่มีข้อมูลอันดับ';
       const money=(value:number)=>Number(value).toLocaleString('th-TH');
       body.replaceChildren(...rows.slice(0,5).map((row,index)=>{
-        const card=document.createElement('li');
+        const card=document.createElement('li');card.dataset.rank=String(index+1);
         const heading=document.createElement('div');heading.className='farm-rank-heading';
         const rank=document.createElement('span');rank.className='farm-rank-medal';
         rank.textContent=String(index+1);rank.setAttribute('aria-label','อันดับ '+(index+1));
         const name=document.createElement('strong');name.textContent=row.username;
+        if(username&&row.username===username){const own=document.createElement('span');own.className='rank-own';own.textContent='คุณ';name.append(own);card.classList.add('rank-self');}
         const total=document.createElement('div');total.className='farm-rank-total';
-        total.textContent='🪙 '+money(row.total);
+        const totalLabel=document.createElement('small');totalLabel.textContent='มูลค่ารวม';const totalValue=document.createElement('span');totalValue.textContent='🪙 '+money(row.total);total.append(totalLabel,totalValue);
         total.setAttribute('aria-label','มูลค่ารวม '+money(row.total)+' เหรียญ');
         heading.append(rank,name,total);
         const stats=document.createElement('dl');stats.className='farm-rank-stats';

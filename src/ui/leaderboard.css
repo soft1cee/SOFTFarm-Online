@@ -1,0 +1,30 @@
+/* Keep the existing five-row ranking and its fetch cadence; polish the display only. */
+#shop-panel[data-mode=leaderboard] .farm-ranks{max-width:720px}
+#shop-panel[data-mode=leaderboard] .rank-overview{display:flex;align-items:center;gap:14px;padding:14px 16px;border:1px solid #cba56a85;border-radius:13px;background:linear-gradient(110deg,#3b5941,#273e32)}
+#shop-panel[data-mode=leaderboard] .rank-overview-icon{display:grid;place-items:center;flex-shrink:0;width:53px;height:53px;background:#725239;border:1px solid #dabb77;border-radius:12px;font-size:28px}
+#shop-panel[data-mode=leaderboard] .rank-overview small{color:#eac982;font-size:11px;font-weight:800}
+#shop-panel[data-mode=leaderboard] .rank-overview h3{font-size:18px;color:#fff1cd;margin:2px 0}
+#shop-panel[data-mode=leaderboard] .rank-overview p{margin:0;color:#d5e3bd;line-height:1.45;font-size:12px}
+#shop-panel[data-mode=leaderboard] .farm-rank-list li{padding:13px 15px;border-radius:13px;background:#30483a}
+#shop-panel[data-mode=leaderboard] .farm-rank-list li[data-rank="1"]{border-color:#e8bc62;background:linear-gradient(120deg,#65532e,#304437)}
+#shop-panel[data-mode=leaderboard] .farm-rank-list li[data-rank="2"]{border-color:#b6cbc0;background:linear-gradient(120deg,#495951,#304437)}
+#shop-panel[data-mode=leaderboard] .farm-rank-list li[data-rank="3"]{border-color:#c59471;background:linear-gradient(120deg,#5b4638,#304437)}
+#shop-panel[data-mode=leaderboard] .farm-rank-list li.rank-self{box-shadow:inset 0 0 0 1px #b7da8f}
+#shop-panel[data-mode=leaderboard] .farm-rank-heading strong{font-size:15px;min-width:0}
+#shop-panel[data-mode=leaderboard] .rank-own{display:inline-block;margin-inline-start:7px;border:1px solid #a8d49380;border-radius:6px;background:#3e6844;color:#d6f4b2;font-size:10px;padding:2px 6px;vertical-align:middle}
+#shop-panel[data-mode=leaderboard] .farm-rank-total{display:grid;text-align:right;line-height:1.45;color:#ffe096;min-width:0;overflow-wrap:anywhere}
+#shop-panel[data-mode=leaderboard] .farm-rank-total small{font-size:10px;font-weight:500;color:#e2e6c3}
+#shop-panel[data-mode=leaderboard] .farm-rank-total span{font-size:16px}
+#shop-panel[data-mode=leaderboard] .farm-rank-stats>div{padding:6px 8px;border-radius:8px;background:#1d342850}
+#shop-panel[data-mode=leaderboard] .farm-rank-stats dt{color:#d5e1c3;font-size:11px}
+#shop-panel[data-mode=leaderboard] .farm-rank-stats dd{font-size:12px}
+@media(max-width:600px){#shop-panel[data-mode=leaderboard] .rank-overview{padding:11px;gap:10px}#shop-panel[data-mode=leaderboard] .rank-overview-icon{width:42px;height:42px;font-size:23px}#shop-panel[data-mode=leaderboard] .rank-overview h3{font-size:15px}#shop-panel[data-mode=leaderboard] .rank-overview p{font-size:11px}#shop-panel[data-mode=leaderboard] .farm-rank-list li{padding:11px}#shop-panel[data-mode=leaderboard] .farm-rank-total span{font-size:14px}#shop-panel[data-mode=leaderboard] .farm-rank-heading strong{font-size:13px}#shop-panel[data-mode=leaderboard] .farm-rank-stats{gap:5px}}
+@media(min-width:850px){
+  #shop-panel[data-mode=leaderboard] .rank-overview{padding:10px 14px}
+  #shop-panel[data-mode=leaderboard] .rank-overview-icon{width:46px;height:46px}
+  #shop-panel[data-mode=leaderboard] .farm-rank-list{gap:7px;margin:8px 0}
+  #shop-panel[data-mode=leaderboard] .farm-rank-list li{padding:8px 12px}
+  #shop-panel[data-mode=leaderboard] .farm-rank-stats{margin:5px 0 0;padding-top:4px}
+  #shop-panel[data-mode=leaderboard] .farm-rank-stats>div{padding:3px 8px;line-height:1.35}
+  #shop-panel[data-mode=leaderboard] .farm-rank-total{line-height:1.25}
+}
