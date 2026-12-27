@@ -30,6 +30,13 @@ async def run_case(browser,mode):
     saved=base([plot(6),plot(7),plot(7,11)] if not host else [plot(c) for c in [4,5,6,7]])
     calls=[];responses=[];errors=[];save_calls=[];batch_commits=0
     page=await browser.new_page(viewport={'width':1280,'height':800},has_touch=touch)
+    marker_qa=os.environ.get('HARVEST_MARKER_QA')=='1'
+    if marker_qa:
+        # Local dev-server only: inspect actual game objects without production hooks.
+        async def expose(route):
+            response=await route.fetch()
+            await route.fulfill(response=response,body=(await response.text())+"\nwindow.testFarm=()=>game?.scene.getScene('farm');")
+        await page.route('**/src/startGame.ts*',expose)
     async def handler(route):
         nonlocal saved,batch_commits
         req=route.request;method=req.method;url=req.url;path=url.split('mock.invalid')[-1].split('?')[0]
@@ -102,6 +109,7 @@ async def run_case(browser,mode):
     await page.locator('#start-screen').wait_for(state='hidden',timeout=30000)
     await expect(page.locator('#header-level')).to_contain_text('999',timeout=15000)
     await page.wait_for_timeout(2300)
+    if marker_qa:check(await page.evaluate("window.testFarm().harvestReadyMarkers.size")==len(saved['plots']),'every initial own ready crop has one sparkle')
     if mode=='solo-leaf':
         x,y=center(6)
         await page.mouse.move(x,y-19)
@@ -127,6 +135,7 @@ async def run_case(browser,mode):
             if mode=='coop-mouse' and i==0:
                 await expect(page.locator('.farm-info span').first).to_contain_text('รอยืนยันผลผลิต',timeout=1000)
                 check(not responses and saved['harvestInventory']['turnip']==0,'local harvest preview appears before server response; inventory still authoritative')
+                if marker_qa:check(not await page.evaluate("window.testFarm().harvestReadyMarkers.has('4,10')"),'pending Co-op harvest suppresses sparkle before server RPC responds')
             await asyncio.sleep(.03)
             if mode=='coop-touch' and i==2:await asyncio.sleep(.22) # next taps occur while batch pending
         await await_state(page,lambda:not saved['plots'] and saved['harvestInventory']['turnip']==8)
@@ -141,6 +150,7 @@ async def run_case(browser,mode):
         check(saved['harvestInventory']['turnip']==8 and saved['gold']==999 and saved['adminRevision']==batch_commits,'subsequent normal movement save keeps exact inventory and revision')
         check('harvestRevision' in saved and saved['harvestRevision']==batch_commits,'server-origin harvest revision preserved')
         check(not await page.locator('#farm-load-status').is_visible(),'normal harvest does not trigger reload/conflict')
+    if marker_qa:check(await page.evaluate("window.testFarm().harvestReadyMarkers.size")==0,'no duplicate sparkle or resurrected marker after harvest confirmation/retry')
     check(not errors,'no browser errors '+str(errors))
     await page.close()
 async def main():

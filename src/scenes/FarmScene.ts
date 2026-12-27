@@ -5,6 +5,7 @@ import { grantFashionPreview } from '../ui/grantFashionPreview';
 import { growthClock, growthRemaining } from '../simulation/rain';
 import { cropArtwork, cropArtFrame, CROP_ART_WIDTH,CROP_ART_HEIGHT,CROP_ART_ORIGIN_Y,type CropArtFrame } from '../world/cropArtwork';
 import { needsWaterMarker,dryMarkerPixels,DRY_MARKER_WIDTH,DRY_MARKER_HEIGHT } from '../world/dryCropMarker';
+import { needsHarvestMarker,harvestMarkerPixels,HARVEST_MARKER_WIDTH,HARVEST_MARKER_HEIGHT } from '../world/harvestReadyMarker';
 import { cropVisualAddress, HARVEST_BATCH_SIZE, HARVEST_BATCH_WINDOW_MS, type HarvestIntent } from '../simulation/harvestInput';
 import { farmNature } from '../world/nature';
 import { FarmChat, CHAT_SELF } from '../ui/farmChat';
@@ -113,6 +114,7 @@ export class FarmScene extends Phaser.Scene {
   private plotViews = new Map<string, Phaser.GameObjects.Container>();
   private plotVisualFrames = new Map<string, CropArtFrame | null>();
   private dryCropMarkers=new Map<string,Phaser.GameObjects.Image>();
+  private harvestReadyMarkers=new Map<string,Phaser.GameObjects.Image>();
   private nextCropRefresh = 0;
   private nextHudRefresh = 0;
   private activePanel: 'shop'|'market'|'factory'|'inventory'|null = null;
@@ -845,7 +847,7 @@ export class FarmScene extends Phaser.Scene {
       this.stopLeaderboard?.();
       this.farmAudio.destroy();
       destroyFarmTutorial();
-      this.dryCropMarkers.clear();
+      this.dryCropMarkers.clear();this.harvestReadyMarkers.clear();
     });
     this.cameras.main.setBackgroundColor('#25452e');
     this.drawGround(); this.drawDecor(); this.drawHouse(); this.createPlayer();
@@ -1731,7 +1733,7 @@ export class FarmScene extends Phaser.Scene {
     if(!this.farm.hoeInventory.includes(hoeId))this.farm.hoeInventory.push(hoeId);
     this.farm.hoeCharges={stone:0,iron:0,diamond:0};
     for(const id of this.farm.hoeInventory){const saved=snapshot.hoeCharges?.[id],fallback=id===hoeId?snapshot.hoeUses??HOES[id].capacity:HOES[id].capacity;this.farm.hoeCharges[id]=Math.max(0,Math.min(HOES[id].capacity,Number.isFinite(saved)?saved!:fallback));}
-    this.farm.hoeUses=this.farm.hoeCharges[hoeId];this.farm.plots.clear();for(const view of this.plotViews.values())view.destroy();this.plotViews.clear();this.plotVisualFrames.clear();this.dryCropMarkers.clear();this.position={x:Phaser.Math.Clamp(snapshot.player.x+this.movementBeforeFarmReady.x,2*TILE_SIZE+12,MAP_WIDTH-2*TILE_SIZE-12),y:Phaser.Math.Clamp(snapshot.player.y+this.movementBeforeFarmReady.y,2*TILE_SIZE+12,MAP_HEIGHT-2*TILE_SIZE-12)};this.movementBeforeFarmReady={x:0,y:0};
+    this.farm.hoeUses=this.farm.hoeCharges[hoeId];this.farm.plots.clear();for(const view of this.plotViews.values())view.destroy();this.plotViews.clear();this.plotVisualFrames.clear();this.dryCropMarkers.clear();this.harvestReadyMarkers.clear();this.position={x:Phaser.Math.Clamp(snapshot.player.x+this.movementBeforeFarmReady.x,2*TILE_SIZE+12,MAP_WIDTH-2*TILE_SIZE-12),y:Phaser.Math.Clamp(snapshot.player.y+this.movementBeforeFarmReady.y,2*TILE_SIZE+12,MAP_HEIGHT-2*TILE_SIZE-12)};this.movementBeforeFarmReady={x:0,y:0};
     const {x,y}=this.position;
     if(this.blockers.some(b=>x+8>b.x&&x-8<b.x+b.width&&y+2>b.y&&y-14<b.y+b.height))this.position=tileToWorld(25,9);
     this.player.setPosition(this.position.x,this.position.y);
@@ -3178,7 +3180,7 @@ export class FarmScene extends Phaser.Scene {
     return isGardenTile(col,row);
   }
   private drawPlot(col:number,row:number):void {
-    const key=`${col},${row}`,plot=this.farm.get(col,row);this.plotViews.get(key)?.destroy();this.plotViews.delete(key);this.plotVisualFrames.delete(key);this.dryCropMarkers.delete(key);if(!plot)return;
+    const key=`${col},${row}`,plot=this.farm.get(col,row);this.plotViews.get(key)?.destroy();this.plotViews.delete(key);this.plotVisualFrames.delete(key);this.dryCropMarkers.delete(key);this.harvestReadyMarkers.delete(key);if(!plot)return;
     const preview=this.pendingCropVisuals.get(key);
     const pending=preview?.intent.plantedAt===plot.plantedAt?preview:undefined;
     const frame=this.cropVisualFrame(plot,Date.now());
@@ -3193,12 +3195,29 @@ export class FarmScene extends Phaser.Scene {
     if(this.shouldMarkDry(plot,pending?.action==='water')){
       const marker=this.dryCropMarker();
       container.add(marker);this.dryCropMarkers.set(key,marker);
+    }else if(this.shouldMarkReady(plot,frame,false)){
+      const marker=this.harvestReadyMarker();
+      container.add(marker);this.harvestReadyMarkers.set(key,marker);
     }
     this.plotViews.set(key,container);this.plotVisualFrames.set(key,frame);
   }
   private shouldMarkDry(plot:Plot,pendingWater:boolean):boolean{
     if(this.observingId||this.staffVisit)return false;
     return needsWaterMarker(plot,this.accountId??(this.coopId||undefined),!this.coopGuest,pendingWater);
+  }
+  private shouldMarkReady(plot:Plot,frame:CropArtFrame|null,pendingHarvest:boolean):boolean{
+    if(this.observingId||this.staffVisit)return false;
+    return needsHarvestMarker(plot,frame,this.accountId??(this.coopId||undefined),!this.coopGuest,pendingHarvest);
+  }
+  private harvestReadyMarker():Phaser.GameObjects.Image{
+    const key='harvest-ready-marker';
+    if(!this.textures.exists(key)){
+      const g=this.add.graphics();
+      harvestMarkerPixels((x,y,color)=>g.fillStyle(color,1).fillRect(x,y,1,1));
+      g.generateTexture(key,HARVEST_MARKER_WIDTH,HARVEST_MARKER_HEIGHT);g.destroy();
+    }
+    // Off-center above foliage, rather than covering the fruit itself.
+    return this.add.image(11,-22,key).setOrigin(.5,.5);
   }
   private dryCropMarker():Phaser.GameObjects.Image{
     const key='dry-crop-water-marker';
@@ -3492,14 +3511,19 @@ export class FarmScene extends Phaser.Scene {
       const pulse=(1+Math.sin(_time/380))*.5,y=-15-Math.round(pulse*2),alpha=.86+pulse*.14;
       for(const marker of this.dryCropMarkers.values()){marker.y=y;marker.alpha=alpha;}
     }
+    if(this.harvestReadyMarkers.size){
+      const pulse=(1+Math.sin(_time/520))*.5,alpha=.78+pulse*.22;
+      for(const marker of this.harvestReadyMarkers.values())marker.alpha=alpha;
+    }
     if(_time>=this.nextCropRefresh){
       this.nextCropRefresh=_time+250;
       const now=Date.now();
       for(const plot of this.farm.plots.values()){
         const key=`${plot.col},${plot.row}`,frame=this.cropVisualFrame(plot,now);
         const preview=this.pendingCropVisuals.get(key);
-        const pendingWater=preview?.intent.plantedAt===plot.plantedAt&&preview?.action==='water';
-        if(this.plotVisualFrames.get(key)!==frame||this.dryCropMarkers.has(key)!==this.shouldMarkDry(plot,pendingWater))
+        const pending=preview?.intent.plantedAt===plot.plantedAt?preview:undefined;
+        if(this.plotVisualFrames.get(key)!==frame||this.dryCropMarkers.has(key)!==this.shouldMarkDry(plot,pending?.action==='water')
+          ||this.harvestReadyMarkers.has(key)!==this.shouldMarkReady(plot,frame,pending?.action==='harvest'))
           this.drawPlot(plot.col,plot.row);
       }
     }
