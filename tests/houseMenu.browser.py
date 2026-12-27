@@ -12,7 +12,7 @@ user={'id':me,'aud':'authenticated','role':'authenticated','email':'tester@examp
 def b64(x):return base64.urlsafe_b64encode(json.dumps(x).encode()).decode().rstrip('=')
 jwt=b64({'alg':'HS256','typ':'JWT'})+'.'+b64({'sub':me,'role':'authenticated','aud':'authenticated','exp':int(time.time())+3600,'iat':int(time.time())})+'.fake'
 session={'access_token':jwt,'refresh_token':'fake-refresh','expires_in':3600,'expires_at':int(time.time())+3600,'token_type':'bearer','user':user}
-prices={'house-2':1000,'house-3':5000,'house-4':15000,'house-5':50000,'character-owner-man':25000,'character-owner-woman':25000,'character-owner-monk':25000,'character-owner-woodland':30000,'wooden-rod':2000,'fishing-bait':15}
+prices={'house-2':1000,'house-3':5000,'house-4':15000,'house-5':50000,'character-owner-man':25000,'character-owner-woman':25000,'character-owner-monk':25000,'character-owner-woodland':30000,'character-owner-moonfox':25000,'character-owner-mushroom':30000,'wooden-rod':2000,'fishing-bait':15}
 def check(condition,label):
     assert condition,label
     print('PASS:',label,flush=True)
@@ -34,7 +34,7 @@ async def run(browser,width,height):
         elif path=='/rest/v1/farm_removed_accounts':body=None
         elif path=='/rest/v1/coop_rooms':body=[] if query.get('owner_id',[''])[0].startswith('in.') else None
         elif path=='/rest/v1/farm_upgrade_settings':body=[{'key':k,'price':v} for k,v in prices.items()]
-        elif path=='/rest/v1/item_sale_settings':body=[{'item_id':'character:owner-monk','enabled':False}]
+        elif path=='/rest/v1/item_sale_settings':body=[{'item_id':'character:owner-moonfox','enabled':False},{'item_id':'character:owner-mushroom','enabled':True},{'item_id':'character:owner-starlight','enabled':True}]
         elif path=='/rest/v1/farm_characters':body={'selected':selected,'unlocked':list(unlocked)}
         elif path=='/rest/v1/rpc/save_game_farm':saved=json.loads(req.post_data)['state']
         elif path=='/rest/v1/rpc/farm_purchase_upgrade':
@@ -147,11 +147,14 @@ async def run(browser,width,height):
     await expect(card('owner-woman')).to_contain_text('เป็นเจ้าของแล้ว')
     await expect(card('owner-man')).to_contain_text('25,000')
     await expect(button('owner-man')).to_be_enabled()
-    await expect(card('owner-monk')).to_contain_text('ปิดขาย')
-    await expect(button('owner-monk')).to_be_disabled()
-    await expect(card('owner-volt')).to_contain_text('ไม่ทราบราคา')
-    await expect(button('owner-volt')).to_be_disabled()
-    await expect(button('owner-woodland')).to_be_disabled()
+    for retired in ['owner-monk','owner-volt','owner-woodland']:
+        await expect(card(retired)).to_have_count(0)
+    await expect(card('owner-moonfox')).to_contain_text('ปิดขาย')
+    await expect(button('owner-moonfox')).to_be_disabled()
+    await expect(card('owner-starlight')).to_contain_text('ไม่ทราบราคา')
+    await expect(button('owner-starlight')).to_be_disabled()
+    await expect(button('owner-mushroom')).to_be_disabled()
+    await expect(button('owner-catroyal')).to_be_disabled()
     await screenshot('house-wardrobe')
     await button('gardener-woman').click()
     await expect(card('gardener-woman')).to_contain_text('กำลังใช้')

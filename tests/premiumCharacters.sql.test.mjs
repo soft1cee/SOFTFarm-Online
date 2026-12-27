@@ -1,0 +1,61 @@
+import fs from 'node:fs/promises';
+import assert from 'node:assert/strict';
+const {PGlite}=await import(process.env.PGLITE_MODULE??'@electric-sql/pglite');
+const db=new PGlite();
+const a='11111111-1111-4111-8111-111111111111',b='22222222-2222-4222-8222-222222222222',admin='33333333-3333-4333-8333-333333333333';
+const read=async(name)=>fs.readFile(new URL('../supabase/migrations/'+name,import.meta.url),'utf8');
+await db.exec(`
+create role anon;create role authenticated;
+create schema auth; create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;grant usage on schema auth to authenticated,anon;
+create table auth.users(id uuid primary key);
+create table public.profiles(id uuid primary key,is_admin boolean default false);grant select on profiles to authenticated;
+create table public.farms(owner_id uuid primary key,snapshot jsonb not null,updated_at timestamptz default now());
+create table public.farm_upgrade_settings(key text primary key check(key in ('house-2','house-3','house-4','house-5','crop-thief')),price integer not null check(price>=0));
+alter table farm_upgrade_settings enable row level security;grant select,update on farm_upgrade_settings to authenticated;
+create policy upgrade_read on farm_upgrade_settings for select to authenticated using(true);
+create policy upgrade_admin on farm_upgrade_settings for update to authenticated using(exists(select 1 from profiles where id=auth.uid() and is_admin)) with check(exists(select 1 from profiles where id=auth.uid() and is_admin));
+create table item_sale_settings(item_id text primary key,enabled boolean not null default true);
+alter table item_sale_settings enable row level security;grant select,insert,update on item_sale_settings to authenticated;
+create policy sales_read on item_sale_settings for select to authenticated using(true);
+create policy sales_admin on item_sale_settings for all to authenticated using(exists(select 1 from profiles where id=auth.uid() and is_admin)) with check(exists(select 1 from profiles where id=auth.uid() and is_admin));
+`);
+for (const [id,isAdmin] of [[a,false],[b,false],[admin,true]]){
+ await db.query('insert into auth.users values($1)',[id]);
+ await db.query('insert into profiles values($1,$2)',[id,isAdmin]);
+ await db.query("insert into farms(owner_id,snapshot) values($1,'{\"gold\":100000}'::jsonb)",[id]);
+}
+await db.exec(await read('20261225000200_farm_characters.sql'));
+await db.exec(await read('20261225002000_character_catalog.sql'));
+const legacy=await read('20261225002100_leaderboard_and_outfits.sql');
+await db.exec(legacy.slice(legacy.indexOf('alter table public.farm_upgrade_settings')));
+await db.query("insert into farm_characters values($1,'owner-monk',array['owner-monk','owner-man'])",[b]);
+const before=await db.query('select * from farm_characters');
+await db.exec(await read('20261227190000_premium_character_catalog.sql'));
+assert.deepEqual(await db.query('select * from farm_characters'),before,'migration preserves existing wardrobes exactly');
+assert.equal((await db.query("select * from farm_upgrade_settings where key like 'character-owner-moonfox'")).rows.length,0);
+const as=async(id,role='authenticated')=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[id]);await db.exec('set role '+role)};
+const buy=async(id)=>(await db.query('select farm_choose_character($1) data',[id])).rows[0].data;
+const config=async(id,price)=>db.query('insert into farm_upgrade_settings(key,price) values($1,$2) on conflict(key) do update set price=excluded.price returning key,price',['character-'+id,price]);
+await as(a);await assert.rejects(()=>config('owner-moonfox',1),/row-level security/i);
+await assert.rejects(()=>buy('owner-moonfox'),/not for sale/i);
+await assert.rejects(()=>buy('owner-monk'),/retired/i);
+assert.equal((await buy('gardener-woman')).gold,100000);
+await as(b);assert.equal((await buy('owner-monk')).gold,100000);
+assert.equal((await buy('owner-man')).gold,100000);
+await as(admin);
+await assert.rejects(()=>config('owner-monk',1),/row-level security/i);
+await db.exec("update item_sale_settings set enabled=true where item_id='character:owner-moonfox'");
+await as(a);await assert.rejects(()=>buy('owner-moonfox'),/Not enough gold/i);
+await as(admin);
+for(const id of ['owner-moonfox','owner-mushroom','owner-starlight','owner-catroyal']){
+ assert.equal((await config(id,12345)).rows[0].price,12345);
+ await config(id,15000);
+}
+await as(a);
+let state=await buy('owner-moonfox');assert.equal(state.gold,85000);assert.ok(state.unlocked.includes('owner-moonfox'));
+assert.equal((await buy('owner-moonfox')).gold,85000);
+await assert.rejects(()=>buy('owner-starlight'),/not for sale/i);
+await as(admin);await db.exec("update item_sale_settings set enabled=false where item_id='character:owner-moonfox'");
+await as(a);assert.equal((await buy('owner-moonfox')).gold,85000);
+await as('', 'anon');await assert.rejects(()=>buy('owner-catroyal'),/permission denied/i);
+await db.close();console.log('PASS: migration preserves wardrobes; admin-only price insertion/update; default closed; no arbitrary price; protected legacy; verified purchases idempotent; anonymous blocked.');

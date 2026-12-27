@@ -1,6 +1,6 @@
 import { plotCapacity } from '../simulation/farming';
 import { ANIMAL_ZONE_HOUSE_LEVEL, ANIMAL_ZONE_PRICES } from '../simulation/management';
-import { OUTFITS, isDetailedOutfit, outfitPreview, type Outfit } from '../simulation/outfits';
+import { OUTFITS, isDetailedOutfit, isLegacyOutfit, isNewPremiumOutfit, outfitPreview, type Outfit } from '../simulation/outfits';
 import './houseMenu.css';
 
 export type HouseTab='upgrade'|'characters';
@@ -73,9 +73,9 @@ export function houseMenuMarkup(state:HouseMenuState):string{
 }
 function wardrobeMarkup(state:HouseMenuState):string{
   const {outfit,unlocked,prices,saleSettings,gold}=state;
-  return '<section class="house-wardrobe"><div class="house-section-head"><div><small class="house-eyebrow">สไตล์ของคุณ</small><h3>คลังตัวละคร</h3><p>ตัวละครที่ปลดล็อกแล้วเปลี่ยนได้ฟรี</p></div><div class="house-badge available">กำลังใช้ '+OUTFITS[outfit]+'</div></div><div class="house-wardrobe-grid">'+(Object.keys(OUTFITS) as Outfit[]).map(id=>{
+  return '<section class="house-wardrobe"><div class="house-section-head"><div><small class="house-eyebrow">สไตล์ของคุณ</small><h3>คลังตัวละคร</h3><p>ตัวละครที่ปลดล็อกแล้วเปลี่ยนได้ฟรี</p></div><div class="house-badge available">กำลังใช้ '+OUTFITS[outfit]+'</div></div><div class="house-wardrobe-grid">'+(Object.keys(OUTFITS) as Outfit[]).filter(id=>!isLegacyOutfit(id)||unlocked.includes(id)||id===outfit).map(id=>{
     const premium=id.startsWith('owner-'),owned=!premium||unlocked.includes(id),selected=id===outfit;
-    const price=prices['character-'+id],saleClosed=!owned&&saleSettings['character:'+id]===false;
+    const price=prices['character-'+id],saleClosed=!owned&&(isNewPremiumOutfit(id)?saleSettings['character:'+id]!==true:saleSettings['character:'+id]===false);
     const missingPrice=!owned&&!validPrice(price);
     const insufficient=!owned&&validPrice(price)&&gold<price;
     const disabled=selected||saleClosed||missingPrice||insufficient;

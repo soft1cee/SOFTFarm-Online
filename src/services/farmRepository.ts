@@ -1,5 +1,6 @@
 import type { FashionEffectId } from '../simulation/fashionEffects';
 import { supabase } from './supabase';
+import { isNewPremiumOutfit } from '../simulation/outfits';
 import type { HarvestIntent } from '../simulation/harvestInput';
 import type { PlotQuota } from '../simulation/farming';
 import { startOnlinePresence,stopOnlinePresence } from './onlinePresence';
@@ -50,6 +51,10 @@ export class FarmRepository {
   }
   async updateUpgradePrice(key:string,price:number):Promise<void>{
     if(!Number.isSafeInteger(price)||price<0)throw new Error('ราคาต้องเป็นจำนวนเต็มตั้งแต่ 0');
+    if(key.startsWith('character-')&&isNewPremiumOutfit(key.slice(10))){
+      const {data,error}=await supabase!.from('farm_upgrade_settings').upsert({key,price}).select('key,price').single();
+      if(error)throw error;if(data?.key!==key||data?.price!==price)throw new Error('ไม่สามารถยืนยันการตั้งราคาตัวละคร');return;
+    }
     const {error}=await supabase!.from('farm_upgrade_settings').update({price}).eq('key',key);if(error)throw error;
   }
   async purchaseUpgrade(kind:'house'):Promise<FarmSnapshot>{

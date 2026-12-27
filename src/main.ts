@@ -1,4 +1,4 @@
-import { OUTFITS, isDetailedOutfit, outfitPreview } from './simulation/outfits';
+import { OUTFITS, isDetailedOutfit, isLegacyOutfit, isNewPremiumOutfit, outfitPreview } from './simulation/outfits';
 import { mountSaleSettings, readSales } from './admin/saleSettings';
 import { bindSettingForm } from './admin/settingForm';
 import './style.css';
@@ -219,7 +219,7 @@ function renderUpgradeAdmin(prices:Record<string,number>,repository:import('./se
   document.querySelector('#admin-thief-prices')?.replaceChildren();
   document.querySelector('#admin-fish-prices')?.replaceChildren();
   document.querySelector('#admin-fishing-gear')?.replaceChildren();
-  for(const [key,label] of [['house-2','บ้านระดับ 2'],['house-3','บ้านระดับ 3'],['house-4','บ้านระดับ 4'],['house-5','บ้านระดับ 5'],...Object.entries(OUTFITS).map(([id,name])=>['character-'+id,name]),...CROPS.map(c=>['crop-thief-'+c.id,'ที่ขโมย'+c.name]),['fish-carp','ปลาตะเพียน'],['fish-snakehead','ปลาช่อน'],['fish-tilapia','ปลาทับทิม'],['wooden-rod','เบ็ดตกปลาไม้'],['fishing-bait','เหยื่อตกปลา']]){
+  for(const [key,label] of [['house-2','บ้านระดับ 2'],['house-3','บ้านระดับ 3'],['house-4','บ้านระดับ 4'],['house-5','บ้านระดับ 5'],...Object.entries(OUTFITS).filter(([id])=>!isLegacyOutfit(id)).map(([id,name])=>['character-'+id,name]),...CROPS.map(c=>['crop-thief-'+c.id,'ที่ขโมย'+c.name]),['fish-carp','ปลาตะเพียน'],['fish-snakehead','ปลาช่อน'],['fish-tilapia','ปลาทับทิม'],['wooden-rod','เบ็ดตกปลาไม้'],['fishing-bait','เหยื่อตกปลา']]){
     const form=document.createElement('form');form.className='admin-crop-row';
     const title=document.createElement('strong');title.textContent=label!;
     const field=document.createElement('label');field.textContent='ราคา';
@@ -231,6 +231,7 @@ function renderUpgradeAdmin(prices:Record<string,number>,repository:import('./se
     if(key!.startsWith('crop-thief-'))form.dataset.sale='thief:'+key!.slice(11);
     if(key!.startsWith('character-')){
       const id=key!.slice(10);
+      if(isNewPremiumOutfit(id)&&prices[key!]===undefined){input.value='';input.placeholder='ยังไม่ได้ตั้งราคา';}
       const preview=document.createElement('span');preview.className='admin-character-preview';
       preview.style.backgroundImage='url('+outfitPreview(id)+')';
       if(isDetailedOutfit(id))preview.classList.add('full');

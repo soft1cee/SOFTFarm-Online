@@ -12,7 +12,7 @@ user={'id':uid,'aud':'authenticated','role':'authenticated','email':'admin@examp
 jwt=b64({'alg':'HS256','typ':'JWT'})+'.'+b64({'sub':uid,'role':'authenticated','aud':'authenticated','exp':int(time.time())+3600,'iat':int(time.time())})+'.fake'
 session={'access_token':jwt,'refresh_token':'fake-refresh','expires_in':3600,'expires_at':int(time.time())+3600,'token_type':'bearer','user':user}
 players=[{'id':'22222222-2222-4222-8222-222222222222','username':'alice','staff':True,'created_at':'2026-12-21','banned_until':None,'snapshot':{'gold':450,'level':3,'houseLevel':2}}, {'id':'33333333-3333-4333-8333-333333333333','username':'bob','staff':False,'created_at':'2026-12-21','banned_until':'2099-01-01','snapshot':{'gold':75,'level':1}}]
-prices=[{'key':k,'price':i*100} for i,k in enumerate(['house-2','house-3','house-4','house-5','character-owner-man','character-owner-woman','character-owner-monk','character-owner-volt','character-owner-woodland','crop-thief-potato','crop-thief-carrot','crop-thief-turnip','crop-thief-tomato','crop-thief-pumpkin','fish-carp','fish-snakehead','fish-tilapia','wooden-rod','fishing-bait'],1)]
+prices=[{'key':k,'price':i*100} for i,k in enumerate(['house-2','house-3','house-4','house-5','character-owner-man','character-owner-woman','character-owner-moonfox','character-owner-mushroom','character-owner-starlight','character-owner-catroyal','crop-thief-potato','crop-thief-carrot','crop-thief-turnip','crop-thief-tomato','crop-thief-pumpkin','fish-carp','fish-snakehead','fish-tilapia','wooden-rod','fishing-bait'],1)]
 events=[{'id':1,'player_id':players[0]['id'],'username':'alice','event_type':'online','reason':'connected','occurred_at':'2026-12-26T05:00:00Z'},{'id':2,'player_id':players[1]['id'],'username':'bob','event_type':'offline','reason':'timeout','occurred_at':'2026-12-26T05:10:00Z'}]
 online=[{'id':players[0]['id'],'username':'alice','online_since':'2026-12-26T05:00:00Z','is_admin':False}]
 reqs=[]
@@ -31,7 +31,11 @@ def handler(route):
     elif path=='/rest/v1/rpc/admin_farm_dashboard':
         q=json.loads(req.post_data or '{}');body={'total':27,'gold':123456,'levelled':11,'days':[{'day':'2026-12-'+str(20+i),'count':i} for i in range(7)],'players':[x for x in players if q.get('search','').lower() in x['username']]}
     elif path=='/rest/v1/rpc/farm_online_snapshot':body={'online':online,'events':events}
-    elif path=='/rest/v1/farm_upgrade_settings':body=prices if method=='GET' else None
+    elif path=='/rest/v1/farm_upgrade_settings':
+        if method=='GET':body=[row for row in prices if row['key']!='character-owner-catroyal']
+        elif method=='POST':
+            body=json.loads(req.post_data);assert body['key']=='character-owner-catroyal' and body['price']==23456
+        else:body=None
     elif path=='/rest/v1/rpc/admin_adjust_player_gold':body=550
     elif path in ['/rest/v1/crop_level_settings','/rest/v1/animal_settings','/rest/v1/hoe_settings','/rest/v1/item_sale_settings']:body=[] if method=='GET' else None
     elif '/rpc/' in path:body=None
@@ -112,8 +116,19 @@ with sync_playwright() as p:
             page.locator('#admin-crop-search').fill('')
             page.screenshot(path='/tmp/admin-crops-desktop.png')
         elif name in ['tools','animals','fishing','houses','characters']:
-            counts={'tools':8,'animals':3,'fishing':5,'houses':4,'characters':5}
+            counts={'tools':8,'animals':3,'fishing':5,'houses':4,'characters':6}
             check(page.locator('.admin-page:not([hidden]) form.admin-crop-row').count()==counts[name],name+' settings count and grouping')
+            if name=='characters':
+                assert page.locator('#admin-wardrobe [data-sale="character:owner-monk"]').count()==0
+                premium=page.locator('#admin-wardrobe [data-sale="character:owner-catroyal"]')
+                field=premium.locator('input[type=number]')
+                assert field.input_value()=='' and not premium.locator('input[type=checkbox]').is_checked()
+                field.fill('23456');premium.locator('button[type=submit]').click()
+                premium.get_by_text('บันทึกแล้ว',exact=True).wait_for()
+                premium.locator('input[type=checkbox]').check()
+                page.wait_for_timeout(150)
+                check(any(m=='POST' and path.endswith('farm_upgrade_settings') and 'owner-catroyal' in (payload or '') for m,path,payload in reqs),'new premium price saved only after admin intentionally configured it')
+                check(any(m=='POST' and path.endswith('item_sale_settings') and 'owner-catroyal' in (payload or '') for m,path,payload in reqs),'new premium sale can be opened by admin')
             row=page.locator('.admin-page:not([hidden]) form.admin-crop-row').first
             if row.locator('input[type=checkbox]').count():
                 row.locator('input[type=checkbox]').first.click();page.wait_for_timeout(180)

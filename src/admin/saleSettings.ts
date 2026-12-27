@@ -1,4 +1,5 @@
 import { supabase } from '../services/supabase';
+import { isNewPremiumOutfit } from '../simulation/outfits';
 export async function readSales():Promise<Record<string,boolean>> {
   if(!supabase)return {};
   const {data,error}=await supabase.from('item_sale_settings').select('item_id,enabled');
@@ -12,7 +13,7 @@ export function mountSaleSettings(host:HTMLElement,settings:Record<string,boolea
     const caption=document.createElement('small');caption.textContent='สถานะร้านค้า · บันทึกทันที';controls.append(caption);
     for(const id of row.dataset.sale!.split(' ')){
       const label=document.createElement('label');label.className='sale-toggle';
-      const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=settings[id]!==false;
+      const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=id.startsWith('character:')&&isNewPremiumOutfit(id.slice(10))?settings[id]===true:settings[id]!==false;
       const name=document.createElement('span');
       const paint=()=>name.textContent=(id.startsWith('product:')?(row.dataset.crop?'รับซื้อผลผลิตทุกระดับ':'รับซื้อผลผลิต'):'เปิดขาย')+' · '+(checkbox.checked?'เปิด':'ปิด');
       paint();label.append(checkbox,name);controls.append(label);

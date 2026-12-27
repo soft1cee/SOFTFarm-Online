@@ -7,7 +7,7 @@ import { FarmAudio } from '../services/farmAudio';
 import { ANIMAL_ZONE_HOUSE_LEVEL, ANIMAL_ZONE_PRICES } from '../simulation/management';
 import { HolidayEffects, preloadHoliday, SANTA_HAT, SANTA_HAT_ART } from '../world/holiday';
 import { winter, winterPhase } from '../world/winter';
-import { OUTFITS, isDetailedOutfit, outfitPreview, type Outfit } from '../simulation/outfits';
+import { OUTFITS, isDetailedOutfit, isLegacyOutfit, isNewPremiumOutfit, outfitFrame, outfitPreview, type Outfit } from '../simulation/outfits';
 import '../ui/staffMenu.css';
 import { houseMenuMarkup, houseCelebrationMarkup, type HouseTab } from '../ui/houseMenu';
 const FISHING_ART=new Set(['wooden-rod','fishing-bait','fish-carp','fish-snakehead','fish-tilapia','shop-coupon']);
@@ -95,6 +95,7 @@ export class FarmScene extends Phaser.Scene {
   private position = { x: 0, y: 0 };
   private movementBeforeFarmReady={x:0,y:0};
   private direction = 'south';
+  private outfitActions=new WeakMap<Phaser.GameObjects.Sprite,number>();
   private farm = new FarmingState();
   private hoePrices:Record<'stone'|'iron'|'diamond',number>={stone:HOES.stone.price,iron:HOES.iron.price,diamond:HOES.diamond.price};
   private animalPrices:Record<AnimalKind,number>={chicken:100,pig:300,cow:180};
@@ -1924,7 +1925,7 @@ export class FarmScene extends Phaser.Scene {
           if(!Object.hasOwn(OUTFITS,id)||id===this.outfit)return;
           const locked=id.startsWith('owner-')&&!this.unlockedOutfits.includes(id);
           const price=prices['character-'+id];
-          if(locked&&(this.upgradePriceCatalog['character-'+id]!==price||this.saleSettings['character:'+id]===false)){render('ราคา หรือสถานะการขายเปลี่ยนแล้ว กรุณาตรวจสอบอีกครั้ง');return;}
+          if(locked&&(isLegacyOutfit(id)||this.upgradePriceCatalog['character-'+id]!==price||(isNewPremiumOutfit(id)?this.saleSettings['character:'+id]!==true:this.saleSettings['character:'+id]===false))){render('ราคา หรือสถานะการขายเปลี่ยนแล้ว กรุณาตรวจสอบอีกครั้ง');return;}
           if(locked&&(!Number.isSafeInteger(price)||price<0||this.management.gold<price))return;
           if(!lock(button))return;
           let ownsLock=false,message='เลือกตัวละครไม่สำเร็จ';
@@ -2720,6 +2721,7 @@ export class FarmScene extends Phaser.Scene {
     if(this.coopChannel&&!(this.staff&&this.staffHidden))void this.coopChannel.send({type:'broadcast',event:'action',payload:{id:this.coopId,tool,col,row}});
   }
   private playActionMotion(sprite:Phaser.GameObjects.Sprite):void {
+    if(isNewPremiumOutfit(sprite.texture.key))this.outfitActions.set(sprite,this.time.now+240);
     this.tweens.killTweensOf(sprite);sprite.setAlpha(1).setRotation(0);
     this.tweens.add({targets:sprite,rotation:0.10,duration:120,yoyo:true,onComplete:()=>sprite.setRotation(0)});
   }
@@ -3266,13 +3268,13 @@ export class FarmScene extends Phaser.Scene {
         this.renderedPeerWings.set(id,target.wing);
       }
       else this.removePeerWings(id);
-      sprite.setFrame(direction*3+(moving?1+Math.floor(_time/160)%2:0));
+      sprite.setFrame(outfitFrame(sprite.texture.key,direction,moving?1+Math.floor(_time/160)%2:0,(this.outfitActions.get(sprite)??0)>_time));
     }
     for(const peer of this.walkPeers.values()){
       const dx=peer.x-peer.sprite.x,dy=peer.y-peer.sprite.y,blend=1-Math.exp(-Math.min(delta,40)/160);
       peer.sprite.x+=dx*blend;peer.sprite.y+=dy*blend;peer.sprite.setDepth(peer.sprite.y);
       const moving=Math.abs(dx)+Math.abs(dy)>1,direction=Math.abs(dx)>Math.abs(dy)?(dx<0?2:1):(dy<0?3:0);
-      peer.sprite.setFrame(direction*3+(moving?1+Math.floor(_time/160)%2:0));
+      peer.sprite.setFrame(outfitFrame(peer.sprite.texture.key,direction,moving?1+Math.floor(_time/160)%2:0,(this.outfitActions.get(peer.sprite)??0)>_time));
       peer.label.setVisible(this.showNames).setPosition(peer.sprite.x,peer.sprite.y-peer.sprite.displayHeight-4).setDepth(peer.sprite.y+2);
     }
     const blocked=this.isGameMenuOpen()||!!this.observingId||this.chat.isTyping();
@@ -3305,7 +3307,7 @@ export class FarmScene extends Phaser.Scene {
     if(input.x||input.y)this.direction=input.x<0?'west':input.x>0?'east':input.y<0?'north':'south';
     const facingRow:Record<string,number>={south:0,west:2,east:1,north:3};
     const frame=input.x||input.y?1+Math.floor(_time/160)%2:0;
-    this.player.setFrame(facingRow[this.direction]*3+frame);
+    this.player.setFrame(outfitFrame(this.player.texture.key,facingRow[this.direction],frame,(this.outfitActions.get(this.player)??0)>_time));
     this.player.setDepth(this.position.y);
     this.chat.position(CHAT_SELF,this.player);
     if(input.x||input.y){const currentTile=worldToTile(this.position.x,this.position.y);if(currentTile.x!==previousTile.x||currentTile.y!==previousTile.y)this.scheduleAutoSave(5000);}
