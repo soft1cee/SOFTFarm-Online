@@ -1,0 +1,17 @@
+#farm-tutorial-open{display:block;margin:10px 0 0 auto;border:1px solid #d4bf81;border-radius:9px;padding:8px 12px;background:#405f40;color:#fff2cb;font:800 12px Nunito,sans-serif;cursor:pointer;max-width:100%}
+#farm-tutorial{position:fixed;top:84px;left:14px;z-index:7;box-sizing:border-box;width:min(330px,calc(100vw - 100px));padding:11px 13px;border:1px solid #e3c77a;border-radius:13px;color:#fff5d9;background:#243e31f2;box-shadow:0 5px 0 #17291f99,0 8px 18px #131c164d;font:700 12px Nunito,sans-serif;pointer-events:auto}
+#farm-tutorial[hidden],body:not(.game-ready) #farm-tutorial,body:has(#account-modal:not([hidden])) #farm-tutorial,body:has(#shop-panel:not([hidden])) #farm-tutorial,body.staff-visiting #farm-tutorial{display:none}
+#farm-tutorial header{display:flex;align-items:center;gap:9px;color:#ffe199}
+#farm-tutorial header small{margin-left:auto;font-size:11px;color:#d6e6c1}
+#farm-tutorial button{border:1px solid #e2c77980;border-radius:8px;color:#fff5d9;background:#456745;font:800 11px Nunito,sans-serif;cursor:pointer;padding:5px 8px;min-height:30px}
+#farm-tutorial button[hidden],#farm-tutorial [hidden]{display:none}
+#farm-tutorial header button{font-size:16px;line-height:1;min-height:26px;background:transparent}
+#farm-tutorial h2{font-size:15px;margin:8px 0 3px;color:#ffe199}
+#farm-tutorial p{margin:0 0 8px;line-height:1.55}
+#farm-tutorial .tutorial-controls{display:flex;gap:6px;flex-wrap:wrap}
+#farm-tutorial .tutorial-reference{max-height:min(40dvh,330px);overflow:auto;margin-top:9px;border-top:1px solid #ffffff30;padding-top:8px}
+#farm-tutorial h3{font-size:13px;color:#ffe199;margin:4px 0 7px}
+#farm-tutorial dl{display:grid;grid-template-columns:minmax(78px,1fr) minmax(0,2fr);gap:5px;margin:0 0 12px;font-size:11px;line-height:1.5}
+#farm-tutorial dt{font-weight:900;color:#ffe199}#farm-tutorial dd{margin:0}
+@media(max-width:720px){#farm-tutorial{top:72px;left:8px;width:min(300px,calc(100vw - 74px));padding:8px 10px;font-size:11px}#farm-tutorial h2{font-size:14px}#farm-tutorial button{min-height:32px}#farm-tutorial .tutorial-reference{max-height:35dvh}}
+@media(max-height:500px){#farm-tutorial{top:62px;max-height:50dvh;overflow:auto}}
