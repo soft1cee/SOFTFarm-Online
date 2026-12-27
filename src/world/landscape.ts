@@ -20,7 +20,7 @@ export function daylight(scene:Phaser.Scene,house:()=>Phaser.GameObjects.Contain
   }
   const glow=(x:number,y:number)=>scene.add.image(x,y,'warm-light').setDepth(H+201).setBlendMode(Phaser.BlendModes.ADD);
   const windows=[glow(0,0),glow(0,0)];
-  const lamps=[[389,280],[693,280],[947,280],[1378,280],[900,539],[898,770],[1450,449],[1788,785],[1430,1180],[1070,765],[424,435],[854,445],[428,734],[852,735],[1510,302],[1988,429],[1834,717],[2300,846],[1480,1126],[1969,1250],[53,410],[53,766],[174,572],[298,573]].map(([x,y])=>{
+  const lamps=[[389,280],[693,280],[947,280],[1378,280],[900,539],[898,770],[1450,449],[1788,785],[1430,1180],[984,800],[424,435],[854,445],[428,734],[852,735],[1510,302],[1988,429],[1834,717],[2300,846],[1480,1126],[1969,1250],[53,410],[53,766],[174,572],[298,573]].map(([x,y])=>{
     const g=scene.add.graphics().setDepth(y);
     // Oak and aged brass lantern, with its own grounded stone footing.
     g.fillStyle(0x294e37,.4).fillEllipse(x+3,y+5,24,8);

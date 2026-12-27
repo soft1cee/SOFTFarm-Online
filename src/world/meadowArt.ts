@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import {POND,pondBanks,pondDistance,pondWater} from './pondGeometry';
 import { MAP_HEIGHT as H, MAP_WIDTH as W } from './topDown';
 
 export function seeded(seed:number){
@@ -151,71 +152,66 @@ export function shrubArt(scene:Phaser.Scene,x:number,y:number){
   }
   scene.add.image(x,y+10,key).setOrigin(.5,30/38).setDepth(y+10);
 }
-/** Pond scene art is offset from the old exact collision rows, never from save data.
- * Fishing's server-side ellipse remains centered on (1184,592). */
-export function pondBanks(){
-  const banks:{x:number;y:number;width:number;height:number}[]=[];
-  for(let y=-136;y<=136;y+=4){
-    const half=Math.round(182*Math.sqrt(1-(y/140)**2)+13*Math.sin(y/23));
-    const x=1184+Math.round(17*Math.sin(y/38));
-    banks.push({x:x-half,y:592+y,width:half*2,height:4});
-  }
-  return banks;
-}
+/** Baked continuous lake and a wooden bridge on the existing east-west lane. */
 export function pondArt(scene:Phaser.Scene){
-  const banks=pondBanks(),key='pond-art-v3',ox=948,oy=418;
+  const banks=pondBanks(),key='pond-art-v4',ox=972,oy=330;
   if(!scene.textures.exists(key)){
-    const t=scene.textures.createCanvas(key,472,364)!,c=t.context,rand=seeded(209);
-    // Layered public shore: grassy transition, golden gravel, sandstone bank,
-    // shallow turquoise shelf, deeper mirrored blue-green water.
-    const palette=['#78934e','#8ea05e','#beab79','#d5b88b','#9f8664','#839d8b','#72b8ad','#51999e','#427f8e','#316779','#2e5d73'];
-    for(let y=-166;y<=166;y+=2){
-      const yy=Math.min(136,Math.max(-136,Math.round(y/4)*4));
-      const source=banks[(yy+136)/4]!;
-      const cx=source.x+source.width*.5-ox,cy=592+y-oy;
-      const h=Math.max(0,source.width/2- Math.max(0,Math.abs(y)-136)*1.1);
-      const margin=Math.min(26,Math.max(0,Math.round(25*Math.sqrt(Math.max(0,1-(y/168)**2)))));
-      if(Math.abs(y)>140&&h<0)continue;
-      for(let x=Math.floor(cx-h-margin);x<cx+h+margin;x+=2){
-        const d=Math.min(h-Math.abs(x-cx),140-Math.abs(y));
-        if(d< -margin)continue;
-        const band=d< -18?0:d< -11?1:d< -5?2:d<2?3:d<7?4:d<12?5:d<19?6:d<30?7:d<51?8:d<84?9:10;
-        box(c,x,cy,2,2,palette[band]!);
-        if(rand()<.045)box(c,x,cy,2,1,band<5?'#e3c89b':band<8?'#a5d7c5':'#548c9b');
-      }
+    const t=scene.textures.createCanvas(key,424,930)!,c=t.context,rand=seeded(209);
+    const palette=['#78934e','#99a86b','#c1aa7b','#d5b88b','#9f8664','#839d8b','#72b8ad','#51999e','#427f8e','#316779','#2e5d73'];
+    for(let y=0;y<930;y+=2)for(let x=0;x<424;x+=2){
+      const wx=x+ox,wy=y+oy,d=(1-Math.sqrt(pondDistance(wx,wy)))*POND.rx;
+      if(d<-16||wx<992||wx>=1376||wy<354)continue;
+      const band=d< -12?0:d< -8?1:d< -4?2:d<0?3:d<5?4:d<11?5:d<19?6:d<30?7:d<45?8:d<73?9:10;
+      box(c,x,y,2,2,palette[band]!);
+      if(rand()<.055)box(c,x,y,2,1,band<5?'#e3c89b':band<8?'#a5d7c5':'#548c9b');
     }
-    // Subtle shoreline pebbles and lilies: stay within old water/bank art.
-    for(let i=0;i<76;i++){
-      const a=i*2.39996,r=0.82+rand()*.11,x=236+Math.cos(a)*178*r,y=174+Math.sin(a)*132*r;
-      ellipse(c,x,y,4+Math.floor(rand()*4),2,'#597e77');
-      if(i%3===0){ellipse(c,x-1,y-2,4,2,'#b1b19a');box(c,x-3,y-4,3,1,'#efe1bb');}
+    for(let i=0;i<210;i++){
+      const a=i*2.39996,r=.82+rand()*.10,wx=POND.x+Math.cos(a)*POND.rx*r,wy=POND.y+Math.sin(a)*POND.ry*r;
+      if(!pondWater(wx,wy)||Math.abs(wy-832)<46)continue;
+      const x=wx-ox,y=wy-oy;
       if(i%5===0){
-        const lx=236+Math.cos(a)*139,ly=174+Math.sin(a)*96;
-        ellipse(c,lx,ly,9,5,'#28674f');ellipse(c,lx-1,ly-2,8,4,'#7da960');
-        box(c,lx+2,ly-2,5,2,'#478b79');box(c,lx-3,ly-5,6,2,'#aac27a');
-        if(i%10===0){flower(c,lx,ly,'#e9a9be',1);box(c,lx-1,ly-8,3,1,'#ffe3b4');}
-      }
+        ellipse(c,x,y,9,5,'#28674f');ellipse(c,x-1,y-2,8,4,'#7da960');
+        box(c,x+2,y-2,5,2,'#478b79');box(c,x-3,y-5,6,2,'#aac27a');
+        if(i%10===0)flower(c,x,y,'#e9a9be',1);
+      }else if(i%3===0){ellipse(c,x,y,6,2,'#597e77');box(c,x-3,y-2,4,1,'#c8cfb0');}
     }
-    for(let i=0;i<115;i++){
-      const a=rand()*6.28,r=Math.sqrt(rand())*.72,x=236+Math.cos(a)*177*r,y=174+Math.sin(a)*130*r;
-      box(c,x,y,4+Math.floor(rand()*16),1,'#8cc3c455');
-      if(i%3===0)box(c,x+3,y+2,3+Math.floor(rand()*8),1,'#b5dfd644');
+    for(let i=0;i<240;i++){
+      const a=rand()*6.28,r=Math.sqrt(rand())*.8,wx=POND.x+Math.cos(a)*POND.rx*r,wy=POND.y+Math.sin(a)*POND.ry*r;
+      if(!pondWater(wx,wy)||Math.abs(wy-832)<46)continue;
+      box(c,wx-ox,wy-oy,4+Math.floor(rand()*16),1,'#8cc3c455');
+      if(i%3===0)box(c,wx-ox+3,wy-oy+2,8,1,'#b5dfd644');
     }
-    for(const a of [-2.55,-1.9,-.8,-.2,.68,2.75]){
-      const x=236+Math.cos(a)*177,y=174+Math.sin(a)*130;
+    for(let i=0;i<15;i++){
+      const a=i*2.39996,wx=POND.x+Math.cos(a)*POND.rx*.94,wy=POND.y+Math.sin(a)*POND.ry*.94;
+      if(Math.abs(wy-832)<70)continue;
+      const x=wx-ox,y=wy-oy;
       ellipse(c,x,y,15,5,'#406a4f');
-      for(let i=0;i<11;i++){
+      for(let j=0;j<8;j++){
         const px=x+(rand()-.5)*24,py=y+(rand()-.5)*7,h=8+Math.floor(rand()*12);
         box(c,px,py-h,2,h,'#4e7650');box(c,px-1,py-h+1,2,3,'#789953');box(c,px-1,py-h-4,3,5,'#946243');
       }
     }
-    // Dry landing is just south of the water collision. Its geometry
-    // deliberately sits on the accessible, already-valid fishing ring.
-    for(let y=317;y<346;y+=5)for(let x=188;x<284;x+=12){
-      box(c,x,y,12,5,'#72543e');box(c,x+1,y+1,10,3,y%10?'#c39c69':'#d1ad78');box(c,x+2,y+1,8,1,'#e0bd87');
+    const bx=POND.bridgeLeft-ox,by=POND.bridgeTop-oy,bw=POND.bridgeRight-POND.bridgeLeft,bh=POND.bridgeBottom-POND.bridgeTop;
+    // Under-deck shadow, pilings, rim beams and staggered plank grain.
+    box(c,bx+10,by+7,bw-20,bh+8,'#224b5288');
+    for(let x=bx+18;x<bx+bw-12;x+=48){
+      box(c,x,by+bh-5,10,17,'#4f4338');box(c,x+2,by+bh,4,9,'#947453');
     }
-    box(c,188,317,96,2,'#8f6948');box(c,188,344,96,3,'#8f6948');
-    for(const x of [188,279]){box(c,x,318,5,27,'#684b37');box(c,x+1,318,3,26,'#d0ad77');}
+    box(c,bx,by,bw,bh,'#704d38');
+    for(let x=bx+1;x<bx+bw-1;x+=12){
+      const width=Math.min(10,bx+bw-1-x),color=['#bf9565','#c89e6c','#d2aa76','#c59a6a'][Math.floor(rand()*4)]!;
+      box(c,x,by+3,width,bh-6,color);
+      box(c,x,by+3,width,2,'#e5c28b');box(c,x,by+bh-5,width,2,'#906346');
+      box(c,x+2,by+12,2,18+rand()*18,'#b38661');
+      box(c,x+width-2,by+38,1,16,'#e0b77c');
+      box(c,x+3,by+8,2,2,'#72543e');box(c,x+3,by+bh-10,2,2,'#72543e');
+    }
+    for(const y of [by+1,by+bh-5]){
+      box(c,bx,y,bw,5,'#654833');box(c,bx,y,bw,2,'#dcb582');
+      for(let x=bx+6;x<bx+bw-4;x+=39){
+        box(c,x,y-3,7,10,'#604733');box(c,x+1,y-3,5,5,'#e2bc86');box(c,x+1,y+2,5,2,'#9c754f');
+      }
+    }
     t.refresh();
   }
   scene.add.image(ox,oy,key).setOrigin(0).setDepth(0);

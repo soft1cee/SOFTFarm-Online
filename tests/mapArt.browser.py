@@ -1,5 +1,5 @@
 """Original map art smoke test; mocked network only. Preserved saved plot coords,
-fishing ring, animal access and existing crop/coop regression tests."""
+enlarged pond and bridge, animal access and existing crop/coop regression tests."""
 import asyncio,base64,copy,json,os,time
 from datetime import datetime,timezone
 from pathlib import Path
@@ -33,8 +33,8 @@ async def run(browser,width,height,spot,kind):
   elif path=='/rest/v1/coop_rooms':body=None
   elif path=='/rest/v1/rpc/save_game_farm':saved=json.loads(req.post_data)['state'];posted.append(copy.deepcopy(saved))
   elif path=='/rest/v1/rpc/farm_fishing':
-   args=json.loads(req.post_data);fish.append(args);d=((args['spot_x']-1184)/225)**2+((args['spot_y']-592)/180)**2
-   assert .54<=d<=1.10
+   args=json.loads(req.post_data);fish.append(args);d=((args['spot_x']-1184)/180)**2+((args['spot_y']-792)/432)**2
+   assert 1.03<=d<=1.36 or (d<=1 and 1004<=args['spot_x']<=1364 and 814<=args['spot_y']<=862)
    saved['adminRevision']+=1;saved['saveSource']='fishing'
    if args['action']=='cast':
     saved['harvestInventory']['fishing-bait']-=1;saved['fishingReadyAt']=noon*1000-1
@@ -70,7 +70,7 @@ async def run(browser,width,height,spot,kind):
  await page.locator('#start-screen').wait_for(state='hidden',timeout=30000)
  await page.wait_for_timeout(2000)
  print('ready elapsed',round(time.monotonic()-start,2),'s',flush=True)
- out=Path(os.environ['MAP_ART_SCREENSHOTS']);out.mkdir(parents=True,exist_ok=True);await page.screenshot(path=str(out/f'{kind}-{width}.png'))
+ out=Path(os.environ['MAP_ART_SCREENSHOTS']);out.mkdir(parents=True,exist_ok=True);await page.screenshot(path=str(out/f'{kind}-{spot[0]}-{spot[1]}-{width}.png'))
  if kind=='pond':
   await expect(page.locator('#fishing-hud')).to_be_visible();await expect(page.locator('#fish-cast')).to_be_enabled()
   await page.locator('#fish-cast').click()
@@ -78,8 +78,12 @@ async def run(browser,width,height,spot,kind):
   await page.wait_for_timeout(500)
   await page.locator('#fish-cast').click()
   await expect(page.locator('#fishing-catch')).to_be_visible(timeout=15000)
-  check([f['action'] for f in fish]==['cast','reel'],'cast and reel at preserved valid fishing ring')
+  check([f['action'] for f in fish]==['cast','reel'],'cast and reel at enlarged pond shore or bridge')
   check(saved['harvestInventory']['fishing-bait']==3 and saved['harvestInventory']['fish-carp']==1,'exact one bait consumed and fish received')
+  if width>500 and spot[1]==832:
+   await page.keyboard.down('d');await page.wait_for_timeout(2500);await page.keyboard.up('d')
+   await page.locator('[data-action=account]').click();await page.locator('#auth-save').click();await page.wait_for_timeout(800)
+   check(saved['player']['x']>1380 and abs(saved['player']['y']-832)<2,'real keyboard movement traverses bridge to eastern path')
  else:
   await page.locator('[data-action=account]').click();await page.locator('#auth-save').click();await page.wait_for_timeout(800)
  check([(p['col'],p['row'],p.get('cropId')) for p in saved['plots']]==[(p['col'],p['row'],p.get('cropId')) for p in plots],'both original and western-extension saved plot/crop IDs preserved')
@@ -88,8 +92,9 @@ async def main():
  async with async_playwright() as p:
   browser=await p.chromium.launch(executable_path=os.environ['ADMIN_TEST_CHROMIUM'],headless=True,args=['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader'])
   for w,h in [(1440,900),(390,844)]:
-   await run(browser,w,h,(1184,746),'pond')
+   await run(browser,w,h,(1184,832),'pond')
    await run(browser,w,h,(816,304),'farm')
+   await run(browser,w,h,(1184,1250),'pond')
   await run(browser,1440,900,(1460,320),'pens')
   await browser.close()
 asyncio.run(main())

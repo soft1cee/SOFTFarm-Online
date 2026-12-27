@@ -51,6 +51,7 @@ import '../ui/touchLayout.css';
 type TouchDirection = 'up'|'down'|'left'|'right';
 type QueuedHarvest={action:'harvest'|'water';intent:HarvestIntent;room:string|null;target:string|null;account?:string;reset?:string;key:string};
 type QueuedCrop={x:number;y:number;tool:Tool;seed:string;animalId?:number;feed?:AnimalKind;animalRoom?:string|null;animalAccount?:string;animalReset?:string;harvest?:QueuedHarvest};
+import {POND,bridgeDeck,fishingSpot,pondDistance} from '../world/pondGeometry';
 import {pens as ANIMAL_PENS,isGardenTile,plotAddress,plotPoint,road,cottage,lake} from '../world/valley';
 import {penBarnArtwork,penFenceArtwork,penGateArtwork,penTroughArtwork,PEN_BARN_W,PEN_BARN_H,PEN_BARN_PAD_X,PEN_BARN_PAD_TOP} from '../world/penArt';
 import type {CottageMark} from '../world/houseArt';
@@ -265,8 +266,7 @@ export class FarmScene extends Phaser.Scene {
 
   private nearFishingWater():boolean {
     const {x,y}=this.position;
-    const distance=((x-1184)/225)**2+((y-592)/180)**2;
-    return distance>=0.54&&distance<=1.10;
+    return fishingSpot(x,y);
   }
 
   private async doFishing(action:'cast'|'reel'|'rod'|'bait'|'coupon'):Promise<void>{
@@ -324,7 +324,8 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private drawFishingLine(line:Phaser.GameObjects.Graphics,x:number,y:number,time:number):void {
-    const dx=1184-x,dy=592-y,span=Math.hypot(dx,dy)||1;
+    const bridge=bridgeDeck(x,y)&&pondDistance(x,y)<=1;
+    const dx=bridge?0:POND.x-x,dy=bridge?(y<832?-1:1):POND.y-y,span=Math.hypot(dx,dy)||1;
     const ux=dx/span,uy=dy/span;
     const tipX=x+ux*20,tipY=y-24+uy*13+Math.sin(time/145)*1.5;
     const bobX=x+ux*75,bobY=y+uy*75+Math.sin(time/120)*2;
@@ -860,7 +861,7 @@ export class FarmScene extends Phaser.Scene {
     this.authStatus=document.querySelector('#auth-status')!;
     this.bindAuthUi();
     document.querySelector<HTMLButtonElement>('#fish-cast')!.onclick=()=>this.fishWithKey();
-    const fishingSign=this.add.text(1178,776,'🎣 บ่อตกปลา',{fontSize:'14px',color:'#fff1bf',backgroundColor:'#294e48',padding:{x:8,y:4}}).setOrigin(.5).setDepth(777);
+    const fishingSign=this.add.text(1178,1250,'🎣 บ่อตกปลา',{fontSize:'14px',color:'#fff1bf',backgroundColor:'#294e48',padding:{x:8,y:4}}).setOrigin(.5).setDepth(1251);
     fishingSign.setResolution(2);
     this.bindAccountModal();
     this.bindCoop();
@@ -3268,7 +3269,7 @@ export class FarmScene extends Phaser.Scene {
     this.blockers.push(...lake(this));
     for(let x=0;x<MAP_WIDTH;x+=53){oak(this,x,38+Math.round(14*Math.sin(x)),false);oak(this,x+22,MAP_HEIGHT+32,false);}
     // Group trees around the meadows and leave the farm lanes unobstructed.
-    for(const [cx,cy,r] of [[5,5,3],[14,5,3],[38,5,3],[70,7,5],[5,18,2],[8,33,4],[8,40,3],[37,33,4],[51,19,3],[69,35,5],[76,23,2]]){
+    for(const [cx,cy,r] of [[5,5,3],[14,5,3],[38,5,3],[70,7,5],[5,18,2],[8,33,4],[8,40,3],[51,19,3],[69,35,5],[76,23,2]]){
       for(let i=0;i<r*3;i++){
         const a=i*2.4,d=Math.sqrt(i/(r*3))*r;
         const x=Math.round((cx+Math.cos(a)*d)*32),y=Math.round((cy+Math.sin(a)*d)*32);

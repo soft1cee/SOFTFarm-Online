@@ -1,4 +1,5 @@
 import type Phaser from 'phaser';
+import {POND,pondWater} from './pondGeometry';
 import {rainAge,raining} from '../simulation/rain';
 import {MAP_HEIGHT as H, MAP_WIDTH as W,type Point} from './topDown';
 
@@ -19,10 +20,11 @@ export function farmNature(scene:Phaser.Scene,trees:Point[]){
     badge.hidden=!raining(now);
     const view=scene.cameras.main.worldView;
     sky.clear();water.clear();
-    if(view.right>980&&view.left<1390&&view.bottom>440&&view.top<750){
-      for(let i=0;i<34;i++){
-        const x=1184+Math.cos(i*5)*((i*29)%133)+6*Math.sin(t+i);
-        const y=592+Math.sin(i*5)*((i*29)%98);
+    if(view.right>980&&view.left<1390&&view.bottom>350&&view.top<1240){
+      for(let i=0;i<48;i++){
+        const x=POND.x+Math.cos(i*5)*((i*29)%133)+6*Math.sin(t+i);
+        const y=POND.y+Math.sin(i*5)*((i*29)%385);
+        if(!pondWater(x,y)||!pondWater(x+18,y+8)||Math.abs(y-832)<46)continue;
         const pulse=(1+Math.sin(t*2+i*13))/2;
         water.fillStyle(0xbafffa,pulse*.77).fillRect(x,y,3+14*pulse,2).fillRect(x-4,y+4,5,1);
         if(i%7===0){
@@ -31,7 +33,8 @@ export function farmNature(scene:Phaser.Scene,trees:Point[]){
         }
       }
       for(let i=0;i<3;i++){
-        const a=t*.38+i*2.1,x=1184+90*Math.sin(a),y=590+49*Math.cos(a*2+i);
+        const a=t*.38+i*2.1,x=POND.x+90*Math.sin(a),y=POND.y+320*Math.cos(a*2+i);
+        if(!pondWater(x,y)||Math.abs(y-832)<46)continue;
         const tail=x-(Math.cos(a)>0?9:-9);
         water.fillStyle(0x103e5e,.53).fillEllipse(x,y,15,6).fillTriangle(x,y,tail,y-4+Math.sin(t*9),tail,y+4);
       }
@@ -58,6 +61,7 @@ export function farmNature(scene:Phaser.Scene,trees:Point[]){
     if(age<0||age>685)return;
     const damp=unit(age/70)*unit((680-age)/80);
     for(const [x,y] of pools){
+      if(pondWater(x,y))continue;
       water.fillStyle(0x438aab,.45*damp).fillEllipse(x,y,67*damp,17*damp).fillEllipse(x+25,y+4,34*damp,10*damp)
         .fillStyle(0xdfffff,.69*damp).fillRect(x-17,y-3,21*damp,2).fillRect(x+11,y+3,14*damp,2);
     }
