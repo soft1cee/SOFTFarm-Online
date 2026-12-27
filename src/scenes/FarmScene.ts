@@ -1,3 +1,5 @@
+import { MiniFarmPiP, projectMiniFarm, type MiniFarmView } from '../ui/miniFarm';
+import '../ui/miniFarm.css';
 import { mountStaffSelfGrant, type GrantOption } from '../ui/staffSelfGrant';
 import { grantFashionPreview } from '../ui/grantFashionPreview';
 import { growthClock, growthRemaining } from '../simulation/rain';
@@ -817,10 +819,13 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private farmAudio!:FarmAudio;
+  private miniFarm?:MiniFarmPiP;
   private chat!:FarmChat;
 
   create(): void {
     this.farmAudio=new FarmAudio();
+    this.miniFarm=new MiniFarmPiP(()=>this.miniFarmView());
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>this.miniFarm?.destroy());
     const audioEvents=new AbortController();
     const startAudio=()=>{
       if(this.farmReady&&document.body.classList.contains('game-ready'))this.farmAudio.start();
@@ -1027,7 +1032,7 @@ export class FarmScene extends Phaser.Scene {
     logoutButton.onclick=()=>void accountAction('ออกจากระบบแล้ว',async()=>{
       if(this.coopGuest)throw Error('กลับฟาร์มตัวเองก่อนออกจากระบบ');
       await this.flushAutoSave();if(this.saveDirty)throw Error('บันทึกฟาร์มไม่สำเร็จ จึงยังออกจากระบบไม่ได้');
-      await this.repository.signOut();this.authStatus.textContent='ออกจากระบบแล้ว';
+      this.miniFarm?.close();await this.repository.signOut();this.authStatus.textContent='ออกจากระบบแล้ว';
     });
     saveButton.onclick=()=>void accountAction('บันทึกฟาร์มเรียบร้อย',async()=>{
       this.scheduleAutoSave();await this.flushAutoSave();if(this.saveDirty)throw Error('บันทึกไม่สำเร็จ');this.authStatus.textContent='บันทึกข้อมูลล่าสุดแล้ว';
@@ -1107,7 +1112,7 @@ export class FarmScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{passwordEvents.abort();passwordHidden.disconnect();passwordForm.onsubmit=null;showButtons.forEach(button=>button.onclick=null);clearPasswords();});
     if(!supabase){this.authStatus.textContent='ยังไม่ได้ตั้งค่า Supabase';return;}
     void supabase.auth.getSession().then(({data})=>{this.authStatus.textContent=data.session?'เข้าสู่ระบบแล้ว':'เข้าสู่ระบบเพื่อใช้ Cloud Save';});
-    const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{this.authStatus.textContent=session?'เข้าสู่ระบบแล้ว':'ออกจากระบบแล้ว';});
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{this.authStatus.textContent=session?'เข้าสู่ระบบแล้ว':'ออกจากระบบแล้ว';if(!session)this.miniFarm?.close();});
     this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>subscription.unsubscribe());
   }
   private bindAccountModal():void{
@@ -1184,7 +1189,7 @@ export class FarmScene extends Phaser.Scene {
         .on('postgres_changes',{event:'*',schema:'public',table:'friend_requests',filter:'sender_id=eq.'+ownerId},payload=>{this.queueFriendRefresh();void this.handleSocialNotice(payload.eventType,payload.new,ownerId);}).subscribe();
       this.farmChannel=supabase.channel(`softfarm-${ownerId}`).on('postgres_changes',{event:'UPDATE',schema:'public',table:'farms',filter:`owner_id=eq.${ownerId}`},payload=>{
         const snapshot=(payload.new as {snapshot?:FarmSnapshot & {saveSource?:string}}).snapshot;if(!this.farmReady||!snapshot)return;
-        if(snapshot.resetToken!==this.resetToken){this.farmReady=false;this.saveDirty=false;window.location.reload();return;}
+        if(snapshot.resetToken!==this.resetToken){this.miniFarm?.close();this.farmReady=false;this.saveDirty=false;window.location.reload();return;}
         const viewingHome=!this.coopGuest&&!this.observingId&&!this.staffVisit&&!this.staffWalkTransition;
         const revision=this.plotRevisionOf(snapshot.plotRevision);
         if(viewingHome&&revision<this.mapRevision)return;
@@ -1711,7 +1716,7 @@ export class FarmScene extends Phaser.Scene {
   }
   private requireFreshFarmState(message='สถานะคอกเปลี่ยนจากเซิร์ฟเวอร์ กรุณาโหลดเกมใหม่เพื่อป้องกันข้อมูลถูกเขียนทับ'):void{
     if(this.farmSaveConflict)return;
-    this.farmSaveConflict=true;this.farmReady=false;
+    this.miniFarm?.close();this.farmSaveConflict=true;this.farmReady=false;
     if(this.saveTimer!==undefined){window.clearTimeout(this.saveTimer);this.saveTimer=undefined;}
     document.querySelector<HTMLElement>('#shop-panel')!.hidden=true;
     document.querySelector<HTMLElement>('#account-modal')!.hidden=true;this.activePanel=null;
@@ -2086,6 +2091,14 @@ export class FarmScene extends Phaser.Scene {
     close.focus();
   }
 
+  private miniFarmView():MiniFarmView|null{
+    // Do not read a borrowed farm while observing or walking as staff.
+    if(!this.farmReady||this.farmSaveConflict||!this.accountId||this.staffVisit||this.staffWalkTransition||this.observingId)return null;
+    const home=this.coopGuest?this.ownSnapshot?.plots:this.farm.plots.values();
+    if(!home)return null;
+    const coop=this.coopGuest&&this.coopOwner?this.farm.plots.values():null;
+    return projectMiniFarm(this.accountId,home,coop,(id,level)=>this.farm.seedVariant(id,level).growthMs);
+  }
   private openSoundSettings():void {
     const panel=document.querySelector<HTMLElement>('#shop-panel')!;
     this.activePanel=null;
@@ -2104,7 +2117,8 @@ export class FarmScene extends Phaser.Scene {
     };
     label.append(toggle,'แสดงชื่อผู้เล่นบนหัวตัวละคร');
     content.append(label);
-    document.querySelector<HTMLButtonElement>('#shop-close')!.onclick=()=>{panel.hidden=true;};
+    this.miniFarm?.mountSettings(content);
+    document.querySelector<HTMLButtonElement>('#shop-close')!.onclick=()=>{this.miniFarm?.closeSettings();panel.hidden=true;};
     panel.hidden=false;
   }
 

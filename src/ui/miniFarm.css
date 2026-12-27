@@ -1,0 +1,8 @@
+#shop-panel[data-mode=settings] .mini-farm-settings{padding:14px;margin-top:12px;border:1px solid #c8ad6d88;border-radius:13px;background:linear-gradient(135deg,#39533b,#263d2e);display:grid;gap:8px;color:#f5e6bf}
+#shop-panel[data-mode=settings] .mini-farm-settings h3{margin:0;color:#ffda86;font-size:16px}
+#shop-panel[data-mode=settings] .mini-farm-settings p{margin:0;line-height:1.5;font-size:12px;color:#d4e2bf}
+#shop-panel[data-mode=settings] .mini-farm-settings label{display:flex;gap:8px;align-items:center;padding:9px;border:1px solid #c0ae6a55;border-radius:8px;background:#21382c;font-size:12px}
+#shop-panel[data-mode=settings] .mini-farm-settings label input{width:18px;height:18px;flex-shrink:0;accent-color:#93c77f}
+#shop-panel[data-mode=settings] .mini-farm-settings button{min-height:42px;background:#557f43;border:1px solid #b2d08a;text-align:center;font-size:13px}
+#shop-panel[data-mode=settings] .mini-farm-settings .mini-farm-note{color:#edce93}
+#shop-panel[data-mode=settings] .mini-farm-settings #mini-farm-status:empty{display:none}
