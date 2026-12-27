@@ -1,7 +1,7 @@
 """Actual built game's input and harvest regression, mock API only.
 Run against a local Vite server/build with mock.invalid Supabase config.
 """
-import asyncio,base64,copy,json,os,time
+import asyncio,base64,copy,json,os,re,time
 from playwright.async_api import async_playwright,expect
 from urllib.parse import urlparse
 base_url=os.environ.get('ADMIN_TEST_URL','http://127.0.0.1:4181/')
@@ -19,6 +19,11 @@ def check(cond,msg):
     assert cond,msg
     print('PASS:',msg,flush=True)
 def center(col,row=10):return ((col+10)*32+16,(row+3)*32+16)
+async def await_state(page,predicate,timeout_ms=10000):
+    deadline=time.monotonic()+timeout_ms/1000
+    while not predicate() and time.monotonic()<deadline:
+        await page.wait_for_timeout(50)
+    return predicate()
 async def run_case(browser,mode):
     host=mode!='solo-leaf'
     touch=mode=='coop-touch'
@@ -49,8 +54,8 @@ async def run_case(browser,mode):
         elif path=='/rest/v1/rpc/coop_harvest_batch':
             a=json.loads(req.post_data);calls.append(copy.deepcopy(a['p_tiles']))
             assert a['target']==uid and a['p_reset_token'] is None
-            # A real asynchronous 400ms delay, allowing more input during the request.
-            await asyncio.sleep(.4)
+            # Simulate a slow 1s server to test local preview, duplicate input and retries.
+            await asyncio.sleep(1.0)
             harvested=[];skipped=[]
             for item in a['p_tiles']:
                 for i,p in enumerate(saved['plots']):
@@ -102,14 +107,14 @@ async def run_case(browser,mode):
         await page.mouse.move(x,y-19)
         await expect(page.locator('#crop-tooltip')).to_be_visible(timeout=1500)
         await page.mouse.click(x,y-19)
-        await page.wait_for_timeout(1300)
+        await await_state(page,lambda:not any(p['col']==6 for p in saved['plots']) and saved['harvestInventory']['turnip']==2)
         check(not any(p['col']==6 for p in saved['plots']) and saved['harvestInventory']['turnip']==2,'upper leaf hit now harvests exactly the intended crop')
         x,y=center(7,11)
         await page.mouse.click(x,y-19)
-        await page.wait_for_timeout(1200)
+        await await_state(page,lambda:[(p['col'],p['row']) for p in saved['plots']]==[(7,10)])
         check([(p['col'],p['row']) for p in saved['plots']]==[(7,10)],'overlapping leaf selects frontmost crop, not the soil behind')
         await page.mouse.click(*center(7,10))
-        await page.wait_for_timeout(1200)
+        await await_state(page,lambda:not saved['plots'] and saved['harvestInventory']['turnip']==6)
         check(not saved['plots'] and saved['harvestInventory']['turnip']==6,'ordinary center click and solo save still work')
         check(not calls,'solo harvest never calls Co-op batch endpoint')
     else:
@@ -119,14 +124,20 @@ async def run_case(browser,mode):
             x,y=center(col)
             if touch:await page.touchscreen.tap(x,y)
             else:await page.mouse.click(x,y)
+            if mode=='coop-mouse' and i==0:
+                await expect(page.locator('.farm-info span').first).to_contain_text('รอยืนยันผลผลิต',timeout=1000)
+                check(not responses and saved['harvestInventory']['turnip']==0,'local harvest preview appears before server response; inventory still authoritative')
             await asyncio.sleep(.03)
             if mode=='coop-touch' and i==2:await asyncio.sleep(.22) # next taps occur while batch pending
-        await page.wait_for_timeout(3000)
+        await await_state(page,lambda:not saved['plots'] and saved['harvestInventory']['turnip']==8)
         posted=round((responses[-1]-start)*1000) if responses else None
         check(not saved['plots'] and saved['harvestInventory']['turnip']==8,f'{mode}: every intended crop collected once, duplicate never adds stock')
+        await expect(page.locator('.farm-info span').first).to_contain_text(re.compile(r'ผลผลิต \+|ไม่มีพืชพร้อมเก็บ'),timeout=10000)
         check(len(calls)<4,f'{mode}: {len(calls)} batch RPC(s) for four crops')
-        print('BENCH',mode,{'batches':len(calls),'commits':batch_commits,'last_response_ms':posted,'mock_rtt_ms':400},flush=True)
-        await page.keyboard.down('d');await page.wait_for_timeout(400);await page.keyboard.up('d');await page.wait_for_timeout(1300)
+        print('BENCH',mode,{'batches':len(calls),'commits':batch_commits,'last_response_ms':posted,'mock_rtt_ms':1000},flush=True)
+        before_save=len(save_calls)
+        await page.keyboard.down('d');await page.wait_for_timeout(400);await page.keyboard.up('d')
+        check(await await_state(page,lambda:len(save_calls)>before_save),'movement save received')
         check(saved['harvestInventory']['turnip']==8 and saved['gold']==999 and saved['adminRevision']==batch_commits,'subsequent normal movement save keeps exact inventory and revision')
         check('harvestRevision' in saved and saved['harvestRevision']==batch_commits,'server-origin harvest revision preserved')
         check(not await page.locator('#farm-load-status').is_visible(),'normal harvest does not trigger reload/conflict')

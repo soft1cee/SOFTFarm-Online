@@ -91,6 +91,13 @@ export class FarmRepository {
     if(!data?.actor||!Array.isArray(data.plots)||!Array.isArray(data.harvested)||!Array.isArray(data.skipped))throw new Error('Unconfirmed harvest response');
     return data;
   }
+  async waterBatch(target:string,tiles:HarvestIntent[],resetToken?:string):Promise<{plots:FarmSnapshot['plots'];watered:HarvestIntent[];skipped:Array<HarvestIntent&{reason:string}>}>{
+    if(!supabase)throw new Error('Supabase unavailable');
+    const {data,error}=await supabase.rpc('coop_water_batch',{target,p_tiles:tiles,p_reset_token:resetToken??null}).abortSignal(AbortSignal.timeout(10000));
+    if(error)throw error;
+    if(!Array.isArray(data?.plots)||!Array.isArray(data.watered)||!Array.isArray(data.skipped))throw new Error('Unconfirmed water response');
+    return data;
+  }
   async userId():Promise<string>{if(!supabase)throw new Error('Supabase unavailable');const {data:{user},error}=await supabase.auth.getUser();if(error||!user)throw new Error('กรุณาเข้าสู่ระบบ');return user.id;}
   async ownRoom():Promise<string|null>{const id=await this.userId();const {data,error}=await supabase!.from('coop_rooms').select('owner_id').eq('owner_id',id).maybeSingle();if(error)throw error;return data?.owner_id??null;}
   async openRoom():Promise<string>{const id=await this.userId();const {error}=await supabase!.from('coop_rooms').upsert({owner_id:id});if(error)throw error;const touch=await supabase!.rpc('coop_touch');if(touch.error)throw touch.error;return id;}
