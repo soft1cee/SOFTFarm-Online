@@ -134,6 +134,8 @@ with sync_playwright() as p:
             check(len([1 for _,path,_ in reqs if path.endswith('/farm_observe')])==before+1,'one inspection request only')
             page.screenshot(path=f'work/staff-screens/inspection-{width}.png')
             page.locator('#shop-close').click()
+            # Wait for the game update to clear its modal keyboard state.
+            page.wait_for_timeout(180)
             page.keyboard.down('d');page.wait_for_timeout(900);page.keyboard.up('d');page.wait_for_timeout(1800)
             moved=walk_calls()[-1]
             check(moved['px']!=initial['px'] or moved['py']!=initial['py'],'staff avatar walks in target map')
