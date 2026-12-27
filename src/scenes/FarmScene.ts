@@ -4,6 +4,7 @@ import { mountStaffSelfGrant, type GrantOption } from '../ui/staffSelfGrant';
 import { grantFashionPreview } from '../ui/grantFashionPreview';
 import { growthClock, growthRemaining } from '../simulation/rain';
 import { cropArtwork, cropArtFrame, CROP_ART_WIDTH,CROP_ART_HEIGHT,CROP_ART_ORIGIN_Y,type CropArtFrame } from '../world/cropArtwork';
+import { needsWaterMarker,dryMarkerPixels,DRY_MARKER_WIDTH,DRY_MARKER_HEIGHT } from '../world/dryCropMarker';
 import { cropVisualAddress, HARVEST_BATCH_SIZE, HARVEST_BATCH_WINDOW_MS, type HarvestIntent } from '../simulation/harvestInput';
 import { farmNature } from '../world/nature';
 import { FarmChat, CHAT_SELF } from '../ui/farmChat';
@@ -111,6 +112,7 @@ export class FarmScene extends Phaser.Scene {
   private animalPrices:Record<AnimalKind,number>={chicken:100,pig:300,cow:180};
   private plotViews = new Map<string, Phaser.GameObjects.Container>();
   private plotVisualFrames = new Map<string, CropArtFrame | null>();
+  private dryCropMarkers=new Map<string,Phaser.GameObjects.Image>();
   private nextCropRefresh = 0;
   private nextHudRefresh = 0;
   private activePanel: 'shop'|'market'|'factory'|'inventory'|null = null;
@@ -843,6 +845,7 @@ export class FarmScene extends Phaser.Scene {
       this.stopLeaderboard?.();
       this.farmAudio.destroy();
       destroyFarmTutorial();
+      this.dryCropMarkers.clear();
     });
     this.cameras.main.setBackgroundColor('#25452e');
     this.drawGround(); this.drawDecor(); this.drawHouse(); this.createPlayer();
@@ -1728,7 +1731,7 @@ export class FarmScene extends Phaser.Scene {
     if(!this.farm.hoeInventory.includes(hoeId))this.farm.hoeInventory.push(hoeId);
     this.farm.hoeCharges={stone:0,iron:0,diamond:0};
     for(const id of this.farm.hoeInventory){const saved=snapshot.hoeCharges?.[id],fallback=id===hoeId?snapshot.hoeUses??HOES[id].capacity:HOES[id].capacity;this.farm.hoeCharges[id]=Math.max(0,Math.min(HOES[id].capacity,Number.isFinite(saved)?saved!:fallback));}
-    this.farm.hoeUses=this.farm.hoeCharges[hoeId];this.farm.plots.clear();for(const view of this.plotViews.values())view.destroy();this.plotViews.clear();this.plotVisualFrames.clear();this.position={x:Phaser.Math.Clamp(snapshot.player.x+this.movementBeforeFarmReady.x,2*TILE_SIZE+12,MAP_WIDTH-2*TILE_SIZE-12),y:Phaser.Math.Clamp(snapshot.player.y+this.movementBeforeFarmReady.y,2*TILE_SIZE+12,MAP_HEIGHT-2*TILE_SIZE-12)};this.movementBeforeFarmReady={x:0,y:0};
+    this.farm.hoeUses=this.farm.hoeCharges[hoeId];this.farm.plots.clear();for(const view of this.plotViews.values())view.destroy();this.plotViews.clear();this.plotVisualFrames.clear();this.dryCropMarkers.clear();this.position={x:Phaser.Math.Clamp(snapshot.player.x+this.movementBeforeFarmReady.x,2*TILE_SIZE+12,MAP_WIDTH-2*TILE_SIZE-12),y:Phaser.Math.Clamp(snapshot.player.y+this.movementBeforeFarmReady.y,2*TILE_SIZE+12,MAP_HEIGHT-2*TILE_SIZE-12)};this.movementBeforeFarmReady={x:0,y:0};
     const {x,y}=this.position;
     if(this.blockers.some(b=>x+8>b.x&&x-8<b.x+b.width&&y+2>b.y&&y-14<b.y+b.height))this.position=tileToWorld(25,9);
     this.player.setPosition(this.position.x,this.position.y);
@@ -3175,7 +3178,7 @@ export class FarmScene extends Phaser.Scene {
     return isGardenTile(col,row);
   }
   private drawPlot(col:number,row:number):void {
-    const key=`${col},${row}`,plot=this.farm.get(col,row);this.plotViews.get(key)?.destroy();this.plotViews.delete(key);this.plotVisualFrames.delete(key);if(!plot)return;
+    const key=`${col},${row}`,plot=this.farm.get(col,row);this.plotViews.get(key)?.destroy();this.plotViews.delete(key);this.plotVisualFrames.delete(key);this.dryCropMarkers.delete(key);if(!plot)return;
     const preview=this.pendingCropVisuals.get(key);
     const pending=preview?.intent.plantedAt===plot.plantedAt?preview:undefined;
     const frame=this.cropVisualFrame(plot,Date.now());
@@ -3187,7 +3190,22 @@ export class FarmScene extends Phaser.Scene {
       this.drawOwnSoilHighlight(soil,plot.plantedAt===null);
     }
     if(frame!==null)container.add(this.cropSprite(plot.cropId??'turnip',frame));
+    const home=!this.coopGuest&&!this.observingId&&!this.staffVisit;
+    if(!this.observingId&&!this.staffVisit&&needsWaterMarker(plot,this.accountId??(this.coopId||undefined),home,pending?.action==='water')){
+      const marker=this.dryCropMarker();
+      container.add(marker);this.dryCropMarkers.set(key,marker);
+    }
     this.plotViews.set(key,container);this.plotVisualFrames.set(key,frame);
+  }
+  private dryCropMarker():Phaser.GameObjects.Image{
+    const key='dry-crop-water-marker';
+    if(!this.textures.exists(key)){
+      const g=this.add.graphics();
+      dryMarkerPixels((x,y,color)=>g.fillStyle(color,1).fillRect(x,y,1,1));
+      g.generateTexture(key,DRY_MARKER_WIDTH,DRY_MARKER_HEIGHT);g.destroy();
+    }
+    // Decorative only: no interactive hitbox, input handler, physics or save.
+    return this.add.image(0,-15,key).setOrigin(.5,.5);
   }
   private drawOwnSoilHighlight(soil:Phaser.GameObjects.Graphics,empty:boolean):void {
     const alpha=empty?0.95:0.42;
@@ -3467,6 +3485,10 @@ export class FarmScene extends Phaser.Scene {
     }
     for(const kind of ['chicken','pig','cow'] as const)if(this.management.animalZonesUnlocked[kind]){if(this.animalLocks[kind]){this.animalLocks[kind]!.destroy();delete this.animalLocks[kind];}this.animalGateViews[kind]?.destroy();delete this.animalGateViews[kind];const gate=this.animalGateBlockers[kind];if(gate){const index=this.blockers.indexOf(gate);if(index>=0)this.blockers.splice(index,1);delete this.animalGateBlockers[kind];}}
     if(_time>=this.nextHudRefresh){this.nextHudRefresh=_time+500;this.updateCountdown(Date.now());this.updateHoveredCrop(undefined);this.syncAnimalViews();this.updateFishingHud();}
+    if(this.dryCropMarkers.size){
+      const pulse=(1+Math.sin(_time/380))*.5,y=-15-Math.round(pulse*2),alpha=.86+pulse*.14;
+      for(const marker of this.dryCropMarkers.values()){marker.y=y;marker.alpha=alpha;}
+    }
     if(_time>=this.nextCropRefresh){
       this.nextCropRefresh=_time+250;
       const now=Date.now();
