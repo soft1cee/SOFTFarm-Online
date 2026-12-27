@@ -6,6 +6,7 @@ import { growthClock, growthRemaining } from '../simulation/rain';
 import { cropArtwork, cropArtFrame, CROP_ART_WIDTH,CROP_ART_HEIGHT,CROP_ART_ORIGIN_Y,type CropArtFrame } from '../world/cropArtwork';
 import { needsWaterMarker,dryMarkerPixels,DRY_MARKER_WIDTH,DRY_MARKER_HEIGHT } from '../world/dryCropMarker';
 import { needsHarvestMarker,harvestMarkerPixels,HARVEST_MARKER_WIDTH,HARVEST_MARKER_HEIGHT } from '../world/harvestReadyMarker';
+import { animalArtwork,animalArtKey,ANIMAL_ART_WIDTH,ANIMAL_ART_HEIGHT,ANIMAL_ART_ORIGIN_Y,type AnimalPose } from '../world/animalArtwork';
 import { cropVisualAddress, HARVEST_BATCH_SIZE, HARVEST_BATCH_WINDOW_MS, type HarvestIntent } from '../simulation/harvestInput';
 import { farmNature } from '../world/nature';
 import { FarmChat, CHAT_SELF } from '../ui/farmChat';
@@ -3363,33 +3364,22 @@ export class FarmScene extends Phaser.Scene {
     for(const [index,animal] of animals.entries()){
       if(this.animalViews.has(animal.id))continue;
       const zone=ANIMAL_PENS[animal.kind],localIndex=animals.filter(item=>item.kind===animal.kind).findIndex(item=>item.id===animal.id),baseX=(zone.left+5+(localIndex%4)*2)*TILE_SIZE+16,baseY=(zone.top+5+Math.floor(localIndex/4)*2)*TILE_SIZE+18;
-      const view=this.add.container(baseX,baseY).setDepth(baseY+12),g=this.add.graphics();
-      const body=animal.kind==='chicken'?0xf0dfb0:animal.kind==='pig'?0xe7a5a0:0xf1e8d6,outline=animal.kind==='chicken'?0x775536:animal.kind==='pig'?0x8e5a58:0x665d50;
-      g.fillStyle(0x233a2a,.28).fillEllipse(0,11,42,12).fillStyle(body).lineStyle(2,outline).fillEllipse(0,0,34,24).strokeEllipse(0,0,34,24);
-      g.fillStyle(body).fillCircle(14,-7,10).lineStyle(2,outline).strokeCircle(14,-7,10);
-      if(animal.kind==='chicken'){g.fillStyle(0xdc5544).fillTriangle(10,-15,15,-21,18,-14).fillStyle(0xedaa32).fillTriangle(21,-8,29,-5,21,-2);}
-      if(animal.kind==='pig'){g.fillStyle(0xf4c2bf).fillEllipse(22,-5,12,9).lineStyle(1,outline).strokeEllipse(22,-5,12,9).fillStyle(outline).fillCircle(21,-5,1).fillCircle(25,-5,1);}
-      if(animal.kind==='cow'){g.fillStyle(0x54443b).fillEllipse(-5,-2,13,10).fillEllipse(7,4,9,7).fillStyle(0xdca899).fillEllipse(22,-5,13,10).fillStyle(outline).fillCircle(17,-10,1.5);}
-      if(animal.kind!=='pig')g.fillStyle(outline).fillCircle(17,-10,1.5);
-      for(const x of [-10,8])g.fillStyle(outline).fillRect(x,7,4,9).fillStyle(0xd0a36d).fillRect(x+1,14,3,2);
-      g.fillStyle(0xfff7cb,.55).fillEllipse(-5,-7,14,4);
-      if(animal.kind==='chicken'){
-        g.fillStyle(0x86442a).fillTriangle(-12,4,-24,-12,-7,-6).fillStyle(0xfff2ce).fillEllipse(-5,1,19,14)
-          .fillStyle(0xd5a767).fillRect(-10,4,9,2).fillStyle(0xe63e33).fillCircle(11,-17,4).fillCircle(17,-18,4).fillCircle(20,1,3);
-        g.setScale(.85);
-      }else{
-        const pig=animal.kind==='pig';
-        g.fillStyle(outline).fillTriangle(6,-9,3,-22,15,-16).fillTriangle(16,-14,26,-21,24,-9);
-        g.fillStyle(pig?0xff9f9c:0xffdb92).fillTriangle(8,-13,6,-19,13,-15).fillTriangle(18,-14,24,-18,22,-12);
-        g.fillStyle(0xff9490).fillEllipse(12,-4,6,4);
-        if(pig)g.lineStyle(2,0xb65b65).strokeCircle(-19,-5,4);
-        else g.fillStyle(0x433737).fillEllipse(-13,3,7,9).fillEllipse(10,-12,9,8).fillStyle(0xc0422d).fillRect(7,2,13,4).fillStyle(0xffcc53).fillCircle(15,7,4);
-      }
-      g.fillStyle(0x362523).fillCircle(16,-10,2.5).fillStyle(0xffffff).fillRect(15,-12,2,2);
-      view.add(g);this.animalViews.set(animal.id,view);
+      const view=this.add.container(baseX,baseY).setDepth(baseY+12);
+      const art=this.add.image(0,0,this.animalTexture(animal.kind,0)).setOrigin(.5,ANIMAL_ART_ORIGIN_Y);
+      if(animal.kind==='chicken')art.setScale(.85);
+      view.add(art);this.animalViews.set(animal.id,view);
       this.tweens.add({targets:view,x:baseX+6,onYoyo:()=>view.setData("facing",-1),onRepeat:()=>view.setData("facing",1),duration:2500+index*190,yoyo:true,repeat:-1,ease:'Sine.inOut'});
       this.tweens.add({targets:view,y:baseY+3,duration:1300+index*120,yoyo:true,repeat:-1,ease:'Sine.inOut',onUpdate:()=>view.setDepth(view.y+12)});
     }
+  }
+  private animalTexture(kind:AnimalKind,pose:AnimalPose):string{
+    const key=animalArtKey(kind,pose);
+    if(!this.textures.exists(key)){
+      const g=this.make.graphics({x:0,y:0},false);
+      for(const run of animalArtwork(kind,pose))g.fillStyle(run.color,run.alpha).fillRect(run.x,run.y,run.w,1);
+      g.generateTexture(key,ANIMAL_ART_WIDTH,ANIMAL_ART_HEIGHT);g.destroy();
+    }
+    return key;
   }
   private createPlayer():void{
     this.position=tileToWorld(25,9);
@@ -3448,7 +3438,7 @@ export class FarmScene extends Phaser.Scene {
       if(!view)continue;
       view.setVisible(!this.staffVisit);
       if(this.staffVisit)continue;
-      const art=view.getAt<Phaser.GameObjects.Graphics>(0);
+      const art=view.getAt<Phaser.GameObjects.Image>(0);
       const hungry=animal.fedAt===null;
       const ready=animal.fedAt!==null&&now-animal.fedAt>=this.management.animalSettings[animal.kind].productionMinutes*60000;
       const phase=_time+animal.id*97;
@@ -3460,6 +3450,9 @@ export class FarmScene extends Phaser.Scene {
         if(walking&&tween.paused)tween.resume();
         else if(!walking&&!tween.paused)tween.pause();
       }
+      const stride=walking?Math.floor(phase/180)%4:0,pose:AnimalPose=stride===1?1:stride===3?2:0;
+      const texture=animalArtKey(animal.kind,pose);
+      if(art.texture.key!==texture)art.setTexture(this.animalTexture(animal.kind,pose));
       art.setScale(base*(hungry?.78:ready?1.2:1)*(view.getData('facing')??1),base*(ready?1.13:1));
       art.setPosition(hungry?Math.sin(phase/35)*2:0,ready?-12*Math.max(0,Math.sin(phase/135))**2:0);
     }
