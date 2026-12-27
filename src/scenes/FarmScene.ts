@@ -53,7 +53,7 @@ type TouchDirection = 'up'|'down'|'left'|'right';
 type QueuedHarvest={action:'harvest'|'water';intent:HarvestIntent;room:string|null;target:string|null;account?:string;reset?:string;key:string};
 type QueuedCrop={x:number;y:number;tool:Tool;seed:string;animalId?:number;feed?:AnimalKind;animalRoom?:string|null;animalAccount?:string;animalReset?:string;harvest?:QueuedHarvest};
 import {POND,bridgeDeck,fishingSpot,pondDistance} from '../world/pondGeometry';
-import {pens as ANIMAL_PENS,isGardenTile,plotAddress,plotPoint,road,cottage,lake} from '../world/valley';
+import {pens as ANIMAL_PENS,isGardenTile,isVisualGardenTile,GARDEN_FENCE_SEGMENTS,plotAddress,plotPoint,road,cottage,lake} from '../world/valley';
 import {penBarnArtwork,penFenceArtwork,penGateArtwork,penTroughArtwork,PEN_BARN_W,PEN_BARN_H,PEN_BARN_PAD_X,PEN_BARN_PAD_TOP} from '../world/penArt';
 import type {CottageMark} from '../world/houseArt';
 
@@ -114,6 +114,9 @@ export class FarmScene extends Phaser.Scene {
   private hoePrices:Record<'stone'|'iron'|'diamond',number>={stone:HOES.stone.price,iron:HOES.iron.price,diamond:HOES.diamond.price};
   private animalPrices:Record<AnimalKind,number>={chicken:100,pig:300,cow:180};
   private plotViews = new Map<string, Phaser.GameObjects.Container>();
+  private ownSoilHighlights=new Map<string,Phaser.GameObjects.Graphics>();
+  private soilGlowAt=0;
+  private reducedSoilMotion=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
   private plotVisualFrames = new Map<string, CropArtFrame | null>();
   private dryCropMarkers=new Map<string,Phaser.GameObjects.Image>();
   private harvestReadyMarkers=new Map<string,Phaser.GameObjects.Image>();
@@ -1735,7 +1738,7 @@ export class FarmScene extends Phaser.Scene {
     if(!this.farm.hoeInventory.includes(hoeId))this.farm.hoeInventory.push(hoeId);
     this.farm.hoeCharges={stone:0,iron:0,diamond:0};
     for(const id of this.farm.hoeInventory){const saved=snapshot.hoeCharges?.[id],fallback=id===hoeId?snapshot.hoeUses??HOES[id].capacity:HOES[id].capacity;this.farm.hoeCharges[id]=Math.max(0,Math.min(HOES[id].capacity,Number.isFinite(saved)?saved!:fallback));}
-    this.farm.hoeUses=this.farm.hoeCharges[hoeId];this.farm.plots.clear();for(const view of this.plotViews.values())view.destroy();this.plotViews.clear();this.plotVisualFrames.clear();this.dryCropMarkers.clear();this.harvestReadyMarkers.clear();this.position={x:Phaser.Math.Clamp(snapshot.player.x+this.movementBeforeFarmReady.x,2*TILE_SIZE+12,MAP_WIDTH-2*TILE_SIZE-12),y:Phaser.Math.Clamp(snapshot.player.y+this.movementBeforeFarmReady.y,2*TILE_SIZE+12,MAP_HEIGHT-2*TILE_SIZE-12)};this.movementBeforeFarmReady={x:0,y:0};
+    this.farm.hoeUses=this.farm.hoeCharges[hoeId];this.farm.plots.clear();for(const view of this.plotViews.values())view.destroy();this.plotViews.clear();this.plotVisualFrames.clear();this.dryCropMarkers.clear();this.harvestReadyMarkers.clear();this.ownSoilHighlights.clear();this.position={x:Phaser.Math.Clamp(snapshot.player.x+this.movementBeforeFarmReady.x,2*TILE_SIZE+12,MAP_WIDTH-2*TILE_SIZE-12),y:Phaser.Math.Clamp(snapshot.player.y+this.movementBeforeFarmReady.y,2*TILE_SIZE+12,MAP_HEIGHT-2*TILE_SIZE-12)};this.movementBeforeFarmReady={x:0,y:0};
     const {x,y}=this.position;
     if(this.blockers.some(b=>x+8>b.x&&x-8<b.x+b.width&&y+2>b.y&&y-14<b.y+b.height))this.position=tileToWorld(25,9);
     this.player.setPosition(this.position.x,this.position.y);
@@ -3182,16 +3185,17 @@ export class FarmScene extends Phaser.Scene {
     return isGardenTile(col,row);
   }
   private drawPlot(col:number,row:number):void {
-    const key=`${col},${row}`,plot=this.farm.get(col,row);this.plotViews.get(key)?.destroy();this.plotViews.delete(key);this.plotVisualFrames.delete(key);this.dryCropMarkers.delete(key);this.harvestReadyMarkers.delete(key);if(!plot)return;
+    const key=`${col},${row}`,plot=this.farm.get(col,row);this.plotViews.get(key)?.destroy();this.plotViews.delete(key);this.plotVisualFrames.delete(key);this.dryCropMarkers.delete(key);this.harvestReadyMarkers.delete(key);this.ownSoilHighlights.delete(key);if(!plot)return;
     const preview=this.pendingCropVisuals.get(key);
     const pending=preview?.intent.plantedAt===plot.plantedAt?preview:undefined;
     const frame=this.cropVisualFrame(plot,Date.now());
     if(pending?.action==='harvest'){this.plotVisualFrames.set(key,frame);return;}
     const p=plotPoint(col,row),container=this.add.container(p.x,p.y).setDepth(p.y+1),soil=this.add.graphics();
-    container.add(this.add.image(0,0,tilledArt(this,pending?.action==='water')));
+    container.add(this.add.image(0,0,tilledArt(this,pending?.action==='water'||plot.wateredAt!==null)));
     container.add(soil);
     if(ownsTilledPlot(plot,this.accountId??(this.coopId||undefined),!this.coopGuest&&!this.observingId)){
       this.drawOwnSoilHighlight(soil,plot.plantedAt===null);
+      this.ownSoilHighlights.set(key,soil);
     }
     if(frame!==null)container.add(this.cropSprite(plot.cropId??'turnip',frame));
     if(this.shouldMarkDry(plot,pending?.action==='water')){
@@ -3232,9 +3236,11 @@ export class FarmScene extends Phaser.Scene {
     return this.add.image(0,-15,key).setOrigin(.5,.5);
   }
   private drawOwnSoilHighlight(soil:Phaser.GameObjects.Graphics,empty:boolean):void {
-    const alpha=empty?0.95:0.42;
-    soil.lineStyle(4,0xffce6d,empty?0.25:0.12).strokeRoundedRect(-15,-15,30,30,4);
-    soil.lineStyle(1,0xffe59c,alpha).strokeRoundedRect(-14,-14,28,28,3);
+    const alpha=empty?1:0.87;
+    // A dark under-stroke and bold warm-gold keyline remain readable on
+    // both freshly tilled and moist plots, without outlining any other owner.
+    soil.lineStyle(4,0x382718,0.85).strokeRoundedRect(-13.5,-13.5,27,27,4);
+    soil.lineStyle(2,0xffd66e,alpha).strokeRoundedRect(-14,-14,28,28,4);
     for(const x of [-1,1])for(const y of [-1,1]){
       soil.fillStyle(0xffecad,alpha).fillRect(x<0?-14:9,y<0?-14:12,5,2);
       soil.fillRect(x<0?-14:12,y<0?-14:9,2,5);
@@ -3262,7 +3268,7 @@ export class FarmScene extends Phaser.Scene {
     return this.add.image(0,0,key).setOrigin(.5,CROP_ART_ORIGIN_Y);
   }
   private drawGround():void{
-    const key=landscape(this,road,(x,y)=>this.isCropTile(x-10,y-3));
+    const key=landscape(this,road,isVisualGardenTile);
     this.add.image(0,0,key).setOrigin(0).setDepth(-1);
   }
 
@@ -3333,10 +3339,7 @@ export class FarmScene extends Phaser.Scene {
     }
   }
   private drawGardenFence():void{
-    const segments=[
-      [13,12,27,12],[13,24,27,24],[27,12,27,16],[27,19,27,24],
-      [1,11,13,11],[1,25,13,25],[1,11,1,25],[13,11,13,15],[13,21,13,25],
-    ] as const;
+    const segments=GARDEN_FENCE_SEGMENTS;
     for(const [x1,y1,x2,y2] of segments){
       this.drawFence(x1,y1,x2,y2);
       this.blockers.push({x:x1*TILE_SIZE,y:y1*TILE_SIZE,
@@ -3411,6 +3414,13 @@ export class FarmScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    // A single slow pulse shared by all owned borders. Only alpha changes;
+    // no new graphics, per-plot tweens, allocations or network activity.
+    if(!this.reducedSoilMotion&&_time>=this.soilGlowAt&&this.ownSoilHighlights.size){
+      this.soilGlowAt=_time+50;
+      const alpha=0.78+0.22*(0.5-0.5*Math.cos(_time*Math.PI*2/2200));
+      for(const outline of this.ownSoilHighlights.values())outline.setAlpha(alpha);
+    }
     this.updateFarmAudio();
     this.updateStaff(_time);
     if(this.isCasting()){

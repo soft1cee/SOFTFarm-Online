@@ -1,7 +1,7 @@
 import { CROPS, cropName, growthRate, type CropId, type CropStage } from '../simulation/farming';
 import { growthClock, growthRemaining } from '../simulation/rain';
 import { cropArtwork,cropArtFrame,type CropArtFrame } from '../world/cropArtwork';
-import { isGardenTile } from '../world/valley';
+import { isGardenTile,plotTile } from '../world/valley';
 
 /** No account identifiers or other-player data are retained in the PiP projection. */
 export type MiniPlot={col:number;row:number;plantedAt:number|null;wateredAt:number|null;cropId:string|null;cropLevel?:number|null;plantedBy?:string;growthRate?:number};
@@ -43,10 +43,11 @@ function svgEl<K extends keyof SVGElementTagNameMap>(doc:Document,tag:K,attrs:Re
 function rect(doc:Document,parent:SVGElement,x:number,y:number,w:number,h:number,color:string,opacity=1){
   parent.append(svgEl(doc,'rect',{x,y,width:w,height:h,fill:color,opacity}));
 }
-/** Render only the crops themselves. Original tile deltas retain the
+/** Render only the crops themselves. Visual tile deltas retain the
  * spatial arrangement and gaps, without drawing a map, soil or empty tiles. */
 function fieldPicture(doc:Document,rows:MiniVisual[],map:'home'|'coop'):SVGSVGElement {
-  const cols=rows.map(r=>r.crop.col),ys=rows.map(r=>r.crop.row);
+  const physical=rows.map(r=>({...r,tile:plotTile(r.crop.col,r.crop.row)})).sort((a,b)=>a.tile.y-b.tile.y||a.tile.x-b.tile.x);
+  const cols=physical.map(r=>r.tile.x),ys=physical.map(r=>r.tile.y);
   const minCol=Math.min(...cols),maxCol=Math.max(...cols),minRow=Math.min(...ys),maxRow=Math.max(...ys);
   const spanX=maxCol-minCol+1,spanY=maxRow-minRow+1;
   // Minimum landscape frame keeps a single plant from filling the window.
@@ -55,9 +56,9 @@ function fieldPicture(doc:Document,rows:MiniVisual[],map:'home'|'coop'):SVGSVGEl
   const svg=svgEl(doc,'svg',{viewBox:'0 0 '+w+' '+h,role:'img',class:'mini-field','aria-label':map==='home'?'ภาพแปลงพืชของฉัน':'ภาพแปลงพืชของฉันใน Co-op','shape-rendering':'crispEdges','data-min-col':minCol,'data-min-row':minRow,'data-cell-size':32});
   // The identical cropArtwork geometry and root (16,28) render on its actual
   // tile center. Crop layers paint in row order, like the main map.
-  for(const {crop,status,frame} of rows){
-    const x=padX+(crop.col-minCol)*32,y=padY+(crop.row-minRow)*32;
-    const tile=svgEl(doc,'g',{class:'mini-crop '+status.state,'data-mini-key':crop.key,'data-frame':frame,'data-col':crop.col,'data-row':crop.row,'data-crop':crop.crop,transform:'translate('+x+' '+y+')'});
+  for(const {crop,status,frame,tile:physicalTile} of physical){
+    const x=padX+(physicalTile.x-minCol)*32,y=padY+(physicalTile.y-minRow)*32;
+    const tile=svgEl(doc,'g',{class:'mini-crop '+status.state,'data-mini-key':crop.key,'data-frame':frame,'data-col':physicalTile.x,'data-row':physicalTile.y,'data-logical-col':crop.col,'data-logical-row':crop.row,'data-crop':crop.crop,transform:'translate('+x+' '+y+')'});
     const title=svgEl(doc,'title');title.textContent=cropName(crop.crop)+' Lv.'+crop.level+' · '+statusName[status.state];tile.append(title);
     const art=svgEl(doc,'g',{'class':'mini-art',transform:'translate(0 -12)','aria-hidden':'true'});
     for(const run of cropArtwork(crop.crop,frame))rect(doc,art,run.x,run.y,run.w,1,'#'+run.color.toString(16).padStart(6,'0'),run.alpha);

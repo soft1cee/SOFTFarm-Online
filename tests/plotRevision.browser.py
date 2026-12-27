@@ -20,13 +20,17 @@ def base(plots,owner=uid):
 def plot(col,planted=False,watered=False,owner=uid):
     past=int(time.time()*1000)-3600000
     return {'col':col,'row':10,'tilled':True,'tilledBy':owner,'plantedBy':owner if planted else None,'plantedAt':past if planted else None,'wateredAt':past if watered else None,'cropId':'turnip' if planted else None,'cropLevel':1 if planted else None}
-def center(col):return ((col+10)*32+16,(10+3)*32+16)
+def center(col):return ((col+11)*32+16,(10+3)*32+16)
 
-async def run_case(browser,guest):
-    mode='guest' if guest else 'host'
+async def run_case(browser,guest,west=False):
+    col_of=lambda c: {6:-8,7:-7,8:-6,9:-4,11:-3}[c] if west else c
+    logical_plot=lambda col,*args:plot(col_of(col),*args)
+    if west:click_center=lambda col:((10-7)*32+16,(col_of(col)+21)*32+16)
+    else:click_center=center
+    mode=('guest' if guest else 'host')+('-west' if west else '-east')
     owner=friend if guest else uid
-    own=base([] if guest else [plot(7,True,True)])
-    map_state=base([plot(7,True,True)]) if guest else own
+    own=base([] if guest else [logical_plot(7,True,True)])
+    map_state=base([logical_plot(7,True,True)]) if guest else own
     if guest:map_state['plotRevision']=71 # room revisions must never compare to own 10
     calls=[];saves=[];sockets={};errors=[];failures=[]
     page=await browser.new_page(viewport={'width':1280,'height':800})
@@ -67,20 +71,20 @@ async def run_case(browser,guest):
         elif path=='/rest/v1/rpc/farm_plot_quota':result={'limit':18,'otherTilled':0,'otherPlanted':0}
         elif path=='/rest/v1/rpc/coop_act':
             a=json.loads(route.request.post_data);tool=a['action'];calls.append(tool)
-            assert a['target']==owner and a['tile_col'] in (6,8) and a['tile_row']==10,a
+            assert a['target']==owner and a['tile_col'] in (col_of(6),col_of(8)) and a['tile_row']==10,a
             if tool=='hoe':
                 map_state['plots'].append(plot(a['tile_col']));own['hoeCharges']['stone']-=1;own['hoeUses']-=1
             elif tool=='seed':
-                p=next(p for p in map_state['plots'] if p['col']==6)
+                p=next(p for p in map_state['plots'] if p['col']==col_of(6))
                 p.update({'plantedAt':int(time.time()*1000),'cropId':'turnip','cropLevel':1,'plantedBy':uid})
                 own['seedInventory']['turnip-lv1']-=1;own['seeds']-=1
             else:raise AssertionError(tool)
             revision()
             result={'actor':copy.deepcopy(own),'plots':copy.deepcopy(map_state['plots']),'plotRevision':map_state['plotRevision'],'quota':{'limit':18,'otherTilled':0,'otherPlanted':0}}
-            if a['tile_col']==8:
+            if a['tile_col']==col_of(8):
                 # Another player changes the room AFTER the successful local
                 # transaction, but its Realtime event outruns the old RPC reply.
-                map_state['plots'].append(plot(11,True,False,friend))
+                map_state['plots'].append(logical_plot(11,True,False,friend))
                 revision()
                 await emit(map_state)
         elif path=='/rest/v1/rpc/coop_water_batch':
@@ -91,8 +95,8 @@ async def run_case(browser,guest):
             result={'plots':copy.deepcopy(map_state['plots']),'plotRevision':map_state['plotRevision'],'watered':[intent],'skipped':[]}
         elif path=='/rest/v1/rpc/coop_harvest_batch':
             a=json.loads(route.request.post_data);calls.append('harvest')
-            assert a['target']==owner and len(a['p_tiles'])==1 and a['p_tiles'][0]['col']==7
-            map_state['plots']=[p for p in map_state['plots'] if p['col']!=7]
+            assert a['target']==owner and len(a['p_tiles'])==1 and a['p_tiles'][0]['col']==col_of(7)
+            map_state['plots']=[p for p in map_state['plots'] if p['col']!=col_of(7)]
             own['harvestInventory']['turnip']+=2;own['turnips']+=2
             own['adminRevision']+=1;own['harvestRevision']=own['adminRevision']
             revision()
@@ -155,7 +159,7 @@ async def run_case(browser,guest):
 
     async def hud():return await page.locator('#plot-quota').inner_text()
     async def tooltip(col):
-        x,y=center(col)
+        x,y=click_center(col)
         await page.mouse.move(x-40,y-25);await page.mouse.move(x,y)
         await page.wait_for_timeout(80)
         t=page.locator('#crop-tooltip')
@@ -170,7 +174,7 @@ async def run_case(browser,guest):
         await page.keyboard.press(key)
         await expect(page.locator('[data-tool='+tool+']')).to_have_attribute('aria-pressed','true')
         old=copy.deepcopy(map_state)
-        await page.mouse.click(*center(col))
+        await page.mouse.click(*click_center(col))
         for _ in range(180):
             if tool in calls and await verify(tool):break
             await page.wait_for_timeout(50)
@@ -184,7 +188,7 @@ async def run_case(browser,guest):
     # Show an independent later server update still gets through. Its new
     # crop belongs to the other player, so our own quota and inventory stay put.
     old=copy.deepcopy(map_state)
-    map_state['plots'].append(plot(9,True,False,friend))
+    map_state['plots'].append(logical_plot(9,True,False,friend))
     revision()
     await emit(map_state)
     check('ยังไม่รดน้ำ' in await tooltip(9),'strictly newer independent map update is visible',hard=True)
@@ -193,7 +197,7 @@ async def run_case(browser,guest):
     await emit(map_state)
     check('ยังไม่รดน้ำ' in await tooltip(9),'duplicate same-revision event retains correct crop')
     await page.keyboard.press('1')
-    await page.mouse.click(*center(8))
+    await page.mouse.click(*click_center(8))
     for _ in range(180):
         if len(calls)==5 and 'พรวน 2/18' in await hud():break
         await page.wait_for_timeout(50)
@@ -204,6 +208,8 @@ async def run_case(browser,guest):
     check(calls==['hoe','seed','water','harvest','hoe'],'exactly one RPC per action')
     check(not await page.locator('#farm-load-status').is_visible(),'no conflict/reload overlay')
     check(not errors,'no browser errors '+str(errors))
+    os.makedirs('work/garden-layout-screens',exist_ok=True)
+    await page.screenshot(path='work/garden-layout-screens/'+mode+'.png')
     await page.close()
     return failures
 
@@ -212,7 +218,8 @@ async def main():
         browser=await p.chromium.launch(executable_path=os.environ.get('ADMIN_TEST_CHROMIUM'),headless=True,args=['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader'])
         failures=[]
         for guest in ({'host':(False,),'guest':(True,)}.get(os.environ.get('PLOT_TEST_MODE'),(False,True))):
-            try:failures.extend(await run_case(browser,guest))
+            try:
+                for west in (False,True):failures.extend(await run_case(browser,guest,west))
             except Exception as e:failures.append(str(e));print('CASE ERROR:',repr(e),flush=True)
         await browser.close()
         assert not failures,failures

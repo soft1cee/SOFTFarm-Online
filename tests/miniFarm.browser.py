@@ -151,7 +151,7 @@ with sync_playwright() as p:
             check(page.evaluate("documentPictureInPicture.window.document.querySelectorAll('.mini-crop.dry').length")==1,'one dry crop status for accessibility')
             check(page.evaluate("""()=>{const doc=documentPictureInPicture.window.document;
               const plants=[...doc.querySelectorAll('.mini-map[data-map=home] .mini-crop')];
-              const p=(col,row)=>plants.find(x=>+x.dataset.col===col&&+x.dataset.row===row);
+              const p=(col,row)=>plants.find(x=>+x.dataset.logicalCol===col&&+x.dataset.logicalRow===row);
               const xy=x=>x.getAttribute('transform').match(/-?[0-9]+/g).map(Number);
               const [x,y]=xy(p(5,10)),[ax,ay]=xy(p(6,11)),[bx,by]=xy(p(7,10));
               return ax-x===32&&ay-y===32&&bx-x===64&&by===y&&plants.every(x=>x.querySelector('.mini-art rect'));

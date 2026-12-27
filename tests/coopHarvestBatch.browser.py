@@ -18,7 +18,7 @@ def base(plots):
 def check(cond,msg):
     assert cond,msg
     print('PASS:',msg,flush=True)
-def center(col,row=10):return ((col+10)*32+16,(row+3)*32+16)
+def center(col,row=10):return ((col+11)*32+16,(row+3)*32+16)
 async def await_state(page,predicate,timeout_ms=10000):
     deadline=time.monotonic()+timeout_ms/1000
     while not predicate() and time.monotonic()<deadline:

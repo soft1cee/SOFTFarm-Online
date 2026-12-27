@@ -94,18 +94,18 @@ with sync_playwright() as p:
 
         if mode=='till':
             expect(page.locator('#plot-quota')).to_contain_text('พรวน 23/24')
-            page.mouse.click(528,432);page.wait_for_timeout(1300)
+            page.mouse.click(560,432);page.wait_for_timeout(1300)
             expect(page.locator('#plot-quota')).to_contain_text('พรวน 24/24')
             check(len(saved['plots'])==1 and saved['hoeCharges']['stone']==24,'house level 2 can till one more across all farms')
-            page.mouse.click(560,432);page.wait_for_timeout(1300)
+            page.mouse.click(592,432);page.wait_for_timeout(1300)
             check(len(saved['plots'])==1 and saved['hoeCharges']['stone']==24,'global limit blocks the next tile without consuming hoe charges')
             expect(page.locator('.farm-info')).to_contain_text('รวมทุกฟาร์ม')
         else:
             expect(page.locator('#plot-quota')).to_contain_text('ปลูก 23/24')
-            page.mouse.click(528,432);page.wait_for_timeout(1300)
+            page.mouse.click(560,432);page.wait_for_timeout(1300)
             expect(page.locator('#plot-quota')).to_contain_text('ปลูก 24/24')
             check(saved['plots'][0]['plantedAt'] is not None and saved['seedInventory']['turnip-lv1']==3,'planting 24th seed across maps succeeds')
-            page.mouse.click(560,432);page.wait_for_timeout(1300)
+            page.mouse.click(592,432);page.wait_for_timeout(1300)
             check(saved['plots'][1]['plantedAt'] is None and saved['seedInventory']['turnip-lv1']==3,'25th crop blocked without consuming seed')
             expect(page.locator('.farm-info')).to_contain_text('รวมทุกฟาร์ม')
         check(page.locator('.app-version').inner_text()=='SOFTFARM v1.0.9','version displays exactly v1.0.9')

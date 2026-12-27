@@ -18,9 +18,21 @@ export function daylight(scene:Phaser.Scene,house:()=>Phaser.GameObjects.Contain
     glow.addColorStop(0,'#fff4aa');glow.addColorStop(.23,'#ffae4866');glow.addColorStop(1,'#ff8a2200');
     c.fillStyle=glow;c.fillRect(0,0,128,128);t.refresh();
   }
+  // Soft wash across the single garden enclosure at night. Broad low-opacity
+  // fill from the perimeter lighting, not an isolated visible light source.
+  if(!scene.textures.exists('garden-ambient-v1')){
+    const t=scene.textures.createCanvas('garden-ambient-v1',128,128)!,c=t.getContext();
+    const diffuse=c.createRadialGradient(64,64,0,64,64,64);
+    diffuse.addColorStop(0,'rgba(255,214,150,.28)');
+    diffuse.addColorStop(.55,'rgba(255,214,150,.22)');
+    diffuse.addColorStop(.88,'rgba(255,214,150,.07)');
+    diffuse.addColorStop(1,'rgba(255,214,150,0)');
+    c.fillStyle=diffuse;c.fillRect(0,0,128,128);t.refresh();
+  }
+  const gardenAmbient=scene.add.image(480,592,'garden-ambient-v1').setScale(7.5,4).setDepth(H+201).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0);
   const glow=(x:number,y:number)=>scene.add.image(x,y,'warm-light').setDepth(H+201).setBlendMode(Phaser.BlendModes.ADD);
   const windows=[glow(0,0),glow(0,0)];
-  const lamps=[[389,280],[693,280],[947,280],[1378,280],[900,539],[898,770],[1450,449],[1788,785],[1430,1180],[984,800],[424,435],[854,445],[428,734],[852,735],[1510,302],[1988,429],[1834,717],[2300,846],[1480,1126],[1969,1250],[53,410],[53,766],[174,572],[298,573]].map(([x,y])=>{
+  const lamps=[[389,280],[693,280],[947,280],[1378,280],[948,539],[948,770],[1450,449],[1788,785],[1430,1180],[984,800],[224,376],[680,376],[224,846],[680,846],[1510,302],[1988,429],[1834,717],[2300,846],[1480,1126],[1969,1250],[42,410],[42,766]].map(([x,y])=>{
     const g=scene.add.graphics().setDepth(y);
     // Oak and aged brass lantern, with its own grounded stone footing.
     g.fillStyle(0x294e37,.4).fillEllipse(x+3,y+5,24,8);
@@ -48,6 +60,7 @@ export function daylight(scene:Phaser.Scene,house:()=>Phaser.GameObjects.Contain
     const amber=Math.max(0,1-Math.abs(sun)*2.8);
     veil.setFillStyle(Phaser.Display.Color.GetColor(20+205*amber,33+63*amber,80-36*amber)).setAlpha(.62*night+.08*amber);
     rays.setAlpha(Math.max(0,sun)*.6+amber*.8);
+    gardenAmbient.setAlpha(night*.24);
     if(home)windows.forEach((light,i)=>light.setPosition(home.x+(i?2*(25.5*32-home.x)-31:34),home.y+56).setAlpha(night*.85));
     for(const [lamp,pool] of lamps){lamp.setAlpha(night);pool.setAlpha(night*.53);}
     clock.textContent=(night>.65?'🌙 ':amber>.25?'🌅 ':'☀️ ')+[Math.floor(minute/60),minute%60].map(v=>String(v).padStart(2,'0')).join(':');

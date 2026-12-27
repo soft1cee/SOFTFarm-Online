@@ -31,11 +31,11 @@ function flower(c:C,x:number,y:number,color:string,scale=1){
   box(c,x,y-7*scale,scale,scale,'#f7d47f');
 }
 const grass=['#618b51','#6e9855','#7ca059','#87aa5c','#91b365','#9cb96d'];
-const earth=['#977056','#a17b5c','#ab8462','#b28c68'];
+const earth=['#c09b72','#c9a47b','#d0ad83','#d5b48c'];
 const path=['#b98f65','#c6a076','#d0ad82','#d6b58b','#dfbf96'];
 
 export function paintTerrain(scene:Phaser.Scene,road:(x:number,y:number)=>boolean,bed:(x:number,y:number)=>boolean,pens:readonly {left:number;top:number;bottom:number}[]){
-  const key='farm-ground-v3';
+  const key='farm-ground-v4';
   if(scene.textures.exists(key))return key;
   const texture=scene.textures.createCanvas(key,W,H)!,c=texture.context,rand=seeded(1217);
   const isRoad=(x:number,y:number)=>road(x>>5,y>>5)&&!bed(x>>5,y>>5);
@@ -50,25 +50,20 @@ export function paintTerrain(scene:Phaser.Scene,road:(x:number,y:number)=>boolea
     box(c,x,y,4,4,p?['#95ab66','#9bad69','#a2b26d'][Math.floor(rand()*3)]!:grass[idx]!);
     if(rand()<.19)box(c,x+Math.floor(rand()*3),y+1,1+Math.floor(rand()*3),1,idx<2?'#a4ba74':'#678e50');
   }
-  // Individual plot squares stay in precisely their old addresses, with a
-  // dark furrow/ochre edge silhouette and a clear 2px boundary.
+  // Unplowed land: a light, flat dusty surface with a clear tile edge and
+  // sparse scattered soil grains, deliberately no ridges or dark trenches.
   for(let row=0;row<H/32;row++)for(let col=0;col<W/32;col++){
     if(!bed(col,row))continue;
-    const x=col*32,y=row*32;
-    const base=earth[Math.floor(rand()*earth.length)]!;
-    box(c,x,y,32,32,'#77583f');box(c,x+1,y+1,30,30,base);
-    // Rounded crumbly loam clods, rather than a repeated wooden-plank pattern.
-    for(let dy=3;dy<30;dy+=7){
-      for(let xx=2;xx<29;){
-        const width=Math.min(29-xx,3+Math.floor(rand()*7)),offset=rand()<.4?1:0;
-        box(c,x+xx,y+dy+offset,width,2,'#805e47');
-        box(c,x+xx+1,y+dy+2+offset,Math.max(1,width-1),1,'#bd9167');
-        xx+=width+1+Math.floor(rand()*2);
-      }
+    const x=col*32,y=row*32,base=earth[Math.floor(rand()*earth.length)]!;
+    box(c,x,y,32,32,'#9e7957');box(c,x+1,y+1,30,30,base);
+    box(c,x+2,y+1,28,1,'#dec29b');box(c,x+2,y+30,28,1,'#b48e66');
+    for(let i=0;i<24;i++){
+      const xx=x+3+Math.floor(rand()*26),yy=y+3+Math.floor(rand()*26);
+      box(c,xx,yy,1+(i%4===0?1:0),1,rand()<.52?'#ae8962':'#e0c39c');
     }
-    for(let i=0;i<34;i++){
-      const xx=x+2+Math.floor(rand()*28),yy=y+2+Math.floor(rand()*28);
-      box(c,xx,yy,1+Math.floor(rand()*3),1,rand()<.6?'#8b674e':'#c39b75');
+    for(let i=0;i<2;i++){
+      const xx=x+4+Math.floor(rand()*23),yy=y+4+Math.floor(rand()*23);
+      box(c,xx,yy,2,2,'#b29070');box(c,xx,yy,2,1,'#e1c6a3');
     }
   }
   // Walkways use irregular sandstone slabs and soft grassy edges, on the
@@ -220,14 +215,19 @@ export function pondArt(scene:Phaser.Scene){
 
 // Raised tilled/wet soil, two cached textures used by all plot views.
 export function tilledArt(scene:Phaser.Scene,wet:boolean){
-  const key='plot-soil-v3-'+wet;
+  const key='plot-soil-v4-'+wet;
   if(!scene.textures.exists(key)){
     const t=scene.textures.createCanvas(key,32,32)!,c=t.context,rand=seeded(wet?76:75);
-    box(c,2,2,28,28,wet?'#394f53':'#5f483a');
-    box(c,3,3,26,26,wet?'#48626a':'#916749');box(c,3,3,26,2,wet?'#799299':'#c59b70');box(c,3,28,26,1,wet?'#31474c':'#533c2f');
-    for(let y=6;y<27;y+=5){
-      box(c,5,y,22,2,wet?'#354c54':'#77543e');box(c,6,y+2,20,1,wet?'#627c80':'#ba8b60');
-      for(let i=0;i<3;i++)box(c,6+rand()*19,y+3,1+rand()*2,1,wet?'#7a9695':'#a77750');
+    // Raised dark loam with thick furrows; wet soil retains the same ridged
+    // silhouette but cool moist tones, glistening edges and darker grooves.
+    box(c,2,3,28,27,wet?'#243b43':'#493022');
+    box(c,3,2,26,27,wet?'#425861':'#684630');
+    box(c,4,2,24,2,wet?'#7d9298':'#a57953');box(c,4,28,24,1,wet?'#24373e':'#422a20');
+    for(let y=5;y<28;y+=6){
+      box(c,4,y,24,3,wet?'#283c45':'#472c20');
+      box(c,5,y+3,22,2,wet?'#5e747b':'#90613e');
+      box(c,6,y+3,20,1,wet?'#91a9aa':'#b08056');
+      for(let i=0;i<4;i++)box(c,6+rand()*19,y+4,1+rand()*2,1,wet?'#719293':'#785035');
     }
     t.refresh();
   }
