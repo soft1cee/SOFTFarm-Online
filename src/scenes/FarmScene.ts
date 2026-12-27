@@ -52,7 +52,7 @@ import '../ui/touchLayout.css';
 type TouchDirection = 'up'|'down'|'left'|'right';
 type QueuedHarvest={action:'harvest'|'water';intent:HarvestIntent;room:string|null;target:string|null;account?:string;reset?:string;key:string};
 type QueuedCrop={x:number;y:number;tool:Tool;seed:string;animalId?:number;feed?:AnimalKind;animalRoom?:string|null;animalAccount?:string;animalReset?:string;harvest?:QueuedHarvest};
-import {POND,bridgeDeck,fishingSpot,pondDistance} from '../world/pondGeometry';
+import {fishingSpot,pondCastTarget} from '../world/pondGeometry';
 import {pens as ANIMAL_PENS,isGardenTile,isVisualGardenTile,GARDEN_FENCE_SEGMENTS,plotAddress,plotPoint,road,cottage,lake} from '../world/valley';
 import {penBarnArtwork,penFenceArtwork,penGateArtwork,penTroughArtwork,PEN_BARN_W,PEN_BARN_H,PEN_BARN_PAD_X,PEN_BARN_PAD_TOP} from '../world/penArt';
 import type {CottageMark} from '../world/houseArt';
@@ -328,8 +328,8 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private drawFishingLine(line:Phaser.GameObjects.Graphics,x:number,y:number,time:number):void {
-    const bridge=bridgeDeck(x,y)&&pondDistance(x,y)<=1;
-    const dx=bridge?0:POND.x-x,dy=bridge?(y<832?-1:1):POND.y-y,span=Math.hypot(dx,dy)||1;
+    const [tx,ty]=pondCastTarget(x,y);
+    const dx=tx-x,dy=ty-y,span=Math.hypot(dx,dy)||1;
     const ux=dx/span,uy=dy/span;
     const tipX=x+ux*20,tipY=y-24+uy*13+Math.sin(time/145)*1.5;
     const bobX=x+ux*75,bobY=y+uy*75+Math.sin(time/120)*2;

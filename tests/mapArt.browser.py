@@ -33,8 +33,9 @@ async def run(browser,width,height,spot,kind):
   elif path=='/rest/v1/coop_rooms':body=None
   elif path=='/rest/v1/rpc/save_game_farm':saved=json.loads(req.post_data)['state'];posted.append(copy.deepcopy(saved))
   elif path=='/rest/v1/rpc/farm_fishing':
-   args=json.loads(req.post_data);fish.append(args);d=((args['spot_x']-1184)/180)**2+((args['spot_y']-792)/432)**2
-   assert 1.03<=d<=1.36 or (d<=1 and 1004<=args['spot_x']<=1364 and 814<=args['spot_y']<=862)
+   args=json.loads(req.post_data);fish.append(args);x,y=args['spot_x'],args['spot_y']
+   # These actual entry-point checks use the bridge center and south shoreline.
+   assert (1024<=x<=1348 and 814<=y<=862) or (1130<=x<=1240 and 1228<=y<=1272)
    saved['adminRevision']+=1;saved['saveSource']='fishing'
    if args['action']=='cast':
     saved['harvestInventory']['fishing-bait']-=1;saved['fishingReadyAt']=noon*1000-1

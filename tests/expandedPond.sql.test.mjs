@@ -17,6 +17,15 @@ const base={version:1,gold:1000,houseLevel:2,plots:[{col:4,row:10}],harvestInven
 await db.query('insert into public.farms(owner_id,snapshot) values($1,$2)',[me,JSON.stringify(base)]);
 const before=(await db.query('select snapshot from farms')).rows[0].snapshot;
 await db.exec(ddl);await db.exec(ddl);
+const natural=await fs.readFile(new URL('../supabase/migrations/20261228013000_natural_pond.sql',import.meta.url),'utf8');
+await db.exec(natural);await db.exec(natural);
+const ts=await import('typescript');
+const geometry=await fs.readFile(new URL('../src/world/pondGeometry.ts',import.meta.url),'utf8');
+const js=ts.transpileModule(geometry,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+const {fishingSpot}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
+const grid=(await db.query("select x,y,public.farm_natural_pond_fishing(x,y) as valid from generate_series(940,1420,5) x cross join generate_series(310,1280,5) y")).rows;
+for(const {x,y,valid} of grid)assert.equal(valid,fishingSpot(x,y),'client/SQL geometry parity at '+x+','+y);
+assert.equal((await db.query("select has_function_privilege('anon','public.farm_natural_pond_fishing(numeric,numeric)','execute') as x")).rows[0].x,false);
 assert.deepEqual((await db.query('select snapshot from farms')).rows[0].snapshot,before,'migration never changes player rows');
 const cast=async(x,y,ok,px=x,py=y)=>{
   const start={...base,player:{x:px,y:py}};
@@ -33,7 +42,7 @@ const cast=async(x,y,ok,px=x,py=y)=>{
     assert.deepEqual((await db.query('select snapshot from farms')).rows[0].snapshot,start);
   }
 };
-for(const [x,y] of [[1184,832],[1184,1250],[980,792],[1390,792]])await cast(x,y,true);
+for(const [x,y] of [[1184,832],[1184,1250],[990,792],[1390,792]])await cast(x,y,true);
 for(const [x,y] of [[1184,592],[1184,1056],[816,300],[1184,1400]])await cast(x,y,false);
 await cast(1184,832,false,816,300);
 assert.equal((await db.query("select has_function_privilege('anon','public.farm_fishing(text,numeric,numeric)','execute') as x")).rows[0].x,false);

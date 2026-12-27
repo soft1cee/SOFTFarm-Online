@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import {POND,pondBanks,pondDistance,pondWater} from './pondGeometry';
+import {POND,pondBanks,pondShoreDistance,pondSpan,pondWater} from './pondGeometry';
 import { MAP_HEIGHT as H, MAP_WIDTH as W } from './topDown';
 
 export function seeded(seed:number){
@@ -149,19 +149,24 @@ export function shrubArt(scene:Phaser.Scene,x:number,y:number){
 }
 /** Baked continuous lake and a wooden bridge on the existing east-west lane. */
 export function pondArt(scene:Phaser.Scene){
-  const banks=pondBanks(),key='pond-art-v4',ox=972,oy=330;
+  const banks=pondBanks(),key='pond-art-v5',ox=972,oy=330;
   if(!scene.textures.exists(key)){
     const t=scene.textures.createCanvas(key,424,930)!,c=t.context,rand=seeded(209);
     const palette=['#78934e','#99a86b','#c1aa7b','#d5b88b','#9f8664','#839d8b','#72b8ad','#51999e','#427f8e','#316779','#2e5d73'];
     for(let y=0;y<930;y+=2)for(let x=0;x<424;x+=2){
-      const wx=x+ox,wy=y+oy,d=(1-Math.sqrt(pondDistance(wx,wy)))*POND.rx;
+      const wx=x+ox,wy=y+oy,d=pondShoreDistance(wx,wy);
       if(d<-16||wx<992||wx>=1376||wy<354)continue;
-      const band=d< -12?0:d< -8?1:d< -4?2:d<0?3:d<5?4:d<11?5:d<19?6:d<30?7:d<45?8:d<73?9:10;
+      const variation=Math.sin(wy/23+wx/17)*3+Math.sin(wy/67-wx/41)*4;
+      const bank=d+variation;
+      const band=d<0?(bank< -12?0:bank< -8?1:bank< -4?2:3):d<5?4:d<11?5:d<19+variation?6:d<30+variation?7:d<45+variation?8:d<73+variation?9:10;
       box(c,x,y,2,2,palette[band]!);
       if(rand()<.055)box(c,x,y,2,1,band<5?'#e3c89b':band<8?'#a5d7c5':'#548c9b');
     }
-    for(let i=0;i<210;i++){
-      const a=i*2.39996,r=.82+rand()*.10,wx=POND.x+Math.cos(a)*POND.rx*r,wy=POND.y+Math.sin(a)*POND.ry*r;
+    // Vary the plant density with the natural coves. Reeds and pebbles grow
+    // on the real banks, rather than tracing an oval around the old pond.
+    for(let i=0;i<128;i++){
+      const wy=382+rand()*820,span=pondSpan(wy)!;
+      const west=i%2===0,side=west?1:-1,wx=(west?span[0]:span[1])+side*(4+rand()*22);
       if(!pondWater(wx,wy)||Math.abs(wy-832)<46)continue;
       const x=wx-ox,y=wy-oy;
       if(i%5===0){
@@ -171,15 +176,13 @@ export function pondArt(scene:Phaser.Scene){
       }else if(i%3===0){ellipse(c,x,y,6,2,'#597e77');box(c,x-3,y-2,4,1,'#c8cfb0');}
     }
     for(let i=0;i<240;i++){
-      const a=rand()*6.28,r=Math.sqrt(rand())*.8,wx=POND.x+Math.cos(a)*POND.rx*r,wy=POND.y+Math.sin(a)*POND.ry*r;
+      const wy=400+rand()*784,span=pondSpan(wy)!,wx=span[0]+(span[1]-span[0])*(.15+rand()*.7);
       if(!pondWater(wx,wy)||Math.abs(wy-832)<46)continue;
       box(c,wx-ox,wy-oy,4+Math.floor(rand()*16),1,'#8cc3c455');
       if(i%3===0)box(c,wx-ox+3,wy-oy+2,8,1,'#b5dfd644');
     }
-    for(let i=0;i<15;i++){
-      const a=i*2.39996,wx=POND.x+Math.cos(a)*POND.rx*.94,wy=POND.y+Math.sin(a)*POND.ry*.94;
-      if(Math.abs(wy-832)<70)continue;
-      const x=wx-ox,y=wy-oy;
+    for(const [wy,west] of [[404,1],[478,1],[520,0],[590,1],[626,0],[692,1],[730,0],[764,0],[912,1],[938,0],[1010,1],[1052,0],[1110,1],[1160,0],[1200,1]]){
+      const span=pondSpan(wy!)!,wx=west?span[0]+5:span[1]-5,x=wx-ox,y=wy!-oy;
       ellipse(c,x,y,15,5,'#406a4f');
       for(let j=0;j<8;j++){
         const px=x+(rand()-.5)*24,py=y+(rand()-.5)*7,h=8+Math.floor(rand()*12);
