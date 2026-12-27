@@ -144,6 +144,8 @@ export class FarmScene extends Phaser.Scene {
   private harvestInFlight=false;
   private pendingHarvestKeys=new Set<string>();
   private pendingCropVisuals=new Map<string,QueuedHarvest>();
+  // Revision belongs to the currently displayed map, not the actor inventory.
+  private mapRevision=0;
   private cropDrag: { id:number;x:number;y:number;tool:Tool;seed:string;seen:Set<string> } | null=null;
   private cropQueue:QueuedCrop[]=[];
   private drainingCrops=false;
@@ -1010,10 +1012,19 @@ export class FarmScene extends Phaser.Scene {
         .on('postgres_changes',{event:'*',schema:'public',table:'friend_requests',filter:'recipient_id=eq.'+ownerId},()=>this.queueFriendRefresh())
         .on('postgres_changes',{event:'*',schema:'public',table:'friend_requests',filter:'sender_id=eq.'+ownerId},()=>this.queueFriendRefresh()).subscribe();
       this.farmChannel=supabase.channel(`softfarm-${ownerId}`).on('postgres_changes',{event:'UPDATE',schema:'public',table:'farms',filter:`owner_id=eq.${ownerId}`},payload=>{
-        const snapshot=(payload.new as {snapshot?:FarmSnapshot & {saveSource?:string}}).snapshot;if(!snapshot||snapshot.saveSource===this.saveSource)return;
+        const snapshot=(payload.new as {snapshot?:FarmSnapshot & {saveSource?:string}}).snapshot;if(!this.farmReady||!snapshot)return;
         if(snapshot.resetToken!==this.resetToken){this.farmReady=false;this.saveDirty=false;window.location.reload();return;}
+        const viewingHome=!this.coopGuest&&!this.observingId&&!this.staffVisit&&!this.staffWalkTransition;
+        const revision=this.plotRevisionOf(snapshot.plotRevision);
+        if(viewingHome&&revision<this.mapRevision)return;
+        if(snapshot.saveSource===this.saveSource){if(viewingHome)this.mapRevision=Math.max(this.mapRevision,revision);return;}
         if(this.farmSaveConflict||this.applyAdminUpdate(snapshot)||this.coopGuest||this.observingId||this.staffVisit||this.staffWalkTransition)return;
-        if(snapshot.saveSource==='coop'){this.applySharedPlots(snapshot.plots);return;}
+        if(snapshot.saveSource==='coop'){
+          // An old room event must not overwrite unsaved solo actions after leaving co-op.
+          if(!this.coopOwner&&(this.saveDirty||this.savePromise||revision<=this.mapRevision))return;
+          this.applySharedPlots(snapshot.plots,revision);return;
+        }
+        if(this.saveDirty||this.savePromise||this.coopActBusy)return;
         // Remote saves must never move the local player back to an older position.
         try{this.restore({...snapshot,player:{...this.position}});this.authStatus.textContent='ได้รับข้อมูลฟาร์มล่าสุดจากบัญชีแล้ว';}catch(error){console.error('Could not apply live farm snapshot.',error);}
       }).subscribe(status=>{
@@ -1096,27 +1107,36 @@ export class FarmScene extends Phaser.Scene {
       this.farm.message='เข้าฟาร์มเพื่อนแล้ว · ใช้ทรัพยากรของคุณ';
   }
   private applyGuestSnapshot(snapshot:FarmSnapshot):void{
-    if(!this.ownSnapshot)return;
+    if(!this.ownSnapshot||this.plotRevisionOf(snapshot.plotRevision)<this.mapRevision)return;
     const level=Math.max(1,Math.min(5,Math.trunc(snapshot.houseLevel??1)));
     if(level!==this.guestHouseLevel){this.guestHouseLevel=level;this.drawHouse();}
-    this.applySharedPlots(snapshot.plots);
+    this.applySharedPlots(snapshot.plots,this.plotRevisionOf(snapshot.plotRevision));
   }
   private personalSnapshot():FarmSnapshot{
     const state=this.snapshot();
-    if(this.coopGuest&&this.ownSnapshot)state.plots=this.ownSnapshot.plots;
+    if(this.coopGuest&&this.ownSnapshot){state.plots=this.ownSnapshot.plots;state.plotRevision=this.ownSnapshot.plotRevision;}
     return state;
   }
-  private applySharedPlots(plots:FarmSnapshot['plots']):void{
+  private plotRevisionOf(value?:number):number{return typeof value==='number'&&Number.isSafeInteger(value)&&value>=0?value:0;}
+  private applySharedPlots(plots:FarmSnapshot['plots'],revision?:number):void{
+    if(revision!==undefined){
+      if(revision<this.mapRevision)return;
+      this.mapRevision=revision;
+    }
     const incoming=new Map(plots.filter(p=>Number.isInteger(p.col)&&Number.isInteger(p.row)&&this.isCropTile(p.col,p.row)).map(p=>[`${p.col},${p.row}`,p]));
     for(const [key,old] of this.farm.plots)if(!incoming.has(key)){this.farm.plots.delete(key);this.drawPlot(old.col,old.row);}
-    for(const [key,p] of incoming)if(JSON.stringify(this.farm.plots.get(key))!==JSON.stringify(p)){
+    for(const [key,p] of incoming)if(!this.samePlot(this.farm.plots.get(key),p)){
       this.farm.plots.set(key,p as NonNullable<ReturnType<typeof this.farm.get>>);this.drawPlot(p.col,p.row);
     }
     this.refreshHud();
   }
+  private samePlot(a:FarmSnapshot['plots'][number]|undefined,b:FarmSnapshot['plots'][number]):boolean{
+    // JSONB can reorder object keys; identical tile contents must not be redrawn.
+    return !!a&&a.col===b.col&&a.row===b.row&&a.tilled===b.tilled&&a.plantedAt===b.plantedAt&&a.wateredAt===b.wateredAt&&a.cropId===b.cropId&&a.cropLevel===b.cropLevel&&a.plantedBy===b.plantedBy&&a.tilledBy===b.tilledBy&&a.growthRate===b.growthRate;
+  }
   private async connectCoop(id:string,guest:boolean):Promise<void>{
     if(!supabase)throw new Error('Supabase unavailable');
-    await this.disconnectCoop();this.coopOwner=id;this.coopGuest=guest;this.coopBonusChecks.burst(Date.now(),30000);this.coopId=await this.repository.userId();
+    await this.disconnectCoop();if(guest)this.mapRevision=0;this.coopOwner=id;this.coopGuest=guest;this.coopBonusChecks.burst(Date.now(),30000);this.coopId=await this.repository.userId();
     this.coopName=(await this.repository.accountInfo()).username;
     const channel=supabase.channel('coop-'+id);this.coopChannel=channel;
     this.chat.setRoom(true);
@@ -1225,6 +1245,7 @@ export class FarmScene extends Phaser.Scene {
     const previous=this.coopOwner;if(previous&&this.coopGuest)void this.repository.leaveRoom(previous).catch(console.error);
     if(this.coopChannel){const ch=this.coopChannel;void ch.send({type:'broadcast',event:'leave',payload:{id:this.coopId}});this.coopChannel=null;void supabase?.removeChannel(ch);}
     document.querySelector<HTMLElement>('#coop-growth-bonus')!.hidden=true;
+    if(this.coopGuest)this.mapRevision=0;
     this.coopOwner=null;for(const id of this.peers.keys())this.holiday?.removeHat(id);for(const sprite of this.peers.values())sprite.destroy();this.peers.clear();for(const label of this.peerLabels.values())label.destroy();this.peerLabels.clear();this.peerTargets.clear();
     for(const id of this.peerWings.keys())this.removePeerWings(id);
     for(const id of this.peerFishingLines.keys())this.removeFishingLine(id);
@@ -1250,8 +1271,11 @@ export class FarmScene extends Phaser.Scene {
     for(const friend of friends){const row=document.createElement('div'),label=document.createElement('span'),button=document.createElement('button');label.textContent=friend.username;button.textContent='Join';button.onclick=()=>void this.joinCoop(friend.id,friend.username).catch(error=>{this.authStatus.textContent=error instanceof Error?error.message:String(error.message??error);});row.append(label,button);list.append(row);}
     if(!requests.length&&!friends.length)list.textContent='ยังไม่มีคำขอหรือเพื่อน';
   }
-  private snapshot():FarmSnapshot {return {version:1,santaHatEquipped:this.santaHatEquipped,wingEquipped:this.equippedWing==='wing01',equippedWing:this.equippedWing,resetToken:this.resetToken,adminRevision:this.adminRevision,bulkPurchaseRevision:this.bulkPurchaseRevision,houseLevel:this.houseLevel,gold:this.management.gold,level:this.management.level,exp:this.management.exp,seeds:this.farm.seedCount('turnip-lv1'),turnips:this.farm.productCount('turnip'),seedInventory:{...this.farm.inventory.seeds},harvestInventory:{...this.farm.inventory.harvest},selectedSeedId:this.farm.selectedSeedId,selectedFeedKind:this.selectedFeedKind,activeTool:this.farm.activeTool,hoeId:this.farm.hoeId,hoeUses:this.farm.hoeUses,hoeInventory:[...this.farm.hoeInventory],hoeCharges:{...this.farm.hoeCharges},animalZoneUnlocked:this.management.animalZoneUnlocked,animalZonesUnlocked:{...this.management.animalZonesUnlocked},player:{...this.position},animals:this.management.animals.map(a=>({...a})),queue:this.management.queue.map(o=>({...o})),plots:[...this.farm.plots.values()].map(plot=>({...plot}))};}
+  private snapshot():FarmSnapshot {return {version:1,plotRevision:this.mapRevision,santaHatEquipped:this.santaHatEquipped,wingEquipped:this.equippedWing==='wing01',equippedWing:this.equippedWing,resetToken:this.resetToken,adminRevision:this.adminRevision,bulkPurchaseRevision:this.bulkPurchaseRevision,houseLevel:this.houseLevel,gold:this.management.gold,level:this.management.level,exp:this.management.exp,seeds:this.farm.seedCount('turnip-lv1'),turnips:this.farm.productCount('turnip'),seedInventory:{...this.farm.inventory.seeds},harvestInventory:{...this.farm.inventory.harvest},selectedSeedId:this.farm.selectedSeedId,selectedFeedKind:this.selectedFeedKind,activeTool:this.farm.activeTool,hoeId:this.farm.hoeId,hoeUses:this.farm.hoeUses,hoeInventory:[...this.farm.hoeInventory],hoeCharges:{...this.farm.hoeCharges},animalZoneUnlocked:this.management.animalZoneUnlocked,animalZonesUnlocked:{...this.management.animalZonesUnlocked},player:{...this.position},animals:this.management.animals.map(a=>({...a})),queue:this.management.queue.map(o=>({...o})),plots:[...this.farm.plots.values()].map(plot=>({...plot}))};}
   private restore(snapshot:FarmSnapshot):void {
+    const revision=this.plotRevisionOf(snapshot.plotRevision);
+    if(revision<this.mapRevision){snapshot={...snapshot,plots:[...this.farm.plots.values()].map(p=>({...p})),plotRevision:this.mapRevision};}
+    else this.mapRevision=revision;
     this.santaHatEquipped=snapshot.santaHatEquipped===true;
     this.updateSpecialState(snapshot);
     this.resetToken=snapshot.resetToken;
@@ -2071,7 +2095,7 @@ export class FarmScene extends Phaser.Scene {
       const revision=result.actor.adminRevision??0;
       this.applyAdminUpdate(result.actor);
       if(!this.farmReady)return;
-      if(revision>=this.adminRevision)this.applySharedPlots(result.plots);
+      if(revision>=this.adminRevision)this.applySharedPlots(result.plots,this.plotRevisionOf(result.plotRevision??result.actor.plotRevision));
       if(result.harvested.length){
         // Local visual and sound feedback was already shown when input was accepted.
         if(this.coopChannel&&this.hasOtherCoopPeers()&&!(this.staff&&this.staffHidden))
@@ -2113,7 +2137,7 @@ export class FarmScene extends Phaser.Scene {
         result=await this.repository.waterBatch(first.target!,batch.map(h=>h.intent),first.reset);
       }
       if(!this.harvestContext(first))return;
-      this.applySharedPlots(result.plots);
+      this.applySharedPlots(result.plots,this.plotRevisionOf(result.plotRevision));
       this.farm.message='รดน้ำ '+result.watered.length+' ต้น'+(result.skipped.length?' · ข้าม '+result.skipped.length+' ต้น':'');
       this.refreshHud();
     }catch(error){
@@ -2122,7 +2146,7 @@ export class FarmScene extends Phaser.Scene {
       if(message.includes('Farm reset'))this.requireFreshFarmState('ฟาร์มถูกรีเซ็ต กรุณาโหลดเกมใหม่');
       else{
         const latest=await this.repository.visitFarm(first.target!).catch(()=>null);
-        if(this.harvestContext(first)&&latest)this.applySharedPlots(latest.plots);
+        if(this.harvestContext(first)&&latest)this.applySharedPlots(latest.plots,this.plotRevisionOf(latest.plotRevision));
         this.farm.message='รดน้ำไม่สำเร็จ · '+message;this.refreshHud();
         if(!latest)this.requireFreshFarmState('ยังยืนยันผลรดน้ำไม่ได้ กรุณาโหลดเกมใหม่');
       }
@@ -2200,6 +2224,14 @@ export class FarmScene extends Phaser.Scene {
       return;
     }
     if(this.coopOwner&&this.farm.activeTool==='water'){this.queueWaterAt(at.x,at.y);return;}
+    if(this.coopOwner&&!worldPoint&&(this.farm.activeTool==='hoe'||this.farm.activeTool==='seed')){
+      const tile=plotAddress(at.x,at.y),tool=this.farm.activeTool;
+      if(!this.isCropTile(tile.x,tile.y)||this.cropQueue.length>=256)return;
+      if(!this.cropQueue.some(item=>item.tool===tool&&!item.harvest&&plotAddress(item.x,item.y).x===tile.x&&plotAddress(item.x,item.y).y===tile.y)){
+        this.cropQueue.push({...at,tool,seed:this.farm.selectedSeedId});void this.drainCropQueue();
+      }
+      return;
+    }
     if(this.coopOwner&&this.farm.activeTool!=='feed'){
       const tile=plotAddress(at.x,at.y),tool=this.farm.activeTool;
       if(!this.isCropTile(tile.x,tile.y)||!['hoe','seed','water','harvest','steal'].includes(tool))return;
@@ -2250,14 +2282,14 @@ export class FarmScene extends Phaser.Scene {
     this.coopActBusy=true;
     const before={...this.farm.inventory.harvest};
     try{
-      const {actor,plots,quota}=await this.repository.act(target,tool,col,row,tool==='steal'?this.selectedThief:this.farm.selectedSeedId,this.farm.hoeId);
+      const {actor,plots,quota,plotRevision}=await this.repository.act(target,tool,col,row,tool==='steal'?this.selectedThief:this.farm.selectedSeedId,this.farm.hoeId);
       if(this.coopOwner!==room)return;
       if(actor.seedInventory)this.farm.inventory.seeds={...actor.seedInventory};
       if(actor.harvestInventory)this.farm.inventory.harvest={...actor.harvestInventory};
       if(tool==='steal'&&this.farm.productCount('crop-thief-'+this.selectedThief)<1){this.farm.activeTool='harvest';this.scheduleAutoSave();}
       if(actor.hoeCharges){this.farm.hoeCharges={stone:actor.hoeCharges.stone??0,iron:actor.hoeCharges.iron??0,diamond:actor.hoeCharges.diamond??0};this.farm.hoeUses=this.farm.hoeCharges[this.farm.hoeId];}
       if(quota&&Number.isInteger(quota.otherTilled)&&Number.isInteger(quota.otherPlanted))this.applyPlotQuota(quota);
-      this.applySharedPlots(plots);this.notifyItems(before);
+      this.applySharedPlots(plots,this.plotRevisionOf(plotRevision??(!this.coopGuest?actor.plotRevision:undefined)));this.notifyItems(before);
       this.playActionMotion(this.player);this.playToolFx(tool,col,row);this.playFarmEffect(tool);
       if(this.coopChannel&&!(this.staff&&this.staffHidden))void this.coopChannel.send({type:'broadcast',event:'action',payload:{id:this.coopId,tool,col,row}});
       this.farm.message=tool==='harvest'&& !Object.entries(this.farm.inventory.harvest).some(([id,count])=>count>(before[id]??0))?'เก็บพืชของเพื่อนแล้ว · ไม่ได้รับผลผลิต':'ทำรายการแล้ว';this.refreshHud();
@@ -2340,8 +2372,8 @@ export class FarmScene extends Phaser.Scene {
     if(newHarvest&&revision<this.adminRevision){this.requireFreshFarmState('ข้อมูลเก็บเกี่ยวใหม่กว่าที่แสดง กรุณาโหลดเกมใหม่');return true;}
     if(newHarvest){
       this.harvestRevision=incomingHarvestRevision;
-      if(this.coopGuest&&this.ownSnapshot)this.ownSnapshot.plots=snapshot.plots;
-      else if(!this.staffVisit&&!this.observingId)this.applySharedPlots(snapshot.plots);
+      if(this.coopGuest&&this.ownSnapshot){if(this.plotRevisionOf(snapshot.plotRevision)>=this.plotRevisionOf(this.ownSnapshot.plotRevision)){this.ownSnapshot.plots=snapshot.plots;this.ownSnapshot.plotRevision=snapshot.plotRevision;}}
+      else if(!this.staffVisit&&!this.observingId)this.applySharedPlots(snapshot.plots,this.plotRevisionOf(snapshot.plotRevision));
     }
     const incomingPens=this.penFlags(snapshot);
     const penChanged=(['chicken','pig','cow'] as const).some(kind=>incomingPens[kind]!==this.management.animalZonesUnlocked[kind]);

@@ -15,7 +15,7 @@ export interface FarmSnapshot {
   fishingReadyAt?:number|null;
   discountUntil?:number|null;
   equippedWing?: 'wing01'|'wing02'|null;
-  resetToken?:string; adminRevision?:number; harvestRevision?:number; bulkPurchaseRevision?:number; adminItem?:string; saveSource?:string; version: 1; houseLevel?:number; gold: number; level: number; exp: number; seeds: number; turnips: number; seedInventory?: Record<string,number>; harvestInventory?: Record<string,number>; selectedSeedId?: string; selectedFeedKind?:AnimalKind; activeTool?: Tool; hoeId?: 'stone'|'iron'|'diamond'; hoeUses?: number; hoeInventory?: Array<'stone'|'iron'|'diamond'>; hoeCharges?: Partial<Record<'stone'|'iron'|'diamond',number>>; animalZoneUnlocked?: boolean; animalZonesUnlocked?:Partial<Record<AnimalKind,boolean>>; animalPenPurchasedAt?:Partial<Record<AnimalKind,string>>; player: { x:number; y:number }; animals: Animal[]; queue: Order[]; plots: Array<{ col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: string | null; cropLevel?: number|null; plantedBy?:string; tilledBy?:string; growthRate?:number }> }
+  resetToken?:string; plotRevision?:number; adminRevision?:number; harvestRevision?:number; bulkPurchaseRevision?:number; adminItem?:string; saveSource?:string; version: 1; houseLevel?:number; gold: number; level: number; exp: number; seeds: number; turnips: number; seedInventory?: Record<string,number>; harvestInventory?: Record<string,number>; selectedSeedId?: string; selectedFeedKind?:AnimalKind; activeTool?: Tool; hoeId?: 'stone'|'iron'|'diamond'; hoeUses?: number; hoeInventory?: Array<'stone'|'iron'|'diamond'>; hoeCharges?: Partial<Record<'stone'|'iron'|'diamond',number>>; animalZoneUnlocked?: boolean; animalZonesUnlocked?:Partial<Record<AnimalKind,boolean>>; animalPenPurchasedAt?:Partial<Record<AnimalKind,string>>; player: { x:number; y:number }; animals: Animal[]; queue: Order[]; plots: Array<{ col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: string | null; cropLevel?: number|null; plantedBy?:string; tilledBy?:string; growthRate?:number }> }
 export interface AdminPlayer {id:string;username:string;staff?:boolean;created_at:string;banned_until:string|null;snapshot:Partial<FarmSnapshot>}
 export interface AdminOverview {total:number;gold:number;levelled:number;days:Array<{day:string;count:number}>;players:AdminPlayer[]}
 function usernameEmail(username: string): string {
@@ -72,10 +72,10 @@ export class FarmRepository {
   async purchaseThief(crop:CropId):Promise<FarmSnapshot>{
     const {data,error}=await supabase!.rpc('farm_purchase_crop_thief',{crop});if(error)throw error;return data as FarmSnapshot;
   }
-  async act(target:string,action:Tool,col:number,row:number,seed:string,hoe:string):Promise<{actor:FarmSnapshot;plots:FarmSnapshot['plots'];quota?:PlotQuota|null}> {
+  async act(target:string,action:Tool,col:number,row:number,seed:string,hoe:string):Promise<{actor:FarmSnapshot;plots:FarmSnapshot['plots'];plotRevision?:number;quota?:PlotQuota|null}> {
     if(!supabase)throw new Error('Supabase unavailable');
     const {data,error}=await supabase.rpc('coop_act',{target,action,tile_col:col,tile_row:row,seed,hoe});
-    if(error)throw error;return data as {actor:FarmSnapshot;plots:FarmSnapshot['plots'];quota?:PlotQuota|null};
+    if(error)throw error;return data as {actor:FarmSnapshot;plots:FarmSnapshot['plots'];plotRevision?:number;quota?:PlotQuota|null};
   }
   async plotQuota(map?:string):Promise<PlotQuota>{
     if(!supabase)throw new Error('Supabase unavailable');
@@ -84,14 +84,14 @@ export class FarmRepository {
     if(!data||!Number.isInteger(data.limit)||!Number.isInteger(data.otherTilled)||!Number.isInteger(data.otherPlanted)||data.otherTilled<0||data.otherPlanted<0)throw new Error('ไม่สามารถตรวจโควตาพื้นที่ได้');
     return data as PlotQuota;
   }
-  async harvestBatch(target:string,tiles:HarvestIntent[],resetToken?:string):Promise<{actor:FarmSnapshot;plots:FarmSnapshot['plots'];harvested:Array<HarvestIntent&{quantity:number;credited:boolean}>;skipped:Array<HarvestIntent&{reason:string}>}>{
+  async harvestBatch(target:string,tiles:HarvestIntent[],resetToken?:string):Promise<{actor:FarmSnapshot;plots:FarmSnapshot['plots'];plotRevision?:number;harvested:Array<HarvestIntent&{quantity:number;credited:boolean}>;skipped:Array<HarvestIntent&{reason:string}>}>{
     if(!supabase)throw new Error('Supabase unavailable');
     const {data,error}=await supabase.rpc('coop_harvest_batch',{target,p_tiles:tiles,p_reset_token:resetToken??null}).abortSignal(AbortSignal.timeout(10000));
     if(error)throw error;
     if(!data?.actor||!Array.isArray(data.plots)||!Array.isArray(data.harvested)||!Array.isArray(data.skipped))throw new Error('Unconfirmed harvest response');
     return data;
   }
-  async waterBatch(target:string,tiles:HarvestIntent[],resetToken?:string):Promise<{plots:FarmSnapshot['plots'];watered:HarvestIntent[];skipped:Array<HarvestIntent&{reason:string}>}>{
+  async waterBatch(target:string,tiles:HarvestIntent[],resetToken?:string):Promise<{plots:FarmSnapshot['plots'];plotRevision?:number;watered:HarvestIntent[];skipped:Array<HarvestIntent&{reason:string}>}>{
     if(!supabase)throw new Error('Supabase unavailable');
     const {data,error}=await supabase.rpc('coop_water_batch',{target,p_tiles:tiles,p_reset_token:resetToken??null}).abortSignal(AbortSignal.timeout(10000));
     if(error)throw error;
