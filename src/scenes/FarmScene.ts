@@ -5,6 +5,7 @@ import { grantFashionPreview } from '../ui/grantFashionPreview';
 import { fashionRarity,rarityBadge,fashionGachaMarkup,openFashionReveal } from '../ui/fashionGacha';
 import '../ui/fashionGacha.css';
 import { growthClock, growthRemaining } from '../simulation/rain';
+import { ServerGrowthClock } from '../services/serverGrowthClock';
 import { cropArtwork, cropArtFrame, CROP_ART_WIDTH,CROP_ART_HEIGHT,CROP_ART_ORIGIN_Y,type CropArtFrame } from '../world/cropArtwork';
 import { needsWaterMarker,dryMarkerPixels,DRY_MARKER_WIDTH,DRY_MARKER_HEIGHT } from '../world/dryCropMarker';
 import { needsHarvestMarker,harvestMarkerPixels,HARVEST_MARKER_WIDTH,HARVEST_MARKER_HEIGHT } from '../world/harvestReadyMarker';
@@ -58,7 +59,8 @@ import '../ui/touchLayout.css';
 
 type TouchDirection = 'up'|'down'|'left'|'right';
 type QueuedHarvest={action:'harvest'|'water';intent:HarvestIntent;room:string|null;target:string|null;account?:string;reset?:string;key:string};
-type QueuedCrop={x:number;y:number;tool:Tool;seed:string;animalId?:number;feed?:AnimalKind;animalRoom?:string|null;animalAccount?:string;animalReset?:string;harvest?:QueuedHarvest};
+type QueuedField={action:'hoe'|'seed';col:number;row:number;seed:string;hoe:'stone'|'iron'|'diamond';room:string;account?:string;reset?:string;key:string};
+type QueuedCrop={x:number;y:number;tool:Tool;seed:string;field?:QueuedField;animalId?:number;feed?:AnimalKind;animalRoom?:string|null;animalAccount?:string;animalReset?:string;harvest?:QueuedHarvest};
 import {fishingSpot,pondCastTarget} from '../world/pondGeometry';
 import {pens as ANIMAL_PENS,isGardenTile,isVisualGardenTile,GARDEN_FENCE_SEGMENTS,plotAddress,plotPoint,road,cottage,lake} from '../world/valley';
 import {penBarnArtwork,penFenceArtwork,penGateArtwork,penTroughArtwork,PEN_BARN_W,PEN_BARN_H,PEN_BARN_PAD_X,PEN_BARN_PAD_TOP} from '../world/penArt';
@@ -213,6 +215,11 @@ export class FarmScene extends Phaser.Scene {
   private harvestInFlight=false;
   private pendingHarvestKeys=new Set<string>();
   private pendingCropVisuals=new Map<string,QueuedHarvest>();
+  private pendingFields=new Map<string,QueuedField>();
+  private readonly serverGrowthClock=new ServerGrowthClock();
+  private cropNow(plot:Plot,localNow=Date.now()):number{
+    return this.coopOwner||(this.accountId&&plot.plantedBy&&plot.plantedBy!==this.accountId)?this.serverGrowthClock.now(localNow):localNow;
+  }
   // Revision belongs to the currently displayed map, not the actor inventory.
   private mapRevision=0;
   private cropDrag: { id:number;x:number;y:number;tool:Tool;seed:string;seen:Set<string> } | null=null;
@@ -1625,6 +1632,10 @@ export class FarmScene extends Phaser.Scene {
       const previous=this.peerTargets.get(payload.id);
       this.peerTargets.set(payload.id,{x:Phaser.Math.Clamp(payload.x,0,MAP_WIDTH),y:Phaser.Math.Clamp(payload.y,0,MAP_HEIGHT),fishing:payload.fishing===true,fashion:normalizeFashion(payload.fashion,payload.wing,payload.hat===true,false,Object.hasOwn(payload,'fashion'))});
       if(!previous)sprite.setPosition(payload.x,payload.y);
+    }).on('broadcast',{event:'field-batch'},({payload})=>{
+      if(payload?.id===this.coopId||!['hoe','seed'].includes(payload?.tool)||!Array.isArray(payload?.tiles))return;
+      const sprite=this.peers.get(payload.id);if(sprite)this.playActionMotion(sprite);
+      for(const tile of payload.tiles.slice(0,12))if(Number.isInteger(tile?.col)&&Number.isInteger(tile?.row)&&this.isCropTile(tile.col,tile.row))this.playToolFx(payload.tool,tile.col,tile.row);
     }).on('broadcast',{event:'action'},({payload})=>{if(payload?.id===this.coopId)return;const sprite=this.peers.get(payload.id);if(sprite)this.playActionMotion(sprite);if(Number.isInteger(payload.col)&&Number.isInteger(payload.row)&&this.isCropTile(payload.col,payload.row))this.playToolFx(payload.tool,payload.col,payload.row);})
       .on('broadcast',{event:'harvest-batch'},({payload})=>{
         if(this.coopChannel!==channel||!payload||payload.id===this.coopId||!Array.isArray(payload.tiles))return;
@@ -1945,6 +1956,7 @@ export class FarmScene extends Phaser.Scene {
     this.farm.otherTilled=0;this.farm.otherPlanted=0;
   }
   private applyPlotQuota(quota:PlotQuota):void{
+    this.serverGrowthClock.observe(quota.serverNow);
     this.farm.otherTilled=Math.max(0,quota.otherTilled);
     this.farm.otherPlanted=Math.max(0,quota.otherPlanted);
     this.quotaReady=true;this.quotaCheckedAt=Date.now();
@@ -2008,7 +2020,7 @@ export class FarmScene extends Phaser.Scene {
     const growing=[...this.farm.plots.values()].filter(plot=>plot.plantedAt!==null);
     if(!growing.length){label.textContent='ไม่มีพืชกำลังโต';return;}
     if(growing.some(plot=>plot.wateredAt===null)){label.textContent='มีพืชรดน้ำเพื่อเริ่มเวลา';return;}
-    const remaining=Math.min(...growing.map(plot=>growthRemaining(plot.wateredAt!,this.farm.seedVariant(plot.cropId!,plot.cropLevel!).growthMs/growthRate(plot),now)));
+    const remaining=Math.min(...growing.map(plot=>growthRemaining(plot.wateredAt!,this.farm.seedVariant(plot.cropId!,plot.cropLevel!).growthMs/growthRate(plot),this.cropNow(plot,now))));
     label.textContent=remaining===0?'พร้อมเก็บเกี่ยว':`โตใน ${Math.ceil(remaining/1000)} วิ`;
   }
   private itemArt(id:string):string{if(id===SANTA_HAT)return `<img class="item-art fishing-icon" src="${SANTA_HAT_ART}" alt="" width="32" height="24">`;if(FISHING_ART.has(id))return `<img class="item-art fishing-icon" src="/assets/fishing/${id}.png" alt="" width="32" height="32">`;return `<svg class="item-art" role="img" aria-label="${id}"><use href="/assets/item-art.svg#${id}"></use></svg>`;}
@@ -2951,11 +2963,12 @@ export class FarmScene extends Phaser.Scene {
       const eligible=drag.tool==='hoe' ? !plot?.tilled
         : !!plot && (drag.tool==='seed' ? plot.tilled && plot.plantedAt===null
         : drag.tool==='water' ? plot.plantedAt!==null && plot.wateredAt===null
-        : this.farm.stage(plot,Date.now())==='ready');
+        : this.farm.stage(plot,this.cropNow(plot))==='ready');
       if(!eligible)continue;
       drag.seen.add(key);if(hitKey)drag.seen.add(hitKey);
       if(drag.tool==='harvest')this.queueHarvestAt(at.x,at.y,false);
       else if(drag.tool==='water'&&this.coopOwner)this.queueWaterAt(at.x,at.y);
+      else if(this.coopOwner&&(drag.tool==='hoe'||drag.tool==='seed'))this.queueFieldAt(at.x,at.y,drag.tool,drag.seed);
       else this.cropQueue.push({...at,tool:drag.tool,seed:drag.seed});
     }
     drag.x=point.x;
@@ -2965,11 +2978,11 @@ export class FarmScene extends Phaser.Scene {
 
   private visualCropAddress(x:number,y:number):{x:number;y:number}{
     const now=Date.now();
-    return cropVisualAddress(x,y,(col,row)=>{const p=this.farm.get(col,row);return p?this.farm.stage(p,now):null;});
+    return cropVisualAddress(x,y,(col,row)=>{const p=this.farm.get(col,row);return p?this.farm.stage(p,this.cropNow(p,now)):null;});
   }
   private queueHarvestAt(x:number,y:number,showFailure=true):void{
     const tile=this.visualCropAddress(x,y),plot=this.farm.get(tile.x,tile.y);
-    if(!plot||!this.isCropTile(tile.x,tile.y)||plot.plantedAt===null||this.farm.stage(plot,Date.now())!=='ready'){
+    if(!plot||!this.isCropTile(tile.x,tile.y)||plot.plantedAt===null||this.farm.stage(plot,this.cropNow(plot))!=='ready'){
       if(showFailure){this.farm.message='พืชยังไม่พร้อมเก็บเกี่ยว';this.refreshHud();}
       return;
     }
@@ -3023,9 +3036,69 @@ export class FarmScene extends Phaser.Scene {
     }
   }
   private clearCropPreviews():void{
+    const fields=[...this.pendingFields.values()];this.pendingFields.clear();for(const f of fields)this.drawPlot(f.col,f.row);
     const old=[...this.pendingCropVisuals.values()];
     this.pendingCropVisuals.clear();
     for(const h of old)if(this.harvestContext(h))this.drawPlot(h.intent.col,h.intent.row);
+  }
+  private queueFieldAt(x:number,y:number,action:'hoe'|'seed',seed=this.farm.selectedSeedId):void{
+    if(!this.coopOwner||!this.farmReady||this.cropQueue.length>=256)return;
+    const tile=plotAddress(x,y),key=tile.x+','+tile.y,plot=this.farm.get(tile.x,tile.y);
+    if(!this.isCropTile(tile.x,tile.y)||this.pendingFields.has(key))return;
+    if(action==='hoe'?!!plot?.tilled:!plot?.tilled||plot.plantedAt!==null)return;
+    const hoe=this.farm.hoeId;
+    let reserved=0;
+    for(const pending of this.pendingFields.values())if(pending.action===action&&(action==='hoe'?pending.hoe===hoe:pending.seed===seed))reserved++;
+    if(action==='hoe'?this.farm.hoeCharges[hoe]<=reserved:this.farm.seedCount(seed)<=reserved){
+      this.farm.message=action==='hoe'?'จอบใช้งานหมดแล้ว':'เมล็ดไม่พอ';this.refreshHud();return;
+    }
+    const field:QueuedField={action,col:tile.x,row:tile.y,seed,hoe,room:this.coopOwner,account:this.accountId,reset:this.resetToken,key};
+    this.pendingFields.set(key,field);this.cropQueue.push({x,y,tool:action,seed,field});
+    this.drawPlot(tile.x,tile.y);this.playActionMotion(this.player);this.playToolFx(action,tile.x,tile.y);this.playFarmEffect(action);
+    void this.drainCropQueue();
+  }
+  private fieldContext(f:QueuedField):boolean{
+    return this.farmReady&&!this.staffVisit&&!this.observingId&&!this.staffWalkTransition&&this.coopOwner===f.room&&this.accountId===f.account&&this.resetToken===f.reset;
+  }
+  private sameField(a:QueuedField,b?:QueuedField):boolean{
+    return !!b&&a.room===b.room&&a.account===b.account&&a.reset===b.reset&&a.action===b.action&&(a.action==='hoe'?a.hoe===b.hoe:a.seed===b.seed);
+  }
+  private finishField(f:QueuedField):void{
+    if(this.pendingFields.get(f.key)!==f)return;
+    this.pendingFields.delete(f.key);if(this.fieldContext(f))this.drawPlot(f.col,f.row);
+  }
+  private async runFieldBatch(batch:QueuedField[]):Promise<void>{
+    const first=batch[0]!;this.coopActBusy=true;
+    try{
+      const result=await this.repository.fieldBatch(first.room,first.action,batch.map(({col,row})=>({col,row})),first.seed,first.hoe,first.reset);
+      if(!this.fieldContext(first))return;
+      if(result.actor.resetToken!==this.resetToken){this.requireFreshFarmState('ฟาร์มถูกรีเซ็ต กรุณาโหลดเกมใหม่');return;}
+      this.serverGrowthClock.observe(result.serverNow);
+      const revision=result.actor.adminRevision??0;
+      if(revision>=this.adminRevision){
+        this.applyAdminUpdate(result.actor);
+        this.applySharedPlots(result.plots,this.plotRevisionOf(result.plotRevision));
+        this.applyPlotQuota(result.quota);
+      }
+      if(result.applied.length){
+        recordTutorialAction(first.action,first.action==='seed'&&result.applied.some(t=>this.farm.get(t.col,t.row)?.wateredAt!=null));
+        if(this.coopChannel&&this.hasOtherCoopPeers()&&!(this.staff&&this.staffHidden))
+          void this.coopChannel.send({type:'broadcast',event:'field-batch',payload:{id:this.coopId,tool:first.action,tiles:result.applied}});
+      }
+      this.farm.message=(first.action==='hoe'?'พรวนดิน ':'ปลูกเมล็ด ')+result.applied.length+' ช่อง'+(result.skipped.length?' · ข้าม '+result.skipped.length+' ช่อง':'');
+      if(result.skipped.some(t=>t.reason==='quota'))this.farm.message+=' · ถึงจำนวนแปลงสูงสุด';
+      if(result.skipped.some(t=>t.reason==='no_seeds'))this.farm.message+=' · เมล็ดไม่พอ';
+      if(result.skipped.some(t=>t.reason==='no_charges'))this.farm.message+=' · จอบใช้งานหมดแล้ว';
+      this.refreshHud();
+    }catch(error){
+      const message=String((error as {message?:string}).message??error),code=String((error as {code?:string}).code??'');
+      if(message.includes('Farm reset'))this.requireFreshFarmState('ฟาร์มถูกรีเซ็ต กรุณาโหลดเกมใหม่');
+      else if(/^(P0001|42501|22[0-9A-Z]{3}|PGRST20[0-9])$/.test(code)){this.farm.message='ทำรายการไม่สำเร็จ · '+message;this.refreshHud();}
+      else if(this.fieldContext(first))this.requireFreshFarmState('ยืนยันสถานะการปลูกหรือพรวนดินไม่ได้ กรุณาโหลดเกมใหม่');
+    }finally{
+      this.coopActBusy=false;for(const f of batch)this.finishField(f);
+      if(this.farmReady&&this.saveDirty)this.scheduleAutoSave();
+    }
   }
   private sameHarvestGroup(a:QueuedHarvest,b?:QueuedHarvest):boolean{
     return !!b&&a.action===b.action&&a.room===b.room&&a.target===b.target&&a.account===b.account&&a.reset===b.reset;
@@ -3060,6 +3133,7 @@ export class FarmScene extends Phaser.Scene {
       }
       if(!this.harvestContext(first))return;
       if(result.actor.resetToken!==this.resetToken){this.requireFreshFarmState('ฟาร์มถูกรีเซ็ต กรุณาโหลดเกมใหม่');return;}
+      this.serverGrowthClock.observe(result.serverNow);
       const revision=result.actor.adminRevision??0;
       this.applyAdminUpdate(result.actor);
       if(!this.farmReady)return;
@@ -3074,7 +3148,7 @@ export class FarmScene extends Phaser.Scene {
       const total=result.harvested.reduce((sum,tile)=>sum+tile.quantity,0);
       this.farm.message=result.harvested.length
         ?'เก็บเกี่ยว '+result.harvested.length+' ต้น · ผลผลิต +'+total+(result.skipped.length?' · ข้าม '+result.skipped.length+' ต้น':'')
-        :result.skipped.some(tile=>tile.reason==='not_owner')?'เก็บได้เฉพาะพืชที่ปลูกเอง':'ไม่มีพืชพร้อมเก็บ หรือเก็บไปแล้ว';
+        :result.skipped.some(tile=>tile.reason==='not_ready')?'ผักยังสุกไม่เต็มที่ รออีกสักครู่แล้วลองใหม่':result.skipped.some(tile=>tile.reason==='not_owner')?'เก็บได้เฉพาะพืชที่ปลูกเอง':'ไม่มีพืชพร้อมเก็บ หรือเก็บไปแล้ว';
       this.refreshHud();
     }catch(error){
       const message=String((error as {message?:string}).message??error);
@@ -3137,6 +3211,21 @@ export class FarmScene extends Phaser.Scene {
         if(!this.farmReady||this.staffVisit||this.observingId){
           this.clearCropPreviews();this.cropQueue=[];this.pendingHarvestKeys.clear();break;
         }
+        if(next.field){
+          const f=next.field;
+          if(!this.fieldContext(f)){this.cropQueue.shift();this.finishField(f);continue;}
+          if(this.coopActBusy||this.penPurchaseBusy){await pause(70);continue;}
+          let count=0;
+          for(const item of this.cropQueue){if(!this.sameField(f,item.field)||count>=HARVEST_BATCH_SIZE)break;count++;}
+          if(count<HARVEST_BATCH_SIZE)await pause(HARVEST_BATCH_WINDOW_MS);
+          if(this.cropQueue[0]!==next||!this.fieldContext(f)||this.coopActBusy||this.penPurchaseBusy)continue;
+          await this.flushAutoSave();
+          if(this.cropQueue[0]!==next||!this.fieldContext(f)||this.coopActBusy||this.penPurchaseBusy)continue;
+          if(this.saveDirty){await pause(1200);continue;}
+          const batch:QueuedField[]=[];
+          while(this.cropQueue.length&&batch.length<HARVEST_BATCH_SIZE&&this.sameField(f,this.cropQueue[0]!.field))batch.push(this.cropQueue.shift()!.field!);
+          await this.runFieldBatch(batch);continue;
+        }
         if(h){
           if(!this.harvestContext(h)){this.cropQueue.shift();this.finishHarvest(h);continue;}
           // No dropping accepted inputs while another action/save is in flight.
@@ -3194,13 +3283,8 @@ export class FarmScene extends Phaser.Scene {
       return;
     }
     if(this.coopOwner&&this.farm.activeTool==='water'){this.queueWaterAt(at.x,at.y);return;}
-    if(this.coopOwner&&!worldPoint&&(this.farm.activeTool==='hoe'||this.farm.activeTool==='seed')){
-      const tile=plotAddress(at.x,at.y),tool=this.farm.activeTool;
-      if(!this.isCropTile(tile.x,tile.y)||this.cropQueue.length>=256)return;
-      if(!this.cropQueue.some(item=>item.tool===tool&&!item.harvest&&plotAddress(item.x,item.y).x===tile.x&&plotAddress(item.x,item.y).y===tile.y)){
-        this.cropQueue.push({...at,tool,seed:this.farm.selectedSeedId});void this.drainCropQueue();
-      }
-      return;
+    if(this.coopOwner&&(this.farm.activeTool==='hoe'||this.farm.activeTool==='seed')){
+      this.queueFieldAt(at.x,at.y,this.farm.activeTool);return;
     }
     if(this.coopOwner&&this.farm.activeTool!=='feed'){
       const tile=plotAddress(at.x,at.y),tool=this.farm.activeTool;
@@ -3501,6 +3585,7 @@ export class FarmScene extends Phaser.Scene {
     const tooltip=document.querySelector<HTMLElement>('#crop-tooltip'),plot=this.farm.get(this.hoveredPlot.col,this.hoveredPlot.row);if(!tooltip||!plot?.cropId||!plot.cropLevel||plot.plantedAt===null){if(tooltip)tooltip.hidden=true;this.hoveredPlot=null;return;}
     const pending=this.pendingCropVisuals.get(this.hoveredPlot.col+','+this.hoveredPlot.row);
     if(pending?.intent.plantedAt===plot.plantedAt){tooltip.innerHTML=`<b>🌱 ${cropName(plot.cropId)} · Lv.${plot.cropLevel}</b><span>${pending.action==='water'?'รดน้ำแล้ว · กำลังยืนยัน':'เก็บเกี่ยวแล้ว · รอยืนยันผลผลิต'}</span>`;return;}
+    now=this.cropNow(plot,now);
     const seed=this.farm.seedVariant(plot.cropId,plot.cropLevel),stage=this.farm.stage(plot,now);let progress='ยังไม่รดน้ำ';
     if(plot.wateredAt!==null){const remaining=growthRemaining(plot.wateredAt,seed.growthMs/growthRate(plot),now);progress=remaining===0?'พร้อมเก็บเกี่ยว':`โตใน ${this.formatDuration(remaining)}`;}
     tooltip.innerHTML=`<b>🌱 ${cropName(plot.cropId)} · Lv.${plot.cropLevel}</b><span>${stage==='ready'?'พร้อมเก็บเกี่ยว':`กำลังเติบโต · ${progress}`}</span>`;
@@ -3548,7 +3633,7 @@ export class FarmScene extends Phaser.Scene {
       const mine=!p.plantedBy||p.plantedBy===this.accountId;
       if(tool==='seed'&&p.tilled&&p.plantedAt===null&&(!p.tilledBy||p.tilledBy===this.accountId)||
         tool==='water'&&mine&&p.plantedAt!==null&&p.wateredAt===null||
-        tool==='harvest'&&mine&&this.farm.stage(p,now)==='ready')add(p.col,p.row);
+        tool==='harvest'&&mine&&this.farm.stage(p,this.cropNow(p,now))==='ready')add(p.col,p.row);
     }
     options.sort((a,b)=>a.distance-b.distance);
     return options.find(p=>{const hit=document.elementFromPoint(p.left+p.width/2,p.top+p.height/2);return hit===canvas||!!hit?.closest('#game');})??null;
@@ -3559,23 +3644,32 @@ export class FarmScene extends Phaser.Scene {
     return isGardenTile(col,row);
   }
   private drawPlot(col:number,row:number):void {
-    const key=`${col},${row}`,plot=this.farm.get(col,row);this.plotViews.get(key)?.destroy();this.plotViews.delete(key);this.plotVisualFrames.delete(key);this.dryCropMarkers.delete(key);this.harvestReadyMarkers.delete(key);this.ownSoilHighlights.delete(key);if(!plot)return;
+    const key=col+','+row;let plot=this.farm.get(col,row);this.plotViews.get(key)?.destroy();this.plotViews.delete(key);this.plotVisualFrames.delete(key);this.dryCropMarkers.delete(key);this.harvestReadyMarkers.delete(key);this.ownSoilHighlights.delete(key);
+    const field=this.pendingFields.get(key);
+    let fieldPreview=false;
+    if(field?.action==='hoe'&&!plot?.tilled){
+      plot={col,row,tilled:true,tilledBy:this.accountId,wateredAt:null,plantedAt:null,cropId:null,cropLevel:null};fieldPreview=true;
+    }else if(field?.action==='seed'&&plot?.tilled&&plot.plantedAt===null){
+      const seed=SEEDS.find(s=>s.id===field.seed);
+      if(seed){plot={...plot,plantedAt:this.cropNow(plot),wateredAt:null,cropId:seed.cropId,cropLevel:seed.level,plantedBy:this.accountId};fieldPreview=true;}
+    }
+    if(!plot)return;
     const preview=this.pendingCropVisuals.get(key);
     const pending=preview?.intent.plantedAt===plot.plantedAt?preview:undefined;
     const frame=this.cropVisualFrame(plot,Date.now());
-    if(pending?.action==='harvest'){this.plotVisualFrames.set(key,frame);return;}
     const p=plotPoint(col,row),container=this.add.container(p.x,p.y).setDepth(p.y+1),soil=this.add.graphics();
     container.add(this.add.image(0,0,tilledArt(this,pending?.action==='water'||plot.wateredAt!==null)));
     container.add(soil);
+    if(fieldPreview)container.setAlpha(.78);
     if(ownsTilledPlot(plot,this.accountId??(this.coopId||undefined),!this.coopGuest&&!this.observingId)){
       this.drawOwnSoilHighlight(soil,plot.plantedAt===null);
       this.ownSoilHighlights.set(key,soil);
     }
-    if(frame!==null)container.add(this.cropSprite(plot.cropId??'turnip',frame));
-    if(this.shouldMarkDry(plot,pending?.action==='water')){
+    if(frame!==null){const crop=this.cropSprite(plot.cropId??'turnip',frame);if(pending?.action==='harvest')crop.setAlpha(.55);container.add(crop);}
+    if(!fieldPreview&&this.shouldMarkDry(plot,pending?.action==='water')){
       const marker=this.dryCropMarker();
       container.add(marker);this.dryCropMarkers.set(key,marker);
-    }else if(this.shouldMarkReady(plot,frame,false)){
+    }else if(!fieldPreview&&this.shouldMarkReady(plot,frame,pending?.action==='harvest')){
       const marker=this.harvestReadyMarker();
       container.add(marker);this.harvestReadyMarkers.set(key,marker);
     }
@@ -3622,6 +3716,7 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private cropVisualFrame(plot:Plot,now:number):CropArtFrame|null {
+    now=this.cropNow(plot,now);
     const stage=this.farm.stage(plot,now);
     if(stage===null)return null;
     if(plot.wateredAt===null||!plot.cropId||!plot.cropLevel)return cropArtFrame(stage,false,0);
@@ -3939,6 +4034,7 @@ export class FarmScene extends Phaser.Scene {
       this.nextCropRefresh=_time+250;
       const now=Date.now();
       for(const plot of this.farm.plots.values()){
+        if(this.pendingFields.has(plot.col+','+plot.row))continue;
         const key=`${plot.col},${plot.row}`,frame=this.cropVisualFrame(plot,now);
         const preview=this.pendingCropVisuals.get(key);
         const pending=preview?.intent.plantedAt===plot.plantedAt?preview:undefined;

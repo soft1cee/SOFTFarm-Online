@@ -104,7 +104,14 @@ export class FarmRepository {
     if(!data||!Number.isInteger(data.limit)||!Number.isInteger(data.otherTilled)||!Number.isInteger(data.otherPlanted)||data.otherTilled<0||data.otherPlanted<0)throw new Error('ไม่สามารถตรวจโควตาพื้นที่ได้');
     return data as PlotQuota;
   }
-  async harvestBatch(target:string,tiles:HarvestIntent[],resetToken?:string):Promise<{actor:FarmSnapshot;plots:FarmSnapshot['plots'];plotRevision?:number;harvested:Array<HarvestIntent&{quantity:number;credited:boolean}>;skipped:Array<HarvestIntent&{reason:string}>}>{
+  async fieldBatch(target:string,action:'hoe'|'seed',tiles:Array<{col:number;row:number}>,seed:string,hoe:HoeId,resetToken?:string):Promise<{actor:FarmSnapshot;plots:FarmSnapshot['plots'];plotRevision?:number;serverNow?:number;quota:PlotQuota;applied:Array<{col:number;row:number}>;skipped:Array<{col:number;row:number;reason:string}>}>{
+    if(!supabase)throw new Error('Supabase unavailable');
+    const {data,error}=await supabase.rpc('coop_field_batch',{target,p_action:action,p_tiles:tiles,p_seed:seed,p_hoe:hoe,p_reset_token:resetToken??null}).abortSignal(AbortSignal.timeout(10000));
+    if(error)throw error;
+    if(!data?.actor||!Array.isArray(data.plots)||!data.quota||!Array.isArray(data.applied)||!Array.isArray(data.skipped))throw new Error('Unconfirmed field response');
+    return data;
+  }
+  async harvestBatch(target:string,tiles:HarvestIntent[],resetToken?:string):Promise<{actor:FarmSnapshot;plots:FarmSnapshot['plots'];plotRevision?:number;serverNow?:number;harvested:Array<HarvestIntent&{quantity:number;credited:boolean}>;skipped:Array<HarvestIntent&{reason:string}>}>{
     if(!supabase)throw new Error('Supabase unavailable');
     const {data,error}=await supabase.rpc('coop_harvest_batch',{target,p_tiles:tiles,p_reset_token:resetToken??null}).abortSignal(AbortSignal.timeout(10000));
     if(error)throw error;

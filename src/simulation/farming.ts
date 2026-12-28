@@ -60,7 +60,7 @@ export function growthRate(plot: Plot): number {
 }
 
 export const plotCapacity=(houseLevel:number):number=>18+6*(Math.min(4,Math.max(1,Math.trunc(houseLevel)||1))-1);
-export interface PlotQuota {limit:number;otherTilled:number;otherPlanted:number}
+export interface PlotQuota {limit:number;otherTilled:number;otherPlanted:number;serverNow?:number}
 
 export class FarmingState {
   readonly plots = new Map<string, Plot>();
