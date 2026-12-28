@@ -69,8 +69,9 @@ with sync_playwright() as p:
    elif path=='/rest/v1/rpc/farm_is_staff':body=mode in ('staff','staff-closed','staff-unset')
    elif path=='/rest/v1/coop_rooms':body=[{'owner_id':FRIEND}] if 'in.' in req.url else None
    elif path=='/rest/v1/friend_requests':body=[] if 'pending' in req.url else [{'id':'33333333-3333-4333-8333-333333333333','sender_id':ME,'recipient_id':FRIEND,'status':'accepted'}]
-   elif path=='/rest/v1/rpc/farm_staff_roster':body=[{'id':FRIEND,'name':'friend','online':True,'warpable':True}]
+   elif path=='/rest/v1/rpc/farm_staff_roster':body=[{'id':FRIEND,'name':'friend','online':True,'warpable':True,'coopWarpable':True}]
    elif path=='/rest/v1/rpc/farm_observe':body=[{'id':FRIEND,'name':'friend','online':True,'gold':100,'items':{},'seeds':{},'hoes':{}}]
+   elif path=='/rest/v1/rpc/farm_staff_coop_target':body={'map':FRIEND,'name':'friend','x':748,'y':304}
    elif path=='/rest/v1/rpc/farm_staff_walk':
     args=json.loads(req.post_data or '{}');body={'id':FRIEND,'name':'friend','map':FRIEND,'x':748,'y':304,'revision':'r1','state':None if args.get('p_revision')=='r1' else {'plots':[],'houseLevel':1},'peers':[]}
    elif path=='/rest/v1/rpc/farm_santa_rewards_draw':body={'status':'complete','awards':[]}
@@ -141,7 +142,7 @@ with sync_playwright() as p:
   if mode=='guest':
    click_farm_menu(page,'account');page.locator('.account-tabs button[data-tab=friends]').click();page.locator('#friend-list [data-action=visit-friend]').click();page.locator('#coop-location').wait_for(state='visible')
   if mode=='staff':
-   click_farm_menu(page,'staff');page.locator('[data-staff-player="'+FRIEND+'"]').click();page.get_by_role('button',name='วาร์ปไปหา',exact=True).click();page.locator('body.staff-visiting').wait_for(state='attached')
+   click_farm_menu(page,'staff');page.locator('[data-staff-player="'+FRIEND+'"]').click();page.get_by_role('button',name='เข้าร่วม Co-op',exact=True).click();page.locator('#coop-location').wait_for(state='visible')
   page.wait_for_timeout(250)
   page.screenshot(path=str(out/f'world-{mode}.png'))
   before=len([x for x in reqs if x.endswith('/farms') or x.endswith('/farm_draw_fashion')])
