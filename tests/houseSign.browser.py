@@ -4,6 +4,7 @@ import base64,json,os,time
 from pathlib import Path
 from datetime import datetime,timezone
 from urllib.parse import urlparse
+from farm_menu_test import click_farm_menu, aclick_farm_menu
 from playwright.sync_api import sync_playwright,expect
 url=os.environ['ADMIN_TEST_URL'];assert urlparse(url).hostname in ('localhost','127.0.0.1')
 me='11111111-1111-4111-8111-111111111111';friend='22222222-2222-4222-8222-222222222222';owner='33333333-3333-4333-8333-333333333333'
@@ -78,7 +79,7 @@ with sync_playwright() as p:
   check(page.evaluate("""()=>{const s=signTestScene,before=s.ownFarmUsername;s.ownFarmUsername='ชื่อยาวมาก🌱เจ้าของฟาร์มตัวอย่าง123456789';s.refreshHouseSign();const fit=s.houseSignText.width<=84&&s.houseSignText.text.endsWith('…');s.ownFarmUsername=before;s.refreshHouseSign();return fit}"""),'long Unicode username safely truncated to plaque width')
   page.screenshot(path=str(out/f'own-{mode}.png'))
   if mode=='guest':
-   page.locator('[data-action=account]').click()
+   click_farm_menu(page,'account')
    page.locator('.account-tabs button[data-tab=friends]').click()
    page.locator('#friend-list [data-action=visit-friend]').click()
    page.locator('#coop-location').wait_for(state='visible')
@@ -89,7 +90,7 @@ with sync_playwright() as p:
    page.wait_for_function("signTestScene.houseSignText.text==='testowner'")
    check(True,'leave Co-op restores own sign')
   if mode=='staff':
-   page.locator('[data-action=staff]').wait_for(state='visible');page.locator('[data-action=staff]').click()
+   click_farm_menu(page,'staff')
    page.locator('[data-staff-player="'+friend+'"]').click()
    page.get_by_role('button',name='วาร์ปไปหา',exact=True).click()
    page.locator('body.staff-visiting').wait_for(state='attached',timeout=15000)

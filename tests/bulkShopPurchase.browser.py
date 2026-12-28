@@ -4,6 +4,7 @@ Optionally set ADMIN_TEST_CHROMIUM to Chromium executable. Never runs against pr
 """
 import base64,copy,json,os,time
 from urllib.parse import urlparse
+from farm_menu_test import click_farm_menu, aclick_farm_menu
 from playwright.sync_api import sync_playwright,expect
 base_url=os.environ.get('ADMIN_TEST_URL','http://127.0.0.1:4174/')
 assert urlparse(base_url).hostname in ('127.0.0.1','localhost')
@@ -115,7 +116,7 @@ with sync_playwright() as p:
         expect(page.locator('#header-level')).to_contain_text(str(0 if mode=='insufficient' else 60000),timeout=15000)
         page.wait_for_timeout(1800)
 
-        page.locator('[data-action=shop]').click()
+        click_farm_menu(page,'shop')
         page.locator('[data-shop-crop=turnip]').click()
         page.locator('[data-buy-seed=turnip-lv1]').click()
         slider=page.locator('#shop-buy-quantity')
@@ -145,7 +146,7 @@ with sync_playwright() as p:
                 expect(page.locator('.panel-feedback')).to_contain_text('เรียบร้อย',timeout=15000)
                 check(saved['gold']==59865 and saved['harvestInventory']['fishing-bait']==5 and len(receipts)==2,'bait uses slider and exact server debit')
                 page.locator('#shop-close').click()
-                page.locator('[data-action=account]').click()
+                click_farm_menu(page,'account')
                 page.locator('#auth-save').click();page.wait_for_timeout(900)
                 check(saved['seedInventory']['turnip-lv1']==14 and saved['harvestInventory']['fishing-bait']==5,'post-purchase save preserves stock')
         check(not errors,'no browser errors '+str(errors))

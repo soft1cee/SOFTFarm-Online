@@ -57,12 +57,12 @@ export function createTutorialGuide(card:HTMLElement,getState:()=>{step:number;a
         if(plot){target=null;kind='plot-'+tool;}
         else if(tool==='harvest'){target=pick('#crop-countdown')??target;kind='growth';}
       }
-    }else if(step<7){kind=['market','shop','inventory'][step-4]!;target=pick('#farm-actions [data-action='+kind+']');}
+    }else if(step<7){kind=['market','shop','inventory'][step-4]!;target=pick('#farm-actions [data-action='+kind+']')??pick('#farm-menu-toggle');}
     setHighlight(target);card.dataset.target=kind;
     const {w,h}=viewport();
     const anchor=plot??target?.getBoundingClientRect()??null;
     const cardRect=card.getBoundingClientRect(),cw=cardRect.width,ch=cardRect.height;
-    const obstacleEls=[...document.querySelectorAll('#farm-hud,.farm-info,#farm-actions,.touch-dpad,#touch-use,#farm-chat,.hud')].filter(visible);
+    const obstacleEls=[...document.querySelectorAll('#farm-hud,.farm-info,#farm-actions,#farm-menu-toggle,.touch-dpad,#touch-use,#farm-chat,.hud')].filter(visible);
     const obstacles=obstacleEls.map(el=>el.getBoundingClientRect());
     if(!anchor||anchor.width===0||anchor.height===0||anchor.bottom<0||anchor.top>h){
       arrow.hidden=ring.hidden=true;card.style.left='10px';card.style.top='66px';return;

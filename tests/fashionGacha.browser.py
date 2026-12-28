@@ -3,6 +3,7 @@ Only local mock.invalid Vite server; no production access."""
 import base64,copy,json,os,time
 from pathlib import Path
 from urllib.parse import urlparse
+from farm_menu_test import click_farm_menu, aclick_farm_menu
 from playwright.sync_api import sync_playwright,expect
 URL=os.environ['ADMIN_TEST_URL'];assert urlparse(URL).hostname in ('localhost','127.0.0.1')
 ME='11111111-1111-4111-8111-111111111111';FRIEND='22222222-2222-4222-8222-222222222222'
@@ -90,8 +91,11 @@ with sync_playwright() as p:
     elif event in ('heartbeat','phx_leave','presence','broadcast'):sock.send(json.dumps([join,ref,topic,'phx_reply',{'status':'ok','response':{}}]))
    sock.on_message(incoming)
   page.route_web_socket('wss://mock.invalid/**',ws);page.on('pageerror',lambda e:errors.append(str(e)))
+  def expose_scene(route):
+   response=route.fetch()
+   route.fulfill(response=response,body=response.text()+"\nwindow.testCrateScene=()=>game?.scene.getScene('farm');Object.defineProperty(window,'crateTestScene',{get:window.testCrateScene});")
+  page.route('**/src/startGame.ts*',expose_scene)
   page.goto(URL)
-  page.evaluate("""async()=>{const {FarmScene}=await import('/src/scenes/FarmScene.ts');const create=FarmScene.prototype.create;FarmScene.prototype.create=function(...args){window.crateTestScene=this;return create.apply(this,args)}}""")
   page.locator('#gate-username').fill('tester');page.locator('#gate-password').fill('fakepass123');page.locator('#login-submit').click()
   if mode in ('admin','admin-unset'):
    page.locator('body.dashboard-ready').wait_for(state='attached',timeout=30000);page.wait_for_timeout(1600);page.locator('#admin-play-test').click()
@@ -101,7 +105,7 @@ with sync_playwright() as p:
   def crate_click():
    point=page.evaluate("""()=>{const s=crateTestScene,c=s.cameras.main;return {x:(744-c.worldView.x)*c.zoom,y:(270-c.worldView.y)*c.zoom}}""")
    (page.touchscreen.tap if width<500 else page.mouse.click)(point['x'],point['y'])
-  page.locator('[data-action=inventory]').click()
+  click_farm_menu(page,'inventory')
   expect(page.locator('[data-wing-toggle=wing01]')).to_have_attribute('data-rarity','rare')
   check(page.locator('.inventory-card').filter(has_text='Santa hat').get_attribute('data-rarity')=='rare','legacy Santa hat shown Rare')
   check(page.locator('.inventory-card').filter(has_text='คูปองส่วนลด').count()==0 or page.locator('.inventory-card.fashion-item').filter(has_text='คูปอง').count()==0,'ordinary coupon not fashion rarity')
@@ -117,9 +121,9 @@ with sync_playwright() as p:
     print('walk position',page.evaluate('crateTestScene.position'),flush=True);page.keyboard.down('ArrowLeft');page.wait_for_function('crateTestScene.nearFashionCrate()',timeout=5000);page.keyboard.up('ArrowLeft')
    check(page.evaluate("crateTestScene.nearFashionCrate()"),'actual movement brings player within crate reach')
   if mode=='guest':
-   page.locator('[data-action=account]').click();page.locator('.account-tabs button[data-tab=friends]').click();page.locator('#friend-list [data-action=visit-friend]').click();page.locator('#coop-location').wait_for(state='visible')
+   click_farm_menu(page,'account');page.locator('.account-tabs button[data-tab=friends]').click();page.locator('#friend-list [data-action=visit-friend]').click();page.locator('#coop-location').wait_for(state='visible')
   if mode=='staff':
-   page.locator('[data-action=staff]').wait_for(state='visible');page.locator('[data-action=staff]').click();page.locator('[data-staff-player="'+FRIEND+'"]').click();page.get_by_role('button',name='วาร์ปไปหา',exact=True).click();page.locator('body.staff-visiting').wait_for(state='attached')
+   click_farm_menu(page,'staff');page.locator('[data-staff-player="'+FRIEND+'"]').click();page.get_by_role('button',name='วาร์ปไปหา',exact=True).click();page.locator('body.staff-visiting').wait_for(state='attached')
   page.wait_for_timeout(250)
   page.screenshot(path=str(out/f'world-{mode}.png'))
   before=len([x for x in reqs if x.endswith('/farms') or x.endswith('/farm_draw_fashion')])

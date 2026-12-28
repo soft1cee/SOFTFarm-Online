@@ -4,6 +4,7 @@ Optionally set ADMIN_TEST_CHROMIUM to Chromium executable. Never runs against pr
 """
 import base64,json,os,time
 from urllib.parse import urlparse
+from farm_menu_test import click_farm_menu, aclick_farm_menu
 from playwright.sync_api import sync_playwright,expect
 base_url=os.environ.get('ADMIN_TEST_URL','http://127.0.0.1:4174/')
 assert urlparse(base_url).hostname in ('127.0.0.1','localhost')
@@ -108,7 +109,7 @@ with sync_playwright() as p:
         check('999' in page.locator('#header-level').inner_text(),'saved farm gold restored correctly')
         page.wait_for_timeout(1800)
 
-        page.locator('[data-action=inventory]').click()
+        click_farm_menu(page,'inventory')
         grant=page.locator('#staff-self-grant')
         if not staff:
             check(grant.count()==0,'ordinary player cannot see self grant')

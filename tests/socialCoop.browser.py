@@ -3,6 +3,7 @@ Run with local Vite configured for https://mock.invalid. Never live data.
 """
 import asyncio,base64,copy,json,os,re,time
 from urllib.parse import urlparse,parse_qs
+from farm_menu_test import click_farm_menu, aclick_farm_menu
 from playwright.async_api import async_playwright,expect
 
 url=os.environ.get('ADMIN_TEST_URL','http://127.0.0.1:4202/')
@@ -118,7 +119,7 @@ async def run(browser,width,height):
     await page.goto(url);await ready()
     async def account(tab):
         if not await page.locator('#account-modal').is_visible():
-            await page.locator('#farm-actions [data-action=account]').click()
+            await aclick_farm_menu(page,'account')
         await page.locator('.account-tabs [data-tab='+tab+']').click()
     toggle=page.locator('#coop-toggle')
     leave=page.locator('#coop-leave')

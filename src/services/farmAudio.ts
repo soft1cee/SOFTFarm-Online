@@ -23,8 +23,11 @@ export class FarmAudio {
   }
 
   start=():void=>{
-    this.context??=new AudioContext();
-    if(this.context.state==='suspended')void this.context.resume().catch(()=>{});
+    // Safari may expose only the prefixed constructor, and some embedded
+    // engines disable Web Audio. Missing audio must never interrupt gameplay.
+    const AudioCtor=window.AudioContext??(window as Window & {webkitAudioContext?:typeof AudioContext}).webkitAudioContext;
+    if(!this.context&&AudioCtor){try{this.context=new AudioCtor();}catch{/* HTML audio remains usable. */}}
+    if(this.context?.state==='suspended')void this.context.resume().catch(()=>{});
     this.unlocked=true;
     this.active=!document.hidden;
     this.mix();

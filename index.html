@@ -96,6 +96,7 @@
       </div>
       <button id="touch-use" type="button" aria-label="ใช้เครื่องมือที่เลือก"><span>✦</span><small>ใช้</small></button>
     </div>
+    <button type="button" id="farm-menu-toggle" aria-label="เมนูฟาร์ม" aria-expanded="false" aria-controls="farm-actions"><svg viewBox="0 0 24 20" aria-hidden="true"><path d="M3 3h18M3 10h18M3 17h18"/></svg><small>เมนู</small></button>
     <nav id="farm-actions" aria-label="เมนูฟาร์ม">
       <button type="button" data-action="shop" aria-keyshortcuts="B" title="ร้านค้า (B)"><span>🛒</span><small>ร้านค้า</small></button>
       <button type="button" data-action="market"><span>🪙</span><small>ตลาด</small></button>
@@ -105,6 +106,7 @@
       <button type="button" data-action="leaderboard" aria-keyshortcuts="G"><span>🏆</span><small>อันดับ</small></button>
       <button type="button" data-action="settings"><span>⚙️</span><small>ตั้งค่า</small></button>
       <button type="button" data-action="account"><span>☁️</span><small>บัญชี</small></button>
+      <button type="button" id="mobile-dpad-toggle" aria-pressed="false" aria-label="แสดงหรือซ่อนปุ่มเดิน"><span>⌖ ปุ่มเดิน</span><small class="mobile-dpad-state">ซ่อนอยู่</small></button>
     </nav>
     <aside id="fishing-hud" aria-label="ตกปลา" hidden>
       <div class="fishing-heading">
@@ -130,6 +132,6 @@
     <section id="shop-panel" hidden aria-live="polite"><header><b id="shop-title">ร้านค้าฟาร์ม</b><button id="shop-close" type="button" aria-label="ปิดร้านค้า">✕</button></header><div id="shop-content"></div></section>
     <aside id="crop-tooltip" aria-live="polite" hidden></aside>
     <script type="module" src="/src/main.ts"></script>
-    <small class="app-version">SOFTFARM v1.1.0</small>
+    <small class="app-version">SOFTFARM v1.1.1</small>
   </body>
 </html>

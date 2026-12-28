@@ -1,0 +1,61 @@
+/* Mobile-only disclosure. Existing desktop action nav and icon styling remain
+   unchanged. A menu occupies the playfield only while explicitly open. */
+#farm-menu-toggle,#mobile-dpad-toggle { display:none!important; }
+@media(max-width:760px),(pointer:coarse) and (max-width:1024px){
+  body.game-ready.mobile-farm-layout #farm-menu-toggle{
+    position:fixed;z-index:7;right:max(9px,env(safe-area-inset-right));top:calc(62px + env(safe-area-inset-top));
+    min-width:53px;min-height:48px;padding:5px 8px;display:grid!important;justify-items:center;align-content:center;gap:2px;
+    color:#fff4cf;background:linear-gradient(145deg,#78583b,#4d3b2c);border:2px solid #dfc47f;border-radius:13px;
+    box-shadow:0 3px 0 #2d2b24,0 6px 12px #1b2e2266;font:900 10px/1.1 Nunito,sans-serif;cursor:pointer;touch-action:manipulation;
+  }
+  #farm-menu-toggle svg{width:22px;height:19px;fill:none;stroke:#ffe8ad;stroke-width:2;stroke-linecap:square}
+  #farm-menu-toggle[aria-expanded=true]{background:linear-gradient(145deg,#647b48,#415539);border-color:#f4df9e}
+  body.game-ready.mobile-farm-layout #farm-actions[data-mobile-open=false]{display:none!important}
+  body.game-ready.mobile-farm-layout #farm-actions[data-mobile-open=true]{
+    position:fixed;z-index:7;right:max(9px,env(safe-area-inset-right));top:calc(118px + env(safe-area-inset-top));bottom:auto;
+    width:min(220px,calc(100vw - 28px - env(safe-area-inset-right) - env(safe-area-inset-left)));
+    max-height:calc(100dvh - 262px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain;
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;justify-items:stretch;align-items:start;padding:8px;
+    background:#263e30f7;border:1px solid #d5b978;border-radius:13px;box-shadow:0 5px 0 #1a2e23a0,0 12px 28px #12271f70;
+  }
+  body.game-ready.mobile-farm-layout #farm-actions>button[data-action]{
+    width:100%;min-width:0;min-height:49px;height:auto;display:flex;justify-content:flex-start;align-items:center;gap:5px;padding:6px;
+    background:linear-gradient(135deg,#5b4734,#423a2c);border:1px solid #bfa66b;border-radius:9px;box-shadow:0 2px 0 #1e2c24;
+  }
+  body.game-ready.mobile-farm-layout #farm-actions>button[data-action][hidden]{display:none!important}
+  body.game-ready.mobile-farm-layout #farm-actions>button[data-action]>span{font-size:19px;line-height:1;flex:none}
+  body.game-ready.mobile-farm-layout #farm-actions>button[data-action] small{font-size:11px;line-height:1.15;text-align:left;overflow-wrap:anywhere}
+  body.game-ready.mobile-farm-layout #mobile-dpad-toggle{
+    display:flex!important;align-items:center;justify-content:space-between;gap:6px;grid-column:1/-1;width:100%;min-height:44px;min-width:0;padding:7px 9px;box-shadow:none;
+    border:1px solid #8da66e;border-radius:8px;background:#344e37;color:#f2e5bd;font:800 11px/1.2 Nunito,sans-serif;
+  }
+  #mobile-dpad-toggle .mobile-dpad-state{font-size:10px;color:#c9dbb2;flex:none}
+  #mobile-dpad-toggle[aria-pressed=true] .mobile-dpad-state{color:#ffe29a}
+  body.game-ready.mobile-farm-layout:not(.mobile-dpad-enabled) #touch-controls .touch-dpad{display:none!important}
+  body.game-ready.mobile-farm-layout #farm-hud{
+    left:50%;right:auto;transform:translateX(-50%);bottom:calc(6px + env(safe-area-inset-bottom));width:min(660px,calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  }
+  body.game-ready.mobile-farm-layout #farm-hud .tool{height:54px;min-height:48px;padding:3px 2px;gap:1px}
+  body.game-ready.mobile-farm-layout #farm-hud .tool small{font-size:10px;line-height:1.1}
+  body.game-ready.mobile-farm-layout #farm-hud .farm-info{max-width:100%;width:auto;font-size:10px;padding:6px 9px}
+  body.game-ready.mobile-farm-layout #farm-hud .tools{gap:4px;padding:4px}
+  body.game-ready.mobile-farm-layout.mobile-dpad-enabled #touch-controls .touch-dpad{
+    left:calc(8px + env(safe-area-inset-left));right:auto;transform:none;bottom:calc(130px + env(safe-area-inset-bottom))
+  }
+  body.game-ready.mobile-farm-layout.mobile-dpad-enabled #farm-chat{bottom:calc(302px + env(safe-area-inset-bottom))}
+  body.game-ready.mobile-farm-layout:not(.mobile-dpad-enabled) #farm-chat{bottom:calc(140px + env(safe-area-inset-bottom));width:min(285px,calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)))}
+  body:has(#shop-panel:not([hidden]),#account-modal:not([hidden]),#farm-load-status:not([hidden])) #farm-menu-toggle,
+  body.staff-visiting #farm-menu-toggle{display:none!important}
+  body.game-ready.mobile-farm-layout #farm-menu-toggle:focus-visible,
+  body.game-ready.mobile-farm-layout #farm-actions button:focus-visible{outline:2px solid #fff1b0;outline-offset:2px}
+}
+@media(max-height:500px) and (orientation:landscape){
+  body.game-ready.mobile-farm-layout #farm-menu-toggle{top:calc(58px + env(safe-area-inset-top));min-height:44px}
+  body.game-ready.mobile-farm-layout #farm-actions[data-mobile-open=true]{top:calc(110px + env(safe-area-inset-top));max-height:calc(100dvh - 188px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+  body.game-ready.mobile-farm-layout #farm-actions>button[data-action]{min-height:44px}
+  body.game-ready.mobile-farm-layout #farm-hud .tool{height:48px;min-height:44px}
+  body.game-ready.mobile-farm-layout #farm-chat{bottom:auto;width:min(240px,38vw)}
+  body.game-ready.mobile-farm-layout.mobile-dpad-enabled #touch-controls .touch-dpad{bottom:calc(7px + env(safe-area-inset-bottom))}
+  body.game-ready.mobile-farm-layout.mobile-dpad-enabled #farm-hud{left:auto;right:calc(8px + env(safe-area-inset-right));transform:none;width:min(660px,calc(100vw - 186px - env(safe-area-inset-left) - env(safe-area-inset-right)))}
+}
+@media(prefers-reduced-motion:reduce){#farm-menu-toggle,#farm-actions{transition:none!important}}

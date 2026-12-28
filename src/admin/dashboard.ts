@@ -55,7 +55,7 @@ export function setupAdminDashboard(repository:FarmRepository):void {
   const release=document.createElement('article');release.className='admin-card admin-release';release.dataset.version=APP_VERSION;
   release.innerHTML='<div><small class="admin-release-label">เวอร์ชันเกมล่าสุด</small><h2></h2><p></p></div><button type="button">รับทราบ</button>';
   release.querySelector('h2')!.textContent='SOFTFarm v'+APP_VERSION;
-  const changes=document.createElement('p');changes.className='admin-release-changes';changes.textContent=APP_VERSION==='1.1.0'?'ปรับโซนฟาร์ม 5×5 · ดินและฝนใหม่ · Mini Farm ขนาดกะทัดรัด · ป้ายชื่อเจ้าของฟาร์ม · กล่องสุ่มแฟชั่น 20 แบบ':'';if(changes.textContent)release.firstElementChild!.append(changes);
+  const changes=document.createElement('p');changes.className='admin-release-changes';changes.textContent=APP_VERSION==='1.1.1'?'มือถือ: ลากเดิน · แตะทำฟาร์ม · ซูมสองนิ้ว · เมนูยุบได้ · ปุ่มเดินเดิมเลือกเปิดได้':APP_VERSION==='1.1.0'?'ปรับโซนฟาร์ม 5×5 · ดินและฝนใหม่ · Mini Farm ขนาดกะทัดรัด · ป้ายชื่อเจ้าของฟาร์ม · กล่องสุ่มแฟชั่น 20 แบบ':'';if(changes.textContent)release.firstElementChild!.append(changes);
   const releaseKey='softfarm.admin.release.seen';
   let seen=false;try{seen=localStorage.getItem(releaseKey)===APP_VERSION;}catch{/* Browser local only. */}
   const updateRelease=()=>{release.classList.toggle('is-new',!seen);release.querySelector('p')!.textContent=seen?'รับทราบเวอร์ชันนี้แล้ว':'มีเวอร์ชันใหม่ · กรุณาตรวจสอบการเปลี่ยนแปลงของเกม';release.querySelector('button')!.hidden=seen;};

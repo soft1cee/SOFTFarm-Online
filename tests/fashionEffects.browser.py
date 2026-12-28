@@ -5,6 +5,7 @@ Optionally set ADMIN_TEST_CHROMIUM to Chromium executable. Never runs against pr
 import base64,copy,json,os,time,datetime,io
 from PIL import Image,ImageChops
 from urllib.parse import urlparse
+from farm_menu_test import click_farm_menu, aclick_farm_menu
 from playwright.sync_api import sync_playwright,expect
 base_url=os.environ.get('ADMIN_TEST_URL','http://127.0.0.1:4174/')
 assert urlparse(base_url).hostname in ('127.0.0.1','localhost')
@@ -95,7 +96,7 @@ with sync_playwright() as p:
         check('999' in page.locator('#header-level').inner_text(),'saved farm gold restored correctly')
         page.wait_for_timeout(2200)
         # Assets are visible only when owned; switch/equip and save using the real UI.
-        page.locator('[data-action=inventory]').click()
+        click_farm_menu(page,'inventory')
         check(page.locator('[data-wing-toggle]').count()==len(owned)+2,'owned-only fashion listing, legacy wings retained')
         page.screenshot(path=f'work/fashion-screens/inventory-{width}.png')
         page.locator('#shop-close').click()
@@ -103,7 +104,7 @@ with sync_playwright() as p:
         center_x=width//2
         crop={'x':center_x-75,'y':195,'width':150,'height':135}
         for effect in owned:
-            page.locator('[data-action=inventory]').click()
+            click_farm_menu(page,'inventory')
             page.locator(f'[data-wing-toggle={effect}]').click()
             expect(page.locator(f'[data-wing-toggle={effect}]')).to_have_attribute('aria-pressed','true')
             check(page.locator('[data-wing-toggle][aria-pressed=true]').count()==1,'exclusive fashion slot '+effect)
@@ -130,7 +131,7 @@ with sync_playwright() as p:
         page.locator('body.game-ready').wait_for(state='attached',timeout=30000)
         page.locator('#farm-load-status').wait_for(state='hidden',timeout=30000)
         page.locator('#start-screen').wait_for(state='hidden')
-        page.locator('[data-action=inventory]').click()
+        click_farm_menu(page,'inventory')
         expect(page.locator(f'[data-wing-toggle={owned[-1]}]')).to_have_attribute('aria-pressed','true')
         page.locator(f'[data-wing-toggle={owned[-1]}]').click()
         expect(page.locator(f'[data-wing-toggle={owned[-1]}]')).to_have_attribute('aria-pressed','false')

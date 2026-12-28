@@ -108,7 +108,7 @@ with sync_playwright() as p:
             page.mouse.click(400,496);page.wait_for_timeout(1300)
             check(saved['plots'][1]['plantedAt'] is None and saved['seedInventory']['turnip-lv1']==3,'25th crop blocked without consuming seed')
             expect(page.locator('.farm-info')).to_contain_text('รวมทุกฟาร์ม')
-        check(page.locator('.app-version').inner_text()=='SOFTFARM v1.1.0','version displays exactly v1.1.0')
+        check(page.locator('.app-version').inner_text()=='SOFTFARM v'+json.load(open('package.json',encoding='utf-8'))['version'],'version displays package version')
         check(not errors,'no browser errors '+str(errors))
         page.close()
     browser.close()

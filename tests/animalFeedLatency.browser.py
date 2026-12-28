@@ -16,7 +16,7 @@ def base(plots):
 def check(cond,msg):
     assert cond,msg
     print('PASS:',msg,flush=True)
-def center(col,row=10):return ((col+10)*32+16,(row+3)*32+16)
+def center(col,row=10):return ((8+4*((col-4)//3)+(col-4)%3)*32+16,(15+row-10)*32+16)
 async def run_case(browser,mode):
     host=mode=='locked-touch'
     touch=host

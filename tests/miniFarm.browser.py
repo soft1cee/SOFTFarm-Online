@@ -4,6 +4,7 @@ Optionally set ADMIN_TEST_CHROMIUM to Chromium executable. Never runs against pr
 """
 import base64,json,os,time
 from urllib.parse import urlparse
+from farm_menu_test import click_farm_menu, aclick_farm_menu
 from playwright.sync_api import sync_playwright,expect
 base_url=os.environ.get('ADMIN_TEST_URL','http://127.0.0.1:4174/')
 assert urlparse(base_url).hostname in ('127.0.0.1','localhost')
@@ -100,11 +101,11 @@ with sync_playwright() as p:
         check('999' in page.locator('#header-level').inner_text(),'saved farm gold restored correctly')
         page.wait_for_timeout(1800)
         if not hosting:
-            page.locator('[data-action=account]').click()
+            click_farm_menu(page,'account')
             page.locator('.account-tabs button[data-tab=friends]').click()
             page.locator('#friend-list [data-action=visit-friend]').click()
             page.locator('#coop-location').wait_for(state='visible')
-        page.locator('[data-action=settings]').click()
+        click_farm_menu(page,'settings')
         panel=page.locator('#mini-farm-settings')
         expect(panel).to_be_visible()
         auto=panel.locator('#mini-farm-auto')
@@ -198,7 +199,7 @@ with sync_playwright() as p:
             page.wait_for_function("!documentPictureInPicture.window")
             check(not page.evaluate('!!documentPictureInPicture.window'),'return control closes floating panel')
             if mode=='native-home':
-                page.locator('[data-action=settings]').click();page.locator('#mini-farm-open').click()
+                click_farm_menu(page,'settings');page.locator('#mini-farm-open').click()
                 page.wait_for_function("documentPictureInPicture.window?.document.querySelector('.mini-crop')")
                 page.evaluate("documentPictureInPicture.window.close()")
                 page.wait_for_function("!documentPictureInPicture.window")
@@ -206,7 +207,7 @@ with sync_playwright() as p:
                 page.wait_for_function("documentPictureInPicture.window?.document.querySelector('.mini-crop')")
                 check(True,'manual close cleans up and allows reopen')
                 page.locator('#shop-close').click()
-                page.locator('[data-action=account]').click()
+                click_farm_menu(page,'account')
                 page.locator('#auth-logout').click()
                 page.wait_for_function("!documentPictureInPicture.window",timeout=15000)
                 check(True,'logout closes private floating window')

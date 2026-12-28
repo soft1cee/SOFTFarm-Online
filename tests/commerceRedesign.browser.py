@@ -5,6 +5,7 @@ Optionally set ADMIN_TEST_CHROMIUM to Chromium executable. Never runs against pr
 import base64,copy,json,os,time
 from pathlib import Path
 from urllib.parse import urlparse
+from farm_menu_test import click_farm_menu, aclick_farm_menu
 from playwright.sync_api import sync_playwright,expect
 base_url=os.environ.get('ADMIN_TEST_URL','http://127.0.0.1:4174/')
 assert urlparse(base_url).hostname in ('127.0.0.1','localhost')
@@ -127,7 +128,7 @@ with sync_playwright() as p:
             assert content.evaluate('(el)=>el.scrollWidth <= el.clientWidth+2'),f'No horizontal scroll {mode} {name}'
             panel.screenshot(path=str(out/f'{mode}-{name}.png'))
             check(True,f'{mode} {name} stays in view without horizontal overflow')
-        page.locator('[data-action=shop]').click()
+        click_farm_menu(page,'shop')
         page.locator('[data-shop-crop=turnip]').click()
         expect(page.locator('.seed-level')).to_have_count(5)
         expect(page.locator('.commerce-summary .shop-balance b')).to_contain_text('60,000')
@@ -152,7 +153,7 @@ with sync_playwright() as p:
         page.locator('[data-shop-tab=animals]').click()
         expect(page.locator('[data-unlock-zone=cow]')).to_be_disabled();layout('shop-animals')
         page.locator('#shop-close').click()
-        page.locator('[data-action=market]').click();layout('market')
+        click_farm_menu(page,'market');layout('market')
         expect(page.locator('[data-sell-product=carrot]')).to_be_disabled()
         page.locator('[data-sell-product=turnip]').click()
         page.locator('#market-sell-quantity').fill('2')
@@ -162,7 +163,7 @@ with sync_playwright() as p:
         page.wait_for_timeout(1100)
         check(saved['gold']==59901 and saved['harvestInventory']['turnip']==1,'market quantity sale preserves proceeds and stock')
         page.locator('#shop-close').click()
-        page.locator('[data-action=inventory]').click();layout('inventory')
+        click_farm_menu(page,'inventory');layout('inventory')
         expect(page.locator('.inventory-card').filter(has_text='Wing01')).to_have_count(1)
         before=len(reqs);wing=page.locator('[data-wing-toggle=wing01]')
         expect(wing).to_have_attribute('aria-pressed','false')

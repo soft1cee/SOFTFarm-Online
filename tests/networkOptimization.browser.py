@@ -4,6 +4,7 @@ Optionally set ADMIN_TEST_CHROMIUM to Chromium executable. Never runs against pr
 """
 import base64,json,os,time
 from urllib.parse import urlparse
+from farm_menu_test import click_farm_menu, aclick_farm_menu
 from playwright.sync_api import sync_playwright,expect
 base_url=os.environ.get('ADMIN_TEST_URL','http://127.0.0.1:4174/')
 assert urlparse(base_url).hostname in ('127.0.0.1','localhost')
@@ -91,7 +92,7 @@ with sync_playwright() as p:
         check('999' in page.locator('#header-level').inner_text(),'saved farm gold restored correctly')
         page.wait_for_timeout(1800)
         if not hosting:
-            page.locator('[data-action=account]').click()
+            click_farm_menu(page,'account')
             page.locator('.account-tabs button[data-tab=friends]').click()
             page.locator('#friend-list [data-action=visit-friend]').click()
             page.locator('#coop-location').wait_for(state='visible')
@@ -104,7 +105,7 @@ with sync_playwright() as p:
         page.locator('#coop-growth-bonus:not([hidden])').wait_for(timeout=10000)
         check('20%' in page.locator('#coop-growth-bonus').inner_text(),'Co-op bonus remains server authoritative')
         if hosting:
-            page.locator('[data-action=account]').click()
+            click_farm_menu(page,'account')
             page.wait_for_timeout(600)
             before=len([1 for m,path,_ in reqs if path=='/auth/v1/user'])
             page.locator('#auth-save').click()
@@ -116,7 +117,7 @@ with sync_playwright() as p:
             page.keyboard.down('d');page.wait_for_timeout(1400);page.keyboard.up('d')
             page.wait_for_timeout(1000)
             check(saved['gold']==999 and saved['seedInventory']['turnip-lv1']==4,'movement saves still preserve resources')
-            page.locator('[data-action=shop]').click()
+            click_farm_menu(page,'shop')
             page.locator('[data-shop-crop=turnip]').click()
             seed=page.locator('[data-buy-seed="turnip-lv1"]')
             seed.click();page.locator("form.market-quantity button[type=submit]").click();page.wait_for_timeout(1200)

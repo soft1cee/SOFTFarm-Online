@@ -5,6 +5,7 @@ import asyncio,base64,copy,json,os,time
 from datetime import datetime,timezone
 from pathlib import Path
 from urllib.parse import urlparse,parse_qs
+from farm_menu_test import click_farm_menu, aclick_farm_menu
 from playwright.async_api import async_playwright,expect
 
 url=os.environ.get('ADMIN_TEST_URL','http://127.0.0.1:4207/')
@@ -116,7 +117,7 @@ async def run(browser,width,height,kind):
         await page.wait_for_timeout(350)
         await page.screenshot(path=str(out/f'{kind}-{width}-zoomed.png'))
     # Purchasing UI confirms every pen is unlocked, not only visible.
-    await page.locator('[data-action=shop]').click()
+    await aclick_farm_menu(page,'shop')
     await page.locator('[data-shop-tab=animals]').click()
     for animal in zone:
         await expect(page.locator(f'[data-buy-animal={animal}]')).to_be_visible()

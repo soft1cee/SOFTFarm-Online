@@ -3,6 +3,7 @@ Only localhost and mock.invalid; no live identities or data mutations.
 """
 import asyncio,base64,copy,json,os,time
 from urllib.parse import urlparse,parse_qs
+from farm_menu_test import click_farm_menu, aclick_farm_menu
 from playwright.async_api import async_playwright,expect
 url=os.environ.get('ADMIN_TEST_URL','http://127.0.0.1:4214/')
 assert urlparse(url).hostname in ('127.0.0.1','localhost')
@@ -110,7 +111,7 @@ async def run(browser,guest):
     await asyncio.gather(init(player),init(admin))
     receiver=pages[player];staff=pages[admin]
     if guest:
-        await receiver.locator('[data-action=account]').click()
+        await aclick_farm_menu(receiver,'account')
         await receiver.locator('.account-tabs button[data-tab=friends]').click()
         await receiver.locator('[data-action=visit-friend]').click()
         await expect(receiver.locator('#coop-location')).to_be_visible()
@@ -123,12 +124,12 @@ async def run(browser,guest):
         await expect(staff.locator('[data-character-id="'+id+'"]')).to_contain_text('กำลังใช้')
         await staff.locator('#shop-close').click()
     async def select_effect(id):
-        await staff.locator('[data-action=inventory]').click()
+        await aclick_farm_menu(staff,'inventory')
         button=staff.locator('[data-wing-toggle="'+id+'"]')
         if await button.get_attribute('aria-pressed')!='true':await button.click()
         await expect(button).to_have_attribute('aria-pressed','true');await staff.locator('#shop-close').click()
     async def warp(hidden=False):
-        await staff.locator('[data-action=staff]').click()
+        await aclick_farm_menu(staff,'staff')
         await expect(staff.locator('.staff-player-list')).to_be_visible()
         toggle=staff.locator('.staff-visibility-toggle input')
         if hidden:await toggle.check()

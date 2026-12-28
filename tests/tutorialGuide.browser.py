@@ -6,6 +6,7 @@ import base64,copy,json,os,time
 from pathlib import Path
 shots=Path(os.environ.get("TUTORIAL_SCREENSHOTS", "tutorial-screenshots")); shots.mkdir(parents=True,exist_ok=True)
 from urllib.parse import urlparse
+from farm_menu_test import click_farm_menu, aclick_farm_menu
 from playwright.sync_api import sync_playwright,expect
 base_url=os.environ.get('ADMIN_TEST_URL','http://127.0.0.1:4174/')
 assert urlparse(base_url).hostname in ('127.0.0.1','localhost')
@@ -136,7 +137,7 @@ with sync_playwright() as p:
             page.wait_for_timeout(1500)
             assert saved['seedInventory']['potato-lv1']==5 and saved['harvestInventory']['potato']==1 and not saved['plots'],saved
             guide('market');shot('03-market-button')
-            page.locator('[data-action=market]').click()
+            click_farm_menu(page,'market')
             expect(page.locator('#shop-panel #farm-tutorial')).to_be_visible();guide('sell-product')
             shot('04-market-panel')
             page.locator('[data-sell-product=potato]').click()
@@ -164,7 +165,7 @@ with sync_playwright() as p:
         else:
             expect(tutorial).not_to_be_visible()
             check(saved['gold']==999,'existing player not interrupted')
-        page.locator('[data-action=account]').click()
+        click_farm_menu(page,'account')
         page.locator('#farm-tutorial-open').click()
         expect(tutorial).to_be_visible();step(0)
         page.locator('#farm-tutorial [data-shortcuts]').click()
@@ -174,24 +175,24 @@ with sync_playwright() as p:
         page.locator('#farm-tutorial [data-skip]').click();step(1)
         page.locator('#farm-tutorial [data-hide]').click()
         expect(tutorial).not_to_be_visible()
-        page.locator('[data-action=account]').click()
+        click_farm_menu(page,'account')
         page.locator('#farm-tutorial-open').click();step(1)
         assert saved['gold']==(270 if mode=='new' else 999)
         if mode=='existing':
             guide('seed');shot('01-mobile-tool')
             for _ in range(3):page.locator('#farm-tutorial [data-skip]').click()
-            step(4);guide('market');page.locator('[data-action=market]').click()
+            step(4);guide('market');click_farm_menu(page,'market')
             guide('sell-product');expect(page.locator('#shop-panel #farm-tutorial')).to_be_visible();shot('02-mobile-market')
             page.locator('[data-sell-product=turnip]').click();guide('sell-confirm');shot('03-mobile-sale-confirm')
             # Do not alter existing mock account economy, only preview.
             page.locator('#shop-close').click();page.locator('#farm-tutorial [data-skip]').click();step(5)
-            guide('shop');page.locator('[data-action=shop]').click();guide('buy-seed');shot('04-mobile-shop')
+            guide('shop');click_farm_menu(page,'shop');guide('buy-seed');shot('04-mobile-shop')
             page.locator('[data-buy-seed=potato-lv1]').click();guide('buy-confirm');shot('05-mobile-buy-confirm')
             page.locator('#shop-close').click();page.locator('#farm-tutorial [data-skip]').click();step(6)
-            guide('inventory');page.locator('[data-action=inventory]').click();guide('hoe-durability');shot('06-mobile-inventory')
+            guide('inventory');click_farm_menu(page,'inventory');guide('hoe-durability');shot('06-mobile-inventory')
             page.locator('#shop-close').click()
             page.locator('#farm-tutorial [data-finish]').click();page.locator('#farm-tutorial [data-finish]').click()
-            page.locator('[data-action=account]').click();page.locator('#farm-tutorial-open').click();step(0)
+            click_farm_menu(page,'account');page.locator('#farm-tutorial-open').click();step(0)
             page.locator('#farm-tutorial [data-skip]').click();step(1)
         page.reload();page.locator('#farm-load-status').wait_for(state='hidden',timeout=30000)
         tutorial=page.locator('#farm-tutorial');expect(tutorial).to_be_visible(timeout=15000);step(1)

@@ -5,6 +5,7 @@ fake inventory, a co-op farm, and a mocked Realtime socket. No live services.
 """
 import asyncio,base64,copy,json,os,time
 from urllib.parse import urlparse
+from farm_menu_test import click_farm_menu, aclick_farm_menu
 from playwright.async_api import async_playwright,expect
 
 base_url=os.environ.get('ADMIN_TEST_URL','http://127.0.0.1:4199/')
@@ -139,7 +140,7 @@ async def run_case(browser,guest,west=False):
     await page.locator('#start-screen').wait_for(state='hidden',timeout=30000)
     await expect(page.locator('#header-level')).to_contain_text('999',timeout=15000)
     if guest:
-        await page.locator('[data-action=account]').click()
+        await aclick_farm_menu(page,'account')
         await page.locator('.account-tabs [data-tab=friends]').click()
         await page.locator('#friend-list [data-action=visit-friend]').click()
         await expect(page.locator('#coop-location-name')).to_contain_text('friend',timeout=15000)

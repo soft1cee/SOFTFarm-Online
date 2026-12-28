@@ -4,6 +4,7 @@ Optionally set ADMIN_TEST_CHROMIUM to Chromium executable. Never runs against pr
 """
 import base64,json,os,time
 from urllib.parse import urlparse
+from farm_menu_test import click_farm_menu, aclick_farm_menu
 from playwright.sync_api import sync_playwright,expect
 base_url=os.environ.get('ADMIN_TEST_URL','http://127.0.0.1:4174/')
 assert urlparse(base_url).hostname in ('127.0.0.1','localhost')
@@ -98,7 +99,7 @@ with sync_playwright() as p:
         page.wait_for_timeout(1800)
         os.makedirs('work/factory-screens',exist_ok=True)
         # Factory opens from the actual menu. Dynamic values come from existing animal settings.
-        page.locator('[data-action=factory]').click()
+        click_farm_menu(page,'factory')
         panel=page.locator('#shop-panel[data-mode=factory]')
         expect(panel).to_be_visible()
         expect(panel.locator('.factory-overview-count')).to_contain_text('2 / 3')
@@ -127,7 +128,7 @@ with sync_playwright() as p:
         page.screenshot(path=f'work/factory-screens/factory-empty-{width}.png')
         page.locator('#shop-close').click()
         # Existing rank list API/refresh behavior remains untouched.
-        page.locator('[data-action=leaderboard]').click()
+        click_farm_menu(page,'leaderboard')
         ranks=page.locator('.farm-rank-list')
         expect(ranks.locator('li')).to_have_count(5)
         expect(ranks.locator('li').nth(0)).to_contain_text('999,999')

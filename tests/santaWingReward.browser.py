@@ -4,6 +4,7 @@ Optionally set ADMIN_TEST_CHROMIUM to Chromium executable. Never runs against pr
 """
 import base64,copy,json,os,time,datetime
 from urllib.parse import urlparse
+from farm_menu_test import click_farm_menu, aclick_farm_menu
 from playwright.sync_api import sync_playwright,expect
 base_url=os.environ.get('ADMIN_TEST_URL','http://127.0.0.1:4174/')
 assert urlparse(base_url).hostname in ('127.0.0.1','localhost')
@@ -104,7 +105,7 @@ with sync_playwright() as p:
         else:
             expect(page.locator('.farm-info')).to_contain_text('Wing01',timeout=5000)
             check(saved['harvestInventory']['wing01']==1 and saved['harvestInventory']['santa-hat']==1,'Wing01 & existing hat correct '+mode)
-            page.locator('[data-action=inventory]').click()
+            click_farm_menu(page,'inventory')
             card=page.locator('[data-wing-toggle=wing01]')
             card.wait_for(state='visible');card.click()
             expect(page.locator('[data-wing-toggle=wing01]')).to_have_attribute('aria-pressed','true',timeout=5000)

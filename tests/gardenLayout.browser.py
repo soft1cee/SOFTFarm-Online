@@ -4,6 +4,7 @@ Optionally set ADMIN_TEST_CHROMIUM to Chromium executable. Never runs against pr
 """
 import base64,json,os,time
 from urllib.parse import urlparse
+from farm_menu_test import click_farm_menu, aclick_farm_menu
 from playwright.sync_api import sync_playwright,expect
 base_url=os.environ.get('ADMIN_TEST_URL','http://127.0.0.1:4174/')
 assert urlparse(base_url).hostname in ('127.0.0.1','localhost')
@@ -130,7 +131,7 @@ with sync_playwright() as p:
         else:check(max(alphas)-min(alphas)>.14,'real slow glow changes opacity over cycle')
         check(page.evaluate("window.originalOutlines.every((g,i)=>g===[...window.gardenScene.ownSoilHighlights.values()][i])"),'same graphics instances reused during animation')
         check(sum(path.endswith('/save_game_farm') for _,path,_ in reqs)==save_count,'passive layout and glow never write farm')
-        page.locator('[data-action=account]').click();page.locator('#auth-save').click()
+        click_farm_menu(page,'account');page.locator('#auth-save').click()
         page.wait_for_timeout(1600)
         check(saved['plots']==before,'actual save preserves original logical IDs and every crop metadata field')
         check(saved['gold']==999 and saved['seedInventory']=={'turnip-lv1':4},'metadata-only layout leaves inventory and money unchanged')

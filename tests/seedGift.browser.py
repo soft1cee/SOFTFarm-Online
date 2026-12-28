@@ -1,5 +1,6 @@
 """Two actual game clients, mocked Supabase only. No production access."""
 import asyncio,base64,copy,json,os,time,datetime
+from farm_menu_test import click_farm_menu, aclick_farm_menu
 from playwright.async_api import async_playwright,expect
 from urllib.parse import urlparse,parse_qs
 URL=os.environ.get('ADMIN_TEST_URL','http://127.0.0.1:47315/')
@@ -126,7 +127,7 @@ async def main():
    await page.locator('#start-screen').wait_for(state='hidden',timeout=30000);await page.locator('#farm-load-status').wait_for(state='hidden',timeout=30000)
    return page
   host=await create(HOST,False);guest=await create(GUEST,True)
-  await guest.locator('[data-action=account]').click();await guest.locator('[data-tab=friends]').click()
+  await aclick_farm_menu(guest,'account');await guest.locator('[data-tab=friends]').click()
   await guest.locator('[data-action=visit-friend]').click();await expect(guest.locator('#coop-location')).to_be_visible()
   emit_presence()
   await host.wait_for_timeout(500)
@@ -137,7 +138,7 @@ async def main():
   await host.mouse.click(560,277,button='right');popup=host.locator('#seed-gift-popup');await expect(popup).to_be_visible(timeout=10000)
   await popup.locator('input').fill('3');await popup.get_by_text('ยืนยันส่งคำขอ').click()
   await expect(popup).to_contain_text('ปิดรับของขวัญ');await popup.get_by_text('ปิด',exact=True).click()
-  await guest.locator('[data-action=account]').click();await guest.locator('[data-tab=coop]').click()
+  await aclick_farm_menu(guest,'account');await guest.locator('[data-tab=coop]').click()
   await guest.locator('#seed-gift-toggle').click();await expect(guest.locator('#seed-gift-toggle')).to_have_attribute('aria-checked','true')
   await guest.locator('#account-close').click()
   await host.mouse.click(560,277,button='right');await expect(popup).to_be_visible();await popup.locator('input').fill('3');await popup.get_by_text('ยืนยันส่งคำขอ').click()
@@ -153,7 +154,7 @@ async def main():
   assert states[HOST]['seedInventory']['turnip-lv1']==7 and states[GUEST]['seedInventory']['turnip-lv1']==5
   assert len([x for x in logs if x[0]=='answer'])==2 # lost reply replay
   # Mobile touch long-press actual peer sprite. Host enables receiving.
-  await host.locator('[data-action=account]').click();await host.locator('[data-tab=coop]').click();await host.locator('#seed-gift-toggle').click();await expect(host.locator('#seed-gift-toggle')).to_have_attribute('aria-checked','true');await host.locator('#account-close').click()
+  await aclick_farm_menu(host,'account');await host.locator('[data-tab=coop]').click();await host.locator('#seed-gift-toggle').click();await expect(host.locator('#seed-gift-toggle')).to_have_attribute('aria-checked','true');await host.locator('#account-close').click()
   cdp=await guest.context.new_cdp_session(guest)
   await cdp.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':131,'y':277}]});await guest.wait_for_timeout(650);await cdp.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
   await expect(incoming).to_be_visible();await incoming.locator('input').fill('2');await incoming.get_by_text('ยืนยันส่งคำขอ').click()

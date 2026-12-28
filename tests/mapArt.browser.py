@@ -4,6 +4,7 @@ import asyncio,base64,copy,json,os,time
 from datetime import datetime,timezone
 from pathlib import Path
 from urllib.parse import urlparse
+from farm_menu_test import click_farm_menu, aclick_farm_menu
 from playwright.async_api import async_playwright,expect
 url=os.environ['ADMIN_TEST_URL'];assert urlparse(url).hostname in ('127.0.0.1','localhost')
 me='11111111-1111-4111-8111-111111111111'
@@ -83,10 +84,10 @@ async def run(browser,width,height,spot,kind):
   check(saved['harvestInventory']['fishing-bait']==3 and saved['harvestInventory']['fish-carp']==1,'exact one bait consumed and fish received')
   if width>500 and spot[1]==832:
    await page.keyboard.down('d');await page.wait_for_timeout(2500);await page.keyboard.up('d')
-   await page.locator('[data-action=account]').click();await page.locator('#auth-save').click();await page.wait_for_timeout(800)
+   await aclick_farm_menu(page,'account');await page.locator('#auth-save').click();await page.wait_for_timeout(800)
    check(saved['player']['x']>1380 and abs(saved['player']['y']-832)<2,'real keyboard movement traverses bridge to eastern path')
  else:
-  await page.locator('[data-action=account]').click();await page.locator('#auth-save').click();await page.wait_for_timeout(800)
+  await aclick_farm_menu(page,'account');await page.locator('#auth-save').click();await page.wait_for_timeout(800)
  check([(p['col'],p['row'],p.get('cropId')) for p in saved['plots']]==[(p['col'],p['row'],p.get('cropId')) for p in plots],'both original and western-extension saved plot/crop IDs preserved')
  check(not errors,'no page errors '+str(errors));await page.close()
 async def main():

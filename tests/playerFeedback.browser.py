@@ -1,5 +1,6 @@
 """Player feedback form and admin inbox via real login against mock API."""
 import asyncio,base64,copy,json,os,time
+from farm_menu_test import click_farm_menu, aclick_farm_menu
 from playwright.async_api import async_playwright,expect
 from urllib.parse import urlparse,parse_qs
 url=os.environ.get('ADMIN_TEST_URL','http://127.0.0.1:4201/')
@@ -93,7 +94,7 @@ async def main():
             await page.locator('body.game-ready').wait_for(state='attached',timeout=30000)
             await page.locator('#start-screen').wait_for(state='hidden',timeout=30000)
             await expect(page.locator('#header-level')).to_contain_text('999',timeout=15000)
-            await page.locator('#farm-actions [data-action="account"]').click()
+            await aclick_farm_menu(page,'account')
 
             await page.locator('#player-feedback-open').click()
             dialog=page.locator('#player-feedback-dialog')

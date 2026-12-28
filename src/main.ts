@@ -3,6 +3,8 @@ import { OUTFITS, isDetailedOutfit, isLegacyOutfit, isNewPremiumOutfit, outfitPr
 import { mountSaleSettings, readSales } from './admin/saleSettings';
 import { bindSettingForm } from './admin/settingForm';
 import './style.css';
+import './ui/mobileFarmUi.css';
+import { mountMobileFarmUi } from './ui/mobileFarmUi';
 import { CROPS, type CropId, type CropLevelCatalog } from './simulation/farming';
 import type { AnimalKind, AnimalSettings } from './simulation/management';
 import { setupAdminDashboard, suspendAdminDashboard } from './admin/dashboard';
@@ -10,6 +12,7 @@ import { startOnlinePresence,stopOnlinePresence } from './services/onlinePresenc
 import { stopAdminOnlineActivity } from './admin/onlineActivity';
 import { AdaptiveCheck } from './services/networkPolicy';
 
+mountMobileFarmUi();
 document.querySelectorAll<HTMLElement>('.app-version').forEach(el=>el.textContent='SOFTFARM v'+APP_VERSION);
 
 const authService = import('./services/farmRepository').then(async ({ FarmRepository }) => {

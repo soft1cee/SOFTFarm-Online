@@ -4,6 +4,7 @@ Optionally set ADMIN_TEST_CHROMIUM to Chromium executable. Never runs against pr
 """
 import base64,copy,json,os,time
 from urllib.parse import urlparse
+from farm_menu_test import click_farm_menu, aclick_farm_menu
 from playwright.sync_api import sync_playwright,expect
 base_url=os.environ.get('ADMIN_TEST_URL','http://127.0.0.1:4174/')
 assert urlparse(base_url).hostname in ('127.0.0.1','localhost')
@@ -118,7 +119,7 @@ with sync_playwright() as p:
             check(before==len([x for x in reqs if x[1].endswith('/save_game_farm')]),'conflict stops automatic retries')
             check(saved==snapshot,'stale browser never overwrites new purchase or other saved fields')
         else:
-            page.locator('[data-action=shop]').click();page.locator('[data-shop-tab=animals]').click()
+            click_farm_menu(page,'shop');page.locator('[data-shop-tab=animals]').click()
             unlock=page.locator('[data-unlock-zone=chicken]')
             unlock.wait_for(state='visible')
             check(page.locator('[data-unlock-zone=cow]').is_disabled(),'cow remains locked behind house level 3')
@@ -135,12 +136,12 @@ with sync_playwright() as p:
                 check(not page.locator('[data-unlock-zone=chicken]').count(),'already unlocked pen cannot be bought again')
                 check(len([x for x in reqs if x[1].endswith('/farm_purchase_animal_pen')])==1,'one purchase RPC even when reconciling an ambiguous response')
                 page.locator('#shop-close').click()
-                page.locator('[data-action=account]').click();page.locator('#auth-save').click();page.wait_for_timeout(1200)
+                click_farm_menu(page,'account');page.locator('#auth-save').click();page.wait_for_timeout(1200)
                 check(saved['gold']==55000 and saved['animalZonesUnlocked']['chicken'] and saved['adminRevision']==4,'ordinary save after purchase retains exact gold, entitlement and server revision')
                 check(saved['animalPenPurchasedAt']['chicken']=='2026-12-26T16:00:00Z','server purchase timestamp remains persisted')
                 page.locator('#auth-load').click();page.wait_for_timeout(800)
                 page.locator('#account-close').click()
-                page.locator('[data-action=shop]').click();page.locator('[data-shop-tab=animals]').click()
+                click_farm_menu(page,'shop');page.locator('[data-shop-tab=animals]').click()
                 check(page.locator('[data-buy-animal=chicken]').is_visible(),'reloaded server save still shows purchased pen')
         check(not errors,'no browser errors '+str(errors))
         page.close()

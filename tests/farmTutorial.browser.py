@@ -4,6 +4,7 @@ Optionally set ADMIN_TEST_CHROMIUM to Chromium executable. Never runs against pr
 """
 import base64,copy,json,os,time
 from urllib.parse import urlparse
+from farm_menu_test import click_farm_menu, aclick_farm_menu
 from playwright.sync_api import sync_playwright,expect
 base_url=os.environ.get('ADMIN_TEST_URL','http://127.0.0.1:4174/')
 assert urlparse(base_url).hostname in ('127.0.0.1','localhost')
@@ -122,7 +123,7 @@ with sync_playwright() as p:
             page.keyboard.press('4');tap_plot();step(4)
             page.wait_for_timeout(1500)
             assert saved['seedInventory']['potato-lv1']==5 and saved['harvestInventory']['potato']==1 and not saved['plots'],saved
-            page.locator('[data-action=market]').click()
+            click_farm_menu(page,'market')
             page.locator('[data-sell-product=potato]').click()
             page.locator('.market-quantity button[type=submit]').click()
             page.locator('#shop-close').click();step(5)
@@ -139,7 +140,7 @@ with sync_playwright() as p:
         else:
             expect(tutorial).not_to_be_visible()
             check(saved['gold']==999,'existing player not interrupted')
-        page.locator('[data-action=account]').click()
+        click_farm_menu(page,'account')
         page.locator('#farm-tutorial-open').click()
         expect(tutorial).to_be_visible();step(0)
         page.locator('#farm-tutorial [data-shortcuts]').click()
@@ -149,7 +150,7 @@ with sync_playwright() as p:
         page.locator('#farm-tutorial [data-skip]').click();step(1)
         page.locator('#farm-tutorial [data-hide]').click()
         expect(tutorial).not_to_be_visible()
-        page.locator('[data-action=account]').click()
+        click_farm_menu(page,'account')
         page.locator('#farm-tutorial-open').click();step(1)
         assert saved['gold']==(270 if mode=='new' else 999)
         page.reload();page.locator('#farm-load-status').wait_for(state='hidden',timeout=30000)
