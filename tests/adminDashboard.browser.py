@@ -73,7 +73,7 @@ with sync_playwright() as p:
     check(release.get_attribute('data-version')==version and ('v'+version) in page.locator('.admin-brand small').inner_text(),'dashboard and packaged app version match')
     check(release.locator('button').is_visible(),'new release notice visible')
     release.locator('button').click()
-    check(not release.locator('button').is_visible() and page.evaluate("localStorage.getItem('softfarm.admin.release.seen')")==version,'release acknowledgement local only')
+    check(not release.locator('button').is_visible() and page.evaluate("localStorage.getItem('softfarm.admin.release.seen')")==release.get_attribute('data-release-id'),'release acknowledgement local only')
     check(page.locator('.admin-metrics strong').count()==4,'overview loads four accurate metrics via actual login entry')
     page.locator('#admin-tools form').first.wait_for(state='attached')
     page.wait_for_timeout(400)

@@ -40,7 +40,7 @@ await db.exec(await read('20261226160700_staff_walk_visits.sql'));
 const quota=await read('20261226173000_global_plot_quota.sql');
 await db.exec(quota.slice(0,quota.indexOf('-- Local/solo actions')));
 await db.exec(await read('20261223000200_persistent_coop_rooms.sql'));
-await db.exec(await fs.readFile(process.env.STAFF_COOP_RPC_DDL,'utf8'));
+await db.exec(await fs.readFile(process.env.STAFF_COOP_RPC_DDL??new URL('./fixtures/staffCoopSchema.sql',import.meta.url),'utf8'));
 const sigs=['public.coop_join(uuid)','public.coop_request(uuid,text,integer,integer,text)','public.coop_act(uuid,text,integer,integer,text,text)','public.coop_water_batch(uuid,jsonb,text)','public.coop_harvest_batch(uuid,jsonb,text)'];
 for(const sig of sigs) await db.exec('revoke all on function '+sig+' from public,anon,authenticated;grant execute on function '+sig+' to authenticated,service_role;');
 const base={version:1,resetToken:'r1',gold:500,adminRevision:0,houseLevel:1,seedInventory:{'turnip-lv1':30},harvestInventory:{turnip:0,egg:4},hoeInventory:['stone'],hoeId:'stone',hoeCharges:{stone:25},plots:[]};
@@ -87,10 +87,15 @@ await batch('coop_water_batch',host,intent);await batch('coop_harvest_batch',hos
 const qty=(await farm(staff)).harvestInventory.turnip;assert.equal(qty,2);
 await batch('coop_harvest_batch',host,intent);assert.equal((await farm(staff)).harvestInventory.turnip,qty);
 console.log('PASS staff open-room join, RLS, actual request/till/plant/water/harvest duplicate-safe; normal friend retained, stranger and closed solo denied');
-await db.exec('reset role');await db.query('insert into coop_members(owner_id,member_id) values($1,$2)',[host,solo]);await db.query('delete from coop_members where owner_id=$1 and member_id=$2',[host,staff]);await db.query('insert into coop_members(owner_id,member_id) values($1,$2)',[host,stranger]);
-await as(staff);await assert.rejects(join(host),/Room full/);
-await db.exec('reset role');await db.query('delete from coop_members where owner_id=$1 and member_id=$2',[host,stranger]);
+// Production currently counts 11 ordinary guests for a normal host and
+// intentionally exempts staff; preserve that live capacity rule.
+await db.exec('reset role');
+await db.query('delete from coop_members where owner_id=$1 and member_id=$2',[host,staff]);
+for(let i=0;i<10;i++){const extra='aa000000-0000-4000-8000-'+String(i).padStart(12,'0');await db.query('insert into coop_members(owner_id,member_id) values($1,$2)',[host,extra]);}
+await db.query("insert into friend_requests values($1,$2,'accepted')",[host,stranger]);
+await as(stranger);await assert.rejects(join(host),/Room full/);
 await as(staff);await join(host);
+await db.exec('reset role');await db.query("delete from coop_members where owner_id=$1 and member_id::text like 'aa000000-%'",[host]);
 await db.exec('reset role');await db.query('delete from farm_staff where player_id=$1',[staff]);const beforeRevocation=await rows();
 await as(staff);assert.equal(await farm(host),undefined);await assert.rejects(join(host),/Friends only/);await assert.rejects(act(host,'hoe',5,10),/Action not allowed/);await assert.rejects(request(host),/Friends only/);
 await assert.rejects(batch('coop_water_batch',host,intent),/Action not allowed/);await assert.rejects(batch('coop_harvest_batch',host,intent),/Action not allowed/);

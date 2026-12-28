@@ -55,11 +55,15 @@ export function setupAdminDashboard(repository:FarmRepository):void {
   const release=document.createElement('article');release.className='admin-card admin-release';release.dataset.version=APP_VERSION;
   release.innerHTML='<div><small class="admin-release-label">เวอร์ชันเกมล่าสุด</small><h2></h2><p></p></div><button type="button">รับทราบ</button>';
   release.querySelector('h2')!.textContent='SOFTFarm v'+APP_VERSION;
-  const changes=document.createElement('p');changes.className='admin-release-changes';changes.textContent=APP_VERSION==='1.2.0'?'แฟชั่น 50 แบบ · สวมหลายตำแหน่ง · เปิดกล่องสุ่มแบบป๊อปอัพ · บ้าน 10 ขั้นและขยายแมพด้านบน · ควบคุมการขายบ้าน · Co-op ผู้ดูแลและกริดไอเทม · พิมพ์จำนวนซื้อ · โรงงานแสดงตามคอกที่ปลดล็อก':APP_VERSION==='1.1.1'?'มือถือ: ลากเดิน · แตะทำฟาร์ม · ซูมสองนิ้ว · เมนูยุบได้ · ปุ่มเดินเดิมเลือกเปิดได้':APP_VERSION==='1.1.0'?'ปรับโซนฟาร์ม 5×5 · ดินและฝนใหม่ · Mini Farm ขนาดกะทัดรัด · ป้ายชื่อเจ้าของฟาร์ม · กล่องสุ่มแฟชั่น 20 แบบ':'';if(changes.textContent)release.firstElementChild!.append(changes);
+  const changes=document.createElement('p');changes.className='admin-release-changes';changes.textContent='แฟชั่น 50 แบบ · สวมหลายตำแหน่ง · เปิดกล่องสุ่มแบบป๊อปอัพ · บ้าน 10 ขั้นและขยายแมพด้านบน · ควบคุมการขายบ้าน · Co-op ผู้ดูแลและกริดไอเทม · ค้นหาและเพิ่มเพื่อน · พิมพ์จำนวนซื้อ · โรงงานแสดงตามคอกที่ปลดล็อก';release.firstElementChild!.append(changes);
+  // Keep the requested public version but distinguish this deployment from
+  // prior acknowledgements of the same version.
+  const releaseId=APP_VERSION+'-20261228-complete';
+  release.dataset.releaseId=releaseId;
   const releaseKey='softfarm.admin.release.seen';
-  let seen=false;try{seen=localStorage.getItem(releaseKey)===APP_VERSION;}catch{/* Browser local only. */}
+  let seen=false;try{seen=localStorage.getItem(releaseKey)===releaseId;}catch{/* Browser local only. */}
   const updateRelease=()=>{release.classList.toggle('is-new',!seen);release.querySelector('p')!.textContent=seen?'รับทราบเวอร์ชันนี้แล้ว':'มีเวอร์ชันใหม่ · กรุณาตรวจสอบการเปลี่ยนแปลงของเกม';release.querySelector('button')!.hidden=seen;};
-  release.querySelector('button')!.onclick=()=>{seen=true;try{localStorage.setItem(releaseKey,APP_VERSION);}catch{/* Browser local only. */}updateRelease();};
+  release.querySelector('button')!.onclick=()=>{seen=true;try{localStorage.setItem(releaseKey,releaseId);}catch{/* Browser local only. */}updateRelease();};
   updateRelease();overview.querySelector('.admin-page-heading')!.after(release);
   const players=pages.get('players')!;
   const manager=document.createElement('article');manager.className='admin-player-manager';
