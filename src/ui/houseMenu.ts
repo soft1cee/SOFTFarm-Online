@@ -13,8 +13,12 @@ interface HouseMenuState {
   prices:Record<string,number>;
   saleSettings:Record<string,boolean>;
   tab:HouseTab;
+  previewAdmin?:boolean;
 }
-const MAX_HOUSE_LEVEL=5;
+export const MAX_HOUSE_LEVEL=10;
+export const houseSaleKey=(level:number)=>'house:house-'+level;
+export const housePriceValid=(level:number,price:unknown):price is number=>typeof price==='number'&&Number.isSafeInteger(price)&&price>=(level>=6?1:0);
+export const houseSaleOpen=(level:number,sales:Record<string,boolean>)=>level>=6?sales[houseSaleKey(level)]===true:sales[houseSaleKey(level)]!==false;
 const money=(value:number)=>value.toLocaleString('th-TH');
 const validPrice=(price:unknown):price is number=>typeof price==='number'&&Number.isSafeInteger(price)&&price>=0;
 const houseArt=cottageThumbnail;
@@ -24,7 +28,7 @@ export function houseTierBenefits(level:number,prices:Record<string,number>):Ben
   const previous=level>1?plotCapacity(level-1):0,capacity=plotCapacity(level);
   const rows:Benefit[]=[{title:'พรวนดินและปลูกพืช '+capacity+' ช่อง',
     detail:previous&&capacity>previous?'เพิ่ม '+(capacity-previous)+' ช่องจากระดับก่อนหน้า':'นับรวมฟาร์มตนเองและฟาร์ม Co-op'}];
-  if(level===5)rows[0]={title:'โควตาแปลงยังคง '+capacity+' ช่อง',detail:'ขนาดพื้นที่ปลูกไม่เพิ่มจากระดับ 4'};
+  if(level>=5)rows[0]={title:'โควตาแปลงยังคง '+capacity+' ช่อง',detail:'ขนาดพื้นที่ปลูกไม่เพิ่มจากระดับ 4'};
   const animalLabels={chicken:'คอกไก่',pig:'คอกหมู',cow:'คอกวัว'} as const;
   for(const kind of ['chicken','pig','cow'] as const){
     if(ANIMAL_ZONE_HOUSE_LEVEL[kind]===level)rows.push({title:'ปลดล็อกสิทธิ์ซื้อ'+animalLabels[kind],
@@ -33,7 +37,7 @@ export function houseTierBenefits(level:number,prices:Record<string,number>):Ben
   if(level===2)rows.push({title:'ปลดล็อกการตกปลา',
     detail:'ซื้อเบ็ดไม้และเหยื่อแยกที่ร้านค้า'+(validPrice(prices['wooden-rod'])?' · เบ็ดราคาปกติ '+money(prices['wooden-rod'])+' เหรียญ':'')});
   if(level===3)rows.push({title:'ปลดล็อกสิทธิ์ซื้อที่ขโมยพืช',detail:'ซื้ออุปกรณ์แยกตามชนิดพืชที่ร้านค้า'});
-  if(level===5)rows.push({title:'บ้านระดับสูงสุด',detail:'บ้านมีขนาดใหญ่ที่สุด'});
+  if(level>=5)rows.push({title:'บ้านระดับสูงสุด',detail:'บ้านมีขนาดใหญ่ที่สุด'});
   return rows;
 }
 function renderBenefits(level:number,prices:Record<string,number>):string{
@@ -48,27 +52,33 @@ function tierSummary(level:number):string{
     default:return '';}
 }
 export function houseMenuMarkup(state:HouseMenuState):string{
-  const {level,gold,prices,tab}=state,next=level+1,cap=plotCapacity(level);
-  const milestones=Array.from({length:MAX_HOUSE_LEVEL},(_,i)=>{
+  const {level,gold,prices,tab,saleSettings,previewAdmin=false}=state,next=level+1,cap=plotCapacity(level);
+  // Closed/unpriced future tiers are intentionally absent from ordinary player
+  // views. An already-owned tier remains visible even when later closed.
+  let visibleMax=previewAdmin?MAX_HOUSE_LEVEL:Math.max(level,5);
+  if(!previewAdmin)while(visibleMax<MAX_HOUSE_LEVEL&&houseSaleOpen(visibleMax+1,saleSettings)&&housePriceValid(visibleMax+1,prices['house-'+(visibleMax+1)]))visibleMax++;
+  const milestones=Array.from({length:visibleMax},(_,i)=>{
     const tier=i+1;
     return '<span data-house-milestone="'+tier+'" class="'+(tier===level?'current':tier<level?'complete':'locked')+'" '+(tier===level?'aria-current="step"':'')+'><b>'+tier+'</b></span>';
   }).join('');
-  const upgradePrice=prices['house-'+next],hasUpgrade=level<MAX_HOUSE_LEVEL;
-  const affordable=validPrice(upgradePrice)&&gold>=upgradePrice;
-  const costText=validPrice(upgradePrice)?money(upgradePrice)+' เหรียญ':'ยังไม่ได้ตั้งราคา';
-  const upgradeStatus=!validPrice(upgradePrice)?'ยังไม่สามารถอัปเกรดได้':affordable?'พร้อมอัปเกรด':'ขาดอีก '+money(upgradePrice-gold)+' เหรียญ';
-  const nextPanel=hasUpgrade?'<section class="house-next"><div class="house-section-head"><div><small class="house-eyebrow">ขั้นต่อไป</small><h3>บ้านระดับ '+next+'</h3></div>'+houseArt(next)+'</div>'
+  const upgradePrice=prices['house-'+next],hasUpgrade=level<MAX_HOUSE_LEVEL,hasPreview=next<=visibleMax;
+  const saleOpen=houseSaleOpen(next,saleSettings),canBuy=(saleOpen||previewAdmin)&&housePriceValid(next,upgradePrice)&&gold>=upgradePrice;
+  const costText=housePriceValid(next,upgradePrice)?money(upgradePrice)+' เหรียญ':'ยังไม่ได้กำหนดราคา';
+  const upgradeStatus=!housePriceValid(next,upgradePrice)?'รอกำหนดราคา':!saleOpen&&!previewAdmin?'ยังไม่เปิดขาย':gold<upgradePrice?'ขาดอีก '+money(upgradePrice-gold)+' เหรียญ':!saleOpen?'ทดสอบ Admin':'พร้อมอัปเกรด';
+  const nextPanel=hasUpgrade&&hasPreview?'<section class="house-next"><div class="house-section-head"><div><small class="house-eyebrow">ขั้นถัดไป</small><h3>บ้านระดับ '+next+'</h3></div>'+houseArt(next)+'</div>'
     +'<div class="house-capacity"><span>แปลงปัจจุบัน <b>'+cap+'</b></span><span aria-hidden="true">→</span><span>หลังอัปเกรด <b>'+plotCapacity(next)+'</b></span></div>'
-    +'<div class="house-cost"><div><small>ค่าอัปเกรด</small><b>'+costText+'</b></div><span class="house-badge '+(affordable?'available':'unavailable')+'">'+upgradeStatus+'</span></div>'
+    +'<div class="house-cost"><div><small>ราคาอัปเกรด</small><b>'+costText+'</b></div><span class="house-badge '+(canBuy?'available':'unavailable')+'">'+upgradeStatus+'</span></div>'
     +renderBenefits(next,prices)
-    +'<button id="upgrade-house" type="button" '+(!affordable?'disabled':'')+'>อัปเกรดเป็นระดับ '+next+'</button><p class="house-note">การปลดล็อกสิทธิ์ซื้อสัตว์ คอก และอุปกรณ์ ไม่ได้มอบสินค้าให้ฟรี</p></section>'
-    :'<section class="house-next house-max"><div class="house-section-head"><div><small>สำเร็จแล้ว</small><h3>บ้านระดับสูงสุด</h3></div>'+houseArt(level)+'</div>'+renderBenefits(level,prices)+'</section>';
-  const roadmap='<section class="house-roadmap"><div class="house-section-head"><div><small class="house-eyebrow">เส้นทางการพัฒนา</small><h3>บ้านทั้ง 5 ระดับ</h3></div></div><ol>'+Array.from({length:MAX_HOUSE_LEVEL},(_,i)=>{
+    +'<button id="upgrade-house" type="button" '+(!canBuy?'disabled':'')+'>อัปเกรดเป็นระดับ '+next+'</button><p class="house-note">อัปเกรดบ้านแบบถาวร โดยไม่เปลี่ยนแปลงสิ่งของหรือข้อมูลฟาร์มเดิม</p></section>'
+    :hasUpgrade?'<section class="house-next"><div class="house-section-head"><div><small class="house-eyebrow">ขั้นถัดไป</small><h3>ยังไม่เปิดให้อัปเกรด</h3></div></div><p>รอประกาศเปิดบ้านระดับถัดไป</p></section>'
+    :'<section class="house-next house-max"><div class="house-section-head"><div><small>ระดับสูงสุด</small><h3>บ้านระดับสูงสุดแล้ว</h3></div>'+houseArt(level)+'</div>'+renderBenefits(level,prices)+'</section>';
+  const roadmap='<section class="house-roadmap"><div class="house-section-head"><div><small class="house-eyebrow">เส้นทางอัปเกรด</small><h3>บ้านทั้ง '+visibleMax+' ระดับ</h3></div></div><ol>'+Array.from({length:visibleMax},(_,i)=>{
     const tier=i+1,p=prices['house-'+tier],status=tier===level?'current':tier<level?'complete':'locked';
-    const priceCaption=tier===1?'บ้านเริ่มต้น':validPrice(p)?money(p)+' เหรียญ':'ไม่ทราบราคา';
-    return '<li class="house-tier '+status+'" data-house-tier="'+tier+'"><span class="house-tier-number">'+tier+'</span><div><b>ระดับ '+tier+' · '+plotCapacity(tier)+' ช่อง</b><small>'+tierSummary(tier)+'</small><small>'+priceCaption+'</small></div><span class="house-badge '+status+'">'+(tier===level?'ปัจจุบัน':tier<level?'ผ่านแล้ว':tier===next?'ถัดไป':'ยังไม่ถึง')+'</span></li>';
+    const closed=tier>level&&!houseSaleOpen(tier,saleSettings);
+    const priceCaption=tier===1?'บ้านเริ่มต้น':housePriceValid(tier,p)?money(p)+' เหรียญ':'รอกำหนดราคา';
+    return '<li class="house-tier '+status+'" data-house-tier="'+tier+'"><span class="house-tier-number">'+tier+'</span><div><b>ระดับ '+tier+' · '+plotCapacity(tier)+' ช่อง</b><small>'+ (tier>=6?'อัปเกรดรูปลักษณ์บ้าน':tierSummary(tier))+'</small><small>'+priceCaption+'</small></div><span class="house-badge '+status+'">'+(tier===level?'ปัจจุบัน':tier<level?'ผ่านแล้ว':closed?'ปิดขาย':tier===next?'ถัดไป':'ยังไม่ถึง')+'</span></li>';
   }).join('')+'</ol></section>';
-  return '<div class="house-menu"><div class="house-overview">'+houseArt(level)+'<div class="house-overview-main"><small class="house-eyebrow">บ้านของฉัน</small><h3>บ้านระดับ <strong data-house-current="'+level+'">'+level+'</strong> <span>/ '+MAX_HOUSE_LEVEL+'</span></h3><div class="house-milestones" aria-label="ความคืบหน้าบ้าน">'+milestones+'</div><p>พรวนและปลูกได้ <b>'+cap+' ช่อง</b> รวมทุกฟาร์ม</p></div><div class="house-wallet"><small>เหรียญของคุณ</small><strong>🪙 '+money(gold)+'</strong></div></div>'
+  return '<div class="house-menu"><div class="house-overview">'+houseArt(level)+'<div class="house-overview-main"><small class="house-eyebrow">บ้านของคุณ</small><h3>บ้านระดับ <strong data-house-current="'+level+'">'+level+'</strong> <span>/ '+visibleMax+'</span></h3><div class="house-milestones" aria-label="เส้นทางอัปเกรดบ้าน">'+milestones+'</div><p>แปลงปลูกสูงสุด <b>'+cap+' ช่อง</b> รวมทุกฟาร์ม</p></div><div class="house-wallet"><small>เหรียญของคุณ</small><strong>🪙 '+money(gold)+'</strong></div></div>'
     +'<nav class="house-tabs" aria-label="เมนูบ้าน"><button type="button" data-house-tab="upgrade" aria-pressed="'+(tab==='upgrade')+'">อัปเกรดบ้าน</button><button type="button" data-house-tab="characters" aria-pressed="'+(tab==='characters')+'">ตัวละคร</button></nav><p id="house-result" role="status" aria-live="polite"></p>'
     +(tab==='upgrade'?'<div class="house-upgrade-layout">'+nextPanel+roadmap+'</div>':wardrobeMarkup(state))+'</div>';
 }

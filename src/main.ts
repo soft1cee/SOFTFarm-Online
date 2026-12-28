@@ -291,12 +291,17 @@ function renderUpgradeAdmin(prices:Record<string,number>,repository:import('./se
   fashionForm.append(fashionTitle,fashionField,fashionSave);bindSettingForm(fashionForm,async()=>{await repository.updateUpgradePrice('fashion-gacha',Number(fashionInput.value));fashionForm.dataset.priceConfigured='true';const sale=fashionForm.querySelector<HTMLInputElement>('input[type=checkbox]');if(sale)sale.disabled=false;});
   fashionHost.append(fashionNote,fashionForm);
 
-  for(const [key,label] of [['house-2','บ้านระดับ 2'],['house-3','บ้านระดับ 3'],['house-4','บ้านระดับ 4'],['house-5','บ้านระดับ 5'],...Object.entries(OUTFITS).filter(([id])=>!isLegacyOutfit(id)).map(([id,name])=>['character-'+id,name]),...CROPS.map(c=>['crop-thief-'+c.id,'ที่ขโมย'+c.name]),['fish-carp','ปลาตะเพียน'],['fish-snakehead','ปลาช่อน'],['fish-tilapia','ปลาทับทิม'],['wooden-rod','เบ็ดตกปลาไม้'],['fishing-bait','เหยื่อตกปลา']]){
+  for(const [key,label] of [['house-2','บ้านระดับ 2'],['house-3','บ้านระดับ 3'],['house-4','บ้านระดับ 4'],['house-5','บ้านระดับ 5'],...Array.from({length:5},(_,i)=>['house-'+(i+6),'บ้านระดับ '+(i+6)]),...Object.entries(OUTFITS).filter(([id])=>!isLegacyOutfit(id)).map(([id,name])=>['character-'+id,name]),...CROPS.map(c=>['crop-thief-'+c.id,'ที่ขโมย'+c.name]),['fish-carp','ปลาตะเพียน'],['fish-snakehead','ปลาช่อน'],['fish-tilapia','ปลาทับทิม'],['wooden-rod','เบ็ดตกปลาไม้'],['fishing-bait','เหยื่อตกปลา']]){
     const form=document.createElement('form');form.className='admin-crop-row';
     const title=document.createElement('strong');title.textContent=label!;
     const field=document.createElement('label');field.textContent='ราคา';
     const input=document.createElement('input');input.type='number';input.min='0';input.step='1';input.required=true;input.value=String(prices[key!]??0);field.append(input);
     const button=document.createElement('button');button.type='submit';button.textContent='บันทึก';
+    const newHouse=/^house-(6|7|8|9|10)$/.test(key!);
+    if(key!.startsWith('house-')){
+      form.dataset.sale='house:'+key;
+      if(newHouse){input.min='1';input.max='2147483647';const configured=Number.isSafeInteger(prices[key!])&&prices[key!]>0;form.dataset.priceConfigured=String(configured);input.value=configured?String(prices[key!]):'';input.placeholder='ยังไม่ได้กำหนดราคา';}
+    }
     const fishingGear=key==='wooden-rod'||key==='fishing-bait';
     if(fishingGear)form.dataset.sale='gear:'+key;
     if(key!.startsWith('fish-'))form.dataset.sale='product:'+key;
@@ -311,7 +316,7 @@ function renderUpgradeAdmin(prices:Record<string,number>,repository:import('./se
       if(id.startsWith('owner-'))form.dataset.sale='character:'+id;
       else { title.append(' · ฟรี'); const tile=document.createElement('div');tile.className='admin-free-character';tile.append(title);wardrobe.append(tile);continue; }
     }
-    form.append(title,field,button);bindSettingForm(form,()=>repository.updateUpgradePrice(key!,Number(input.value)));
+    form.append(title,field,button);bindSettingForm(form,async()=>{await repository.updateUpgradePrice(key!,Number(input.value));if(newHouse){form.dataset.priceConfigured='true';const sale=form.querySelector<HTMLInputElement>('input[type=checkbox]');if(sale)sale.disabled=false;}});
     (fishingGear?document.querySelector<HTMLElement>('#admin-fishing-gear')!:key!.startsWith('fish-')?document.querySelector<HTMLElement>('#admin-fish-prices')!:key!.startsWith('crop-thief-')?document.querySelector<HTMLElement>('#admin-thief-prices')!:key!.startsWith('character-')?wardrobe:host).append(form);
   }
 

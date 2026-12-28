@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import {POND,pondBanks,pondShoreDistance,pondSpan,pondWater} from './pondGeometry';
-import { MAP_HEIGHT as H, MAP_WIDTH as W } from './topDown';
+import { MAP_HEIGHT as H, MAP_WIDTH as W, MAP_NORTH_DECOR } from './topDown';
 
 export function seeded(seed:number){
   return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
@@ -120,6 +120,26 @@ export function paintTerrain(scene:Phaser.Scene,road:(x:number,y:number)=>boolea
   texture.refresh();return key;
 }
 
+// Draw a cached continuation of the meadow above the original map origin.
+// The old y=0 ground and all playable geometry stay exactly as before.
+export function paintNorthernMeadow(scene:Phaser.Scene){
+  const key='north-meadow-v1';if(scene.textures.exists(key))return key;
+  const t=scene.textures.createCanvas(key,W,MAP_NORTH_DECOR)!,c=t.context,rand=seeded(3317);
+  for(let y=0;y<MAP_NORTH_DECOR;y+=4)for(let x=0;x<W;x+=4){
+    const wy=y-MAP_NORTH_DECOR,wave=Math.sin(x/137-wy/98)+Math.sin(x/83+wy/171)+Math.sin((x+wy)/48)*.35;
+    const edge=Math.min(x,W-x,y,MAP_NORTH_DECOR-y);
+    const idx=Math.max(0,Math.min(5,Math.floor(2.4+wave*.95+rand()*.8-(edge<100?1.6*(1-edge/100):0))));
+    box(c,x,y,4,4,grass[idx]!);if(rand()<.18)box(c,x+Math.floor(rand()*3),y+1,2,1,idx<2?'#a4ba74':'#678e50');
+  }
+  for(let i=0;i<3200;i++){
+    const x=rand()*W,y=rand()*MAP_NORTH_DECOR,wy=y-MAP_NORTH_DECOR;
+    if(Math.sin(x/45+wy/70)+Math.sin(x/131-wy/84)+rand()<.75)continue;
+    leaf(c,x,y,rand()<.17?2:1,'#4a814c','#b4c77b');
+    if(rand()<.17)flower(c,x,y,['#efc775','#e9a2ae','#f1ebba','#afaedc'][Math.floor(rand()*4)]!);
+  }
+  t.refresh();return key;
+}
+
 // Sculpted canopy lobes. Every tree reuses one of a handful of baked textures.
 export function treeArt(scene:Phaser.Scene,x:number,y:number,fruit:boolean){
   const variant=Math.abs(x*7+y*13)%7,key='meadow-tree-v3-'+variant+'-'+fruit;
@@ -151,7 +171,7 @@ export function treeArt(scene:Phaser.Scene,x:number,y:number,fruit:boolean){
     }
     tex.refresh();
   }
-  scene.add.image(x,y+18,key).setOrigin(.5,82/94).setScale(1.44+variant*.085).setDepth(y+18);
+  scene.add.image(x,y+18,key).setOrigin(.5,82/94).setScale(1.44+variant*.085).setDepth(Math.max(0,y+18));
 }
 export function shrubArt(scene:Phaser.Scene,x:number,y:number){
   const variant=Math.abs(Math.floor(x+y))%3,key='hedge-v3-'+variant;

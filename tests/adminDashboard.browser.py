@@ -34,7 +34,7 @@ def handler(route):
     elif path=='/rest/v1/farm_upgrade_settings':
         if method=='GET':body=[row for row in prices if row['key']!='character-owner-catroyal']
         elif method=='POST':
-            body=json.loads(req.post_data);assert (body['key'],body['price']) in [('character-owner-catroyal',23456),('fashion-gacha',321)]
+            body=json.loads(req.post_data);assert (body['key'],body['price']) in [('character-owner-catroyal',23456),('fashion-gacha',321),('house-6',12345)]
         else:body=None
     elif path=='/rest/v1/rpc/admin_adjust_player_gold':body=550
     elif path in ['/rest/v1/crop_level_settings','/rest/v1/animal_settings','/rest/v1/hoe_settings','/rest/v1/item_sale_settings']:body=[] if method=='GET' else None
@@ -122,8 +122,21 @@ with sync_playwright() as p:
             page.locator('#admin-crop-search').fill('')
             page.screenshot(path='/tmp/admin-crops-desktop.png')
         elif name in ['tools','animals','fishing','houses','characters']:
-            counts={'tools':8,'animals':3,'fishing':5,'houses':4,'characters':6}
+            counts={'tools':8,'animals':3,'fishing':5,'houses':9,'characters':6}
             check(page.locator('.admin-page:not([hidden]) form.admin-crop-row').count()==counts[name],name+' settings count and grouping')
+            if name=='houses':
+                for level in range(6,11):
+                    row=page.locator('#admin-upgrades [data-sale="house:house-'+str(level)+'"]')
+                    check(row.locator('input[type=number]').input_value()=='' and row.locator('input[type=checkbox]').is_disabled() and not row.locator('input[type=checkbox]').is_checked(),'new house Lv'+str(level)+' unpriced/closed')
+                row=page.locator('#admin-upgrades [data-sale="house:house-6"]')
+                price=row.locator('input[type=number]');sale=row.locator('input[type=checkbox]')
+                price.fill('12345');row.locator('button[type=submit]').click();row.get_by_text('บันทึกแล้ว',exact=True).wait_for()
+                check(not sale.is_checked() and sale.is_enabled(),'house price saved without opening sale')
+                sale.check();row.locator('.admin-sale-controls').get_by_text('บันทึกแล้ว',exact=True).wait_for()
+                sale.uncheck();row.locator('.admin-sale-controls').get_by_text('บันทึกแล้ว',exact=True).wait_for()
+                check(any(m=='POST' and path.endswith('farm_upgrade_settings') and 'house-6' in (payload or '') for m,path,payload in reqs),'house price configured explicitly')
+                toggles=[json.loads(payload) for m,path,payload in reqs if m=='POST' and path.endswith('item_sale_settings') and 'house:house-6' in (payload or '')]
+                check([x['enabled'] for x in toggles]==[True,False],'house sale toggled independently')
             if name=='characters':
                 assert page.locator('#admin-wardrobe [data-sale="character:owner-monk"]').count()==0
                 premium=page.locator('#admin-wardrobe [data-sale="character:owner-catroyal"]')

@@ -18,8 +18,9 @@ const cache=new Map<string,readonly CottageMark[]>();
 export const cottageSpan=(level:number)=>(3+Math.max(1,Math.min(5,Math.trunc(level)))*2)*32;
 
 export function cottageArtwork(w:number,level:number):readonly CottageMark[]{
-  const l=Math.max(1,Math.min(5,Math.trunc(level))),key=w+':'+l;
+  const l=Math.max(1,Math.min(10,Math.trunc(level))),key=w+':'+l;
   const existing=cache.get(key);if(existing)return existing;
+  if(l>5){const art=estateArtwork(w,l);cache.set(key,art);return art;}
   const marks:CottageMark[]=[],p=palette[l-1]!,[roofDark,roofMid,roofLight,roofBright,roofEdge]=p.roof;
   const box=(x:number,y:number,width:number,height:number,color:number,alpha=1)=>{
     if(width>0&&height>0)marks.push({kind:'rect',x:Math.round(x),y:Math.round(y),w:Math.round(width),h:Math.round(height),color,alpha});
@@ -217,9 +218,248 @@ export function cottageArtwork(w:number,level:number):readonly CottageMark[]{
   return marks;
 }
 
+/** Premium estates share the final cottage footprint. Architectural silhouettes,
+ * not world positions, distinguish the later levels. All strokes remain cached. */
+function estateArtwork(w:number,l:number):readonly CottageMark[]{
+  const a:CottageMark[]=[],mid=Math.round(w/2);
+  const p=[
+    {dark:0x594331,main:0xa96b42,light:0xd49b5d,wall:0xe7c89c,shade:0xbb956c,trim:0xf1d8a5},
+    {dark:0x315050,main:0x588b80,light:0x98b99b,wall:0xe9d7ab,shade:0xb4aa86,trim:0xf5e1b5},
+    {dark:0x45383a,main:0x995d50,light:0xcd9872,wall:0xf2d4a3,shade:0xb38e6e,trim:0xf7dfa9},
+    {dark:0x354557,main:0x617b96,light:0xa4bacb,wall:0xe4ded1,shade:0xa9a7a0,trim:0xf9edcd},
+    {dark:0x524551,main:0x89677a,light:0xd8b2a7,wall:0xf7e4c3,shade:0xc2a88e,trim:0xf7d58d},
+  ][l-6]!;
+  const b=(x:number,y:number,w:number,h:number,color:number,alpha=1)=>{if(w>0&&h>0)a.push({kind:'rect',x:Math.round(x),y:Math.round(y),w:Math.round(w),h:Math.round(h),color,alpha})};
+  const e=(x:number,y:number,w:number,h:number,color:number,alpha=1)=>a.push({kind:'ellipse',x,y,w,h,color,alpha});
+  e(mid,124,w+12,23,0x274132,.24);e(mid,124,w-8,13,0x253b30,.35);
+  const stone=(x:number,y:number,wide:number,h:number,color=p.wall)=>{b(x,y,wide,h,ink);b(x+3,y+3,wide-6,h-6,color);for(let row=0;row<h-7;row+=10)for(let i=0;i<wide-8;i+=23){let dx=i+(row%20?8:0);if(dx+5<wide-7){b(x+4+dx,y+5+row,Math.min(15,wide-8-dx),1,p.shade,.6);b(x+4+dx,y+4+row,Math.min(12,wide-8-dx),1,p.trim,.6)}}};
+  const beam=(x:number,y:number,wide:number,h:number)=>{b(x,y,wide,h,ink);b(x+1,y+1,wide-2,h-2,wood);b(x+2,y+1,2,h-2,woodLight)};
+  const cornice=(x:number,y:number,wide:number)=>{b(x,y,wide,6,ink);b(x+2,y+1,wide-4,2,p.trim);b(x+4,y+4,wide-8,2,p.shade)};
+  function tiles(cx:number,peak:number,eave:number,half:number,topHalf=0,hip=true){
+    const rows=Math.ceil((eave-peak)/6);
+    for(let r=0;r<rows;r++){const y=peak+r*6,h=Math.min(6,eave-y),hw=Math.round(topHalf+(half-topHalf)*(r+1)/rows);
+      const x=cx-hw,wide=hw*2;b(x,y,wide,h,p.dark);
+      for(let j=1-(r%2)*7;j<wide-2;j+=14){const s=Math.max(1,j),n=Math.min(wide-2,j+13)-s;if(n<=0)continue;
+        b(x+s,y+1,n,h-2,(j+r)%3===0?p.light:p.main);if(n>4)b(x+s+1,y+1,n-3,1,p.light,.75)}
+      if(hip){b(x,y,2,h,p.light);b(x+wide-2,y,2,h,p.dark)}
+    }
+    b(cx-half-2,eave-2,half*2+4,6,ink);b(cx-half,eave-1,half*2,2,p.light);
+  }
+  const window=(cx:number,y:number,wide=28,h=29,arch=false,flowers=false)=>{
+    const x=cx-Math.round(wide/2),dy=arch?5:0;
+    b(x+3,y,wide-6,h,ink);b(x,y+dy,wide,h-dy,ink);
+    b(x+3,y+dy+2,wide-6,h-dy-5,p.trim);b(x+5,y+dy+4,wide-10,h-dy-8,glassDark);b(x+5,y+dy+4,wide-10,Math.max(4,h/3),glass);b(x+6,y+dy+5,wide-12,2,glassLight);
+    b(cx-1,y+dy+2,3,h-dy-5,woodDark);b(x+3,y+Math.round(h*.56),wide-6,3,woodDark);
+    cornice(x-3,y+h-1,wide+6);
+    if(flowers){b(x-1,y+h+4,wide+2,5,woodDark);b(x+1,y+h+4,wide-2,3,woodLight);for(let k=3;k<wide-2;k+=5){b(x+k,y+h+1,4,4,0x436c49);b(x+k+1,y+h-1,3,3,k%3?0xdc847b:0xf6ce7b)}}
+  }
+  const facade=(cx:number,wide:number,top:number,bottom:number)=>{const x=cx-wide/2;stone(x,top,wide,bottom-top);cornice(x-1,top,wide+2);beam(x+3,top+6,6,bottom-top-10);beam(x+wide-9,top+6,6,bottom-top-10)};
+  const gable=(cx:number,half:number,peak:number,eave:number,bottom:number,ornate=false)=>{
+    facade(cx,half*2-10,eave-7,bottom);
+    tiles(cx,peak,eave,half,4);
+    const h=Math.min(28,bottom-eave-10);
+    if(h>12){window(cx,eave+6,ornate?32:26,h,ornate);if(ornate){beam(cx-half+10,eave+4,4,bottom-eave-10);beam(cx+half-14,eave+4,4,bottom-eave-10)}}
+  }
+  stone(6,109,w-12,15,0xb79e82);cornice(8,120,w-16);
+  // Broad interconnected rear gable roof and front wall.
+  facade(mid,w-16,28,118);tiles(mid,l===10?-77:-68,44,mid-2,mid-45);
+  for(const x of [32,w-32,128,w-128])window(x,61,27,34,l>=8,true);
+  // Layered stonework and outward-facing bays provide depth even at game scale.
+  const pillar=(x:number,y:number,h:number,width=10)=>{
+    b(x-2,y,width+4,5,ink);b(x,y+1,width,3,p.trim);b(x,y+5,width,h-10,ink);
+    b(x+2,y+5,width-4,h-10,p.wall);b(x+2,y+6,2,h-12,p.trim);b(x+width-3,y+6,2,h-12,p.shade);
+    b(x-2,y+h-5,width+4,5,ink);b(x,y+h-4,width,2,p.trim);
+  };
+  const rail=(cx:number,y:number,width:number)=>{
+    const x=cx-width/2;b(x,y,width,5,ink);b(x+2,y+1,width-4,2,p.trim);
+    for(let k=5;k<width-5;k+=9){b(x+k,y+5,4,12,ink);b(x+k+1,y+5,2,10,p.trim)}
+    b(x,y+16,width,6,ink);b(x+2,y+17,width-4,2,p.trim);b(x+4,y+20,width-8,2,p.shade);
+    for(let k=11;k<width-11;k+=23)b(x+k,y+22,5,5,woodDark);
+  };
+  const shutters=(cx:number,y:number,wide:number,h:number)=>{
+    for(const x of [cx-wide/2-7,cx+wide/2]){b(x,y+5,7,h-7,ink);b(x+1,y+6,5,h-9,p.main);
+      for(let k=9;k<h-3;k+=5)b(x+1,y+k,5,1,p.dark)}
+  };
+  const bay=(cx:number,top:number,bottom:number,wide:number)=>{
+    const left=cx-wide/2;facade(cx,wide,top,bottom);
+    // Faceted side wall taper and sill give the bay a projecting silhouette.
+    b(left+3,top+6,9,bottom-top-12,p.shade);b(left+wide-12,top+6,9,bottom-top-12,p.shade);
+    for(const x of [left+9,left+wide-15])pillar(x,top+4,bottom-top-8,6);
+    window(cx,top+10,wide-33,bottom-top-25,true);
+    cornice(left-3,bottom-3,wide+6);
+  };
+  const finial=(cx:number,y:number)=>{
+    b(cx-3,y,6,4,p.dark);b(cx-5,y+4,10,3,ink);b(cx-3,y+4,6,2,p.trim);
+    b(cx-1,y+7,2,5,p.trim);
+  };
+  // Level 6: grand hunting lodge; four articulated dormers, a broad timber
+  // balcony and glazed bays distinguish this from the smaller Lv5 cottage.
+  if(l===6){
+    gable(mid,78,-107,-39,45,true);
+    for(const x of [61,w-61]){gable(x,53,-88,-25,43,true);bay(x,-12,47,70)}
+    for(const cx of [mid-38,mid+38]){window(cx,-24,26,34,true);shutters(cx,-24,26,34)}
+    window(mid,-23,24,34,true);rail(mid,11,138);
+    for(const cx of [63,w-63]){bay(cx,58,112,72)}
+    for(const x of [112,w-121])pillar(x,55,61);
+    cornice(13,49,w-26);
+  }
+  // Level 7: garden estate, two large cross wings under tiered mansard roofs,
+  // central conservatory and side galleries with pale masonry supports.
+  if(l===7){
+    for(const cx of [91,w-91]){
+      facade(cx,124,-52,116);
+      tiles(cx,-112,-75,42,10);tiles(cx,-75,-32,69,39);
+      cornice(cx-64,-27,128);
+      for(const x of [cx-33,cx+33]){window(x,-17,29,46,true);shutters(x,-17,29,46)}
+      rail(cx,20,107);bay(cx,59,114,84);
+      for(const x of [cx-54,cx+45])pillar(x,54,63);
+    }
+    facade(mid,100,-38,116);tiles(mid,-74,-30,58,22);
+    for(const x of [mid-25,mid,mid+25])window(x,-15,21,44,true);
+    cornice(mid-51,35,102);rail(mid,30,97);
+  }
+  // Level 8: elaborate asymmetrical Tudor hall and octagonal oriel tower,
+  // high stepped roofs and a strongly modeled projecting two-storey bay.
+  if(l===8){
+    facade(105,164,-42,118);tiles(105,-112,-40,87,3);
+    for(const x of [42,168])pillar(x,-33,142);
+    for(const x of [68,142])beam(x,-30,5,84);
+    for(let i=0;i<10;i++){b(50+i*5,-23+i*4,5,4,wood);b(157-i*5,-23+i*4,5,4,wood)}
+    bay(105,-12,45,74);rail(105,24,117);
+    for(const x of [65,145])window(x,60,28,38,true,true);
+    facade(w-88,126,-51,119);tiles(w-88,-108,-75,37,3);tiles(w-88,-75,-45,69,36);
+    bay(w-88,-34,47,87);cornice(w-133,48,90);bay(w-88,58,114,86);
+    for(const x of [w-145,w-41])pillar(x,54,63);
+    gable(mid+17,38,-78,-33,27,true);rail(mid+17,12,65);
+  }
+  // Level 9: stone château with tall towers, peaked tiled spires, elaborate
+  // balconies and a broad central portico. Baselines remain fixed.
+  if(l===9){
+    for(const cx of [62,w-62]){
+      facade(cx,95,-49,117);tiles(cx,-112,-72,29,2);tiles(cx,-72,-47,51,29);
+      cornice(cx-48,-43,96);
+      for(const x of [cx-44,cx+34])pillar(x,-36,151);
+      window(cx,-30,33,36,true);rail(cx,-1,74);
+      bay(cx,32,91,76);window(cx,89,38,22,true);
+    }
+    facade(mid,180,-29,117);tiles(mid,-102,-72,49,4);tiles(mid,-72,-28,95,47);
+    for(const cx of [mid-48,mid,mid+48])window(cx,-16,36,42,true);
+    rail(mid,25,171);
+    for(const x of [mid-79,mid-55,mid+45,mid+69])pillar(x,53,63,12);
+  }
+  // Level 10: royal clock manor; gilded cornices, broad raised central hall,
+  // two lantern towers with dome-like caps and deep triple-arched galleries.
+  if(l===10){
+    for(const cx of [57,w-57]){
+      facade(cx,91,-46,117);tiles(cx,-106,-85,27,12);tiles(cx,-85,-47,50,27);finial(cx,-112);
+      cornice(cx-46,-43,92);
+      for(const x of [cx-43,cx+33])pillar(x,-35,151);
+      window(cx,-32,38,41,true);rail(cx,4,75);
+      bay(cx,34,91,75);window(cx,87,37,24,true);cornice(cx-46,52,92);
+    }
+    facade(mid,218,-31,117);tiles(mid,-87,-63,87,75);tiles(mid,-63,-29,113,87);
+    facade(mid,120,-116,118);tiles(mid,-152,-114,64,7);
+    finial(mid,-158);
+    cornice(mid-61,-108,122);
+    e(mid,-87,37,37,ink);e(mid,-87,31,31,p.trim);e(mid,-87,25,25,0xffe9be);
+    for(const [x,y] of [[0,-10],[10,0],[0,10],[-10,0]])b(mid+x-1,-88+y,2,2,woodDark);
+    b(mid-1,-99,2,14,woodDark);b(mid,-88,9,2,woodDark);b(mid-2,-89,4,4,woodDark);
+    for(const x of [mid-43,mid+43])pillar(x,-106,91,10);
+    cornice(mid-63,-25,126);
+    for(const cx of [mid-32,mid,mid+32])window(cx,-17,25,42,true);
+    for(const cx of [111,w-111]){
+      gable(cx,30,-74,-39,12,true);bay(cx,13,68,48);
+      for(const x of [cx-20,cx+10])pillar(x,74,44);
+    }
+    rail(mid,30,176);cornice(mid-108,50,216);
+    for(const x of [mid-88,mid-66,mid+55,mid+77])pillar(x,56,61,12);
+  }
+  // Entrance shared groundline; columns, double door and visible steps.
+  const half=l>=9?53:l===8?48:44;
+  b(mid-25,74,50,44,ink);b(mid-21,76,42,40,woodDark);b(mid-19,78,18,37,0xa16d49);b(mid+1,78,18,37,0xa16d49);
+  for(const x of [mid-11,mid+10]){b(x-5,82,10,16,ink);b(x-3,84,6,12,glass);b(x-2,85,4,2,glassLight)}
+  b(mid-5,102,3,3,p.trim);b(mid+3,102,3,3,p.trim);
+  tiles(mid,l>=9?47:50,72,half,half-16);
+  pillar(mid-half+5,74,43,l>=9?12:9);pillar(mid+half-16,74,43,l>=9?12:9);
+  if(l>=9){cornice(mid-half,74,half*2);for(const x of [mid-35,mid+35]){b(x-3,82,6,11,ink);b(x-2,84,4,6,0xe7bd73)}}
+  for(let r=0;r<3;r++){let wide=half*2-10+r*8;b(mid-wide/2,119+r*4,wide,5,ink);b(mid-wide/2+2,119+r*4,wide-4,3,p.shade);b(mid-wide/2+3,119+r*4,wide-6,1,p.trim)}
+  // Expand premium estates north without moving their foundation or changing
+  // the footprint. Insert real story bands above the ground floor: existing
+  // roof geometry is translated upward (never stretched), while masonry,
+  // cornices, oriels and additional storeys fill the newly available height.
+  const extension=[28,52,80,108,140][l-6]!;
+  const seam=52,storyTop=seam-extension;
+  for(const m of a){
+    if(m.kind==='ellipse'&&m.y<seam){m.y-=extension;}
+    if(m.kind==='rect'&&m.y<seam){
+      const end=m.y+m.h;
+      m.y-=extension;
+      if(end>seam)m.h+=extension;
+    }
+  }
+  // A narrow recessed strip gives the extended floor a strong continuous
+  // roof-bearing wall, while projecting towers and bays articulate its depth.
+  const courses=l<=7?1:l===8?2:l===9?2:3;
+  const edge=l<=7?16:l===8?14:12;
+  for(let row=0;row<courses;row++){
+    const y=storyTop+Math.floor(extension*row/courses),bottom=storyTop+Math.floor(extension*(row+1)/courses),h=bottom-y;
+    stone(edge,y,w-edge*2,h,p.wall);
+    cornice(edge-1,y,w-edge*2+2);
+    const wingWidth=l===6?96:l===7?124:l===8?145:90;
+    const wingCenters=l===8?[102,w-87]:[Math.round(wingWidth/2+20),w-Math.round(wingWidth/2+20)];
+    for(const cx of wingCenters){
+      const left=cx-wingWidth/2;stone(left,y+2,wingWidth,h-2,p.wall);
+      b(left+3,y+6,7,Math.max(1,h-9),p.shade);
+      b(left+wingWidth-10,y+6,7,Math.max(1,h-9),p.shade);
+      pillar(left+5,y+4,h-4,8);pillar(left+wingWidth-13,y+4,h-4,8);
+      if(l===7||l===8){
+        for(const x of [cx-25,cx+25])window(x,y+8,26,h-16,true);
+      }else window(cx,y+8,l>=9?42:34,h-16,l>=7);
+      cornice(left-1,bottom-4,wingWidth+2);
+    }
+    // Central loggia uses tall arched panes and columns with occasional
+    // ornamental balconies, instead of duplicating generic square windows.
+    const centralHalf=l===6?85:l===7?53:l===8?45:l===9?85:101;
+    stone(mid-centralHalf,y+2,centralHalf*2,h-2,p.wall);
+    const count=l===7||l===8?2:l>=9?3:3;
+    const spacing=Math.floor(centralHalf*2/count);
+    for(let i=0;i<count;i++){
+      const x=Math.round(mid-centralHalf+spacing*(i+.5));
+      window(x,y+7,Math.min(38,spacing-10),h-(l>=8?23:15),l>=7);
+      if(l>=9&&i<count-1)pillar(x+Math.floor(spacing/2)-4,y+5,h-7,8);
+    }
+    pillar(mid-centralHalf+4,y+4,h-4,l>=9?10:7);
+    pillar(mid+centralHalf-(l>=9?14:11),y+4,h-4,l>=9?10:7);
+    if(l>=8)rail(mid,bottom-19,centralHalf*2-16);
+    else cornice(mid-centralHalf-1,bottom-4,centralHalf*2+2);
+  }
+  if(l===8){
+    // Tudor half timber band extends downward into the new story.
+    for(const x of [27,174])beam(x,storyTop+7,5,extension-15);
+    for(let j=0;j<16;j+=4){b(35+j,storyTop+8+j,5,4,wood);b(169-j,storyTop+8+j,5,4,wood)}
+  }
+  if(l===10){
+    // A genuinely double-height central ballroom replaces repetitive floors:
+    // large glowing arched panes, raised pillars and a single deep balcony.
+    const y=storyTop+5,bt=seam-2;
+    stone(mid-78,y,156,bt-y,p.wall);
+    cornice(mid-80,y,160);
+    for(const x of [mid-49,mid,mid+49]){
+      window(x,y+13,37,63,true);
+      b(x-12,y+25,24,4,p.trim);b(x-10,y+30,20,2,glassLight);
+      e(x,y+9,13,9,p.trim);
+      window(x,y+84,28,31,true);
+    }
+    for(const x of [mid-74,mid-25,mid+17,mid+62])pillar(x,y+7,71,12);
+    rail(mid,y+67,152);
+    cornice(mid-80,bt-4,160);
+  }
+  return a;
+}
+
 const previews=new Map<number,string>();
 export function cottageThumbnail(level:number):string{
-  const l=Math.max(1,Math.min(5,Math.trunc(level)));
+  const l=Math.max(1,Math.min(10,Math.trunc(level)));
   const known=previews.get(l);if(known)return known;
   const marks=cottageArtwork(cottageSpan(l),l),w=cottageSpan(l);
   const top=Math.min(...marks.map(m=>m.kind==='rect'?m.y:m.y-m.h/2))-4;

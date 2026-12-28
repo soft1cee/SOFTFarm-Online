@@ -102,7 +102,7 @@ async def run(browser,width,height,kind):
     async def open_house():
         if await page.locator('#shop-panel').is_visible():await page.locator('#shop-close').click()
         click=page.touchscreen.tap if width<500 else page.mouse.click
-        await click(width/2,160)
+        await click(width/2,height/2-104)
         await expect(page.locator('#shop-panel[data-mode=house]')).to_be_visible(timeout=10000)
         await expect(page.locator('.house-overview')).to_be_visible(timeout=10000)
     # Fix the game's artificial time to noon without freezing timers or input.

@@ -25,7 +25,7 @@ for(let level=1;level<=5;level++){
   console.log('PASS: level',level,'span',w,'roof top',top,'world top',top+128,'marks',marks.length);
 }
 const farm=await fs.readFile(new URL('../src/scenes/FarmScene.ts',import.meta.url),'utf8');
-assert(farm.includes('const span=(3+level*2)*32,x=816-span/2,y=128;'));
+assert(farm.includes('const span=cottageSpan(level),x=816-span/2,y=128;'));
 assert(farm.includes('this.houseBlocker={x,y:y+12,width:span,height:116};'));
 assert(farm.includes('this.add.rectangle(0,-4,span,132,0,0).setOrigin(0)'));
 assert(farm.includes('new Phaser.Geom.Rectangle(this.houseBlocker.x,this.houseBlocker.y-16,this.houseBlocker.width,132)'));

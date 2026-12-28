@@ -1,7 +1,7 @@
 import type Phaser from 'phaser';
 import {POND,pondWater} from './pondGeometry';
 import {rainAge,raining} from '../simulation/rain';
-import {MAP_HEIGHT as H, MAP_WIDTH as W,type Point} from './topDown';
+import {MAP_HEIGHT as H, MAP_WIDTH as W,MAP_VISUAL_TOP,MAP_VISUAL_HEIGHT,type Point} from './topDown';
 
 const unit=(x:number)=>Math.max(0,Math.min(1,x));
 export function farmNature(scene:Phaser.Scene,trees:Point[]){
@@ -75,7 +75,7 @@ export function farmNature(scene:Phaser.Scene,trees:Point[]){
         .fillStyle(0xc8dfdf,.30*damp).fillRect(x-17,y-3,21*damp,2).fillRect(x+11,y+3,14*damp,2);
     }
     if(wet){
-      sky.fillStyle(0x294a63,.12*wet).fillRect(0,0,W,H);
+      sky.fillStyle(0x294a63,.12*wet).fillRect(0,MAP_VISUAL_TOP,W,MAP_VISUAL_HEIGHT);
       const wind=.78+.24*Math.sin(t*.8);
       const count=Math.min(drops.length,Math.ceil(view.width*view.height/5400));
       for(let i=0;i<count;i++){
@@ -93,10 +93,10 @@ export function farmNature(scene:Phaser.Scene,trees:Point[]){
       }
     }
     if(clear){
-      sky.fillStyle(0xffdf84,.095*clear).fillRect(0,0,W,H);
+      sky.fillStyle(0xffdf84,.095*clear).fillRect(0,MAP_VISUAL_TOP,W,MAP_VISUAL_HEIGHT);
       for(let i=0;i<20;i++){
         const x=i*172+30*Math.sin(i+t*.25);
-        sky.fillStyle(0xfff5bd,clear*(i%2?.045:.105)).fillTriangle(x,0,x+110,0,x-620,H);
+        sky.fillStyle(0xfff5bd,clear*(i%2?.045:.105)).fillTriangle(x,MAP_VISUAL_TOP,x+110,MAP_VISUAL_TOP,x-620,H);
       }
     }
   };

@@ -37,15 +37,15 @@ async def run(browser,width,height):
         elif path=='/rest/v1/item_sale_settings':body=[{'item_id':'character:owner-moonfox','enabled':False},{'item_id':'character:owner-mushroom','enabled':True},{'item_id':'character:owner-starlight','enabled':True}]
         elif path=='/rest/v1/farm_characters':body={'selected':selected,'unlocked':list(unlocked)}
         elif path=='/rest/v1/rpc/save_game_farm':saved=json.loads(req.post_data)['state']
-        elif path=='/rest/v1/rpc/farm_purchase_upgrade':
-            args=json.loads(req.post_data);upgrades.append(args);assert args['kind']=='house',args
+        elif path=='/rest/v1/rpc/farm_purchase_house':
+            args=json.loads(req.post_data);upgrades.append(args);assert args['p_level']==saved['houseLevel']+1 and args['p_revision']==saved.get('adminRevision',0),args
             await asyncio.sleep(.35)
             if fail_upgrade:
                 fail_upgrade=False;status=400;body={'code':'P0001','message':'อัปเกรดไม่สำเร็จ (ทดสอบ)'}
             else:
                 next_level=saved['houseLevel']+1;cost=prices['house-'+str(next_level)]
                 assert saved['gold']>=cost
-                saved['houseLevel']=next_level;saved['gold']-=cost;saved['saveSource']='upgrade';body=copy.deepcopy(saved)
+                assert args['p_unit_price']==cost; saved['houseLevel']=next_level;saved['gold']-=cost;saved['adminRevision']+=1;saved['saveSource']='house-upgrade';body=copy.deepcopy(saved)
                 if lost_upgrade:
                     lost_upgrade=False;status=503;body={'code':'08006','message':'Reply lost after commit'}
         elif path=='/rest/v1/rpc/farm_choose_character':
@@ -94,7 +94,7 @@ async def run(browser,width,height):
     async def open_house():
         if await page.locator('#shop-panel').is_visible():await page.locator('#shop-close').click()
         click=page.touchscreen.tap if width<500 else page.mouse.click
-        await click(width/2,160)
+        await click(width/2,height/2-104)
         await expect(page.locator('#shop-panel[data-mode=house]')).to_be_visible(timeout=10000)
         await expect(page.locator('.house-overview')).to_be_visible(timeout=10000)
     await page.goto(url);await ready()
@@ -191,13 +191,20 @@ async def run(browser,width,height):
         await page.reload();await ready(False);await open_house()
         await expect(current).to_have_text('3');await expect(page.locator('.house-wallet')).to_contain_text('5,000')
         check(await popup.count()==0,'fresh server load reconciles committed level and wallet without duplicate popup')
-    # Simulate another authenticated saved state solely in mock; level 5 is cap.
+    # Simulate another authenticated saved state solely in mock; new tiers are closed.
     await page.locator('#shop-close').click();saved['houseLevel']=5
     await page.reload();await ready(False);await open_house()
     await expect(current).to_have_text('5')
+    await expect(page.locator('.house-next')).to_contain_text('ยังไม่เปิดให้อัปเกรด')
+    await expect(page.locator('.house-overview')).to_contain_text('36 ช่อง')
+    check(await upgrade.count()==0 and await popup.count()==0,'closed new tier hides upgrade and has no false celebration')
+    check(await page.locator('[data-house-tier="6"]').count()==0,'closed future tier is absent from roadmap')
+    await page.locator('#shop-close').click();saved['houseLevel']=10
+    await page.reload();await ready(False);await open_house()
+    await expect(current).to_have_text('10')
     await expect(page.locator('.house-next')).to_contain_text('บ้านระดับสูงสุด')
-    await expect(page.locator('.house-next')).to_contain_text('36 ช่อง')
-    check(await upgrade.count()==0 and await popup.count()==0,'max-level UI correctly has no upgrade or false celebration')
+    check(await page.locator('.house-overview .house-art').evaluate('(img)=>img.complete&&img.naturalWidth>0'),'owned level 10 renders even though new tiers closed')
+
     check(saved['seedInventory']['turnip-lv1']==4 and not saved['plots'] and not saved['animals'],'original resources and saved world unchanged')
     check(not errors,'no browser errors '+str(errors))
     print(f'PASS {width}x{height}: house UI, exact tier benefits, server-confirmed popup and wardrobe',flush=True)

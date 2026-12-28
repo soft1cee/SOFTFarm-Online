@@ -1,6 +1,6 @@
 import {pens} from './valley';
 import Phaser from 'phaser';
-import { MAP_HEIGHT as H, MAP_WIDTH as W } from './topDown';
+import { MAP_HEIGHT as H, MAP_WIDTH as W, MAP_VISUAL_TOP, MAP_VISUAL_HEIGHT } from './topDown';
 
 import {paintTerrain,treeArt} from './meadowArt';
 
@@ -11,7 +11,7 @@ export const oak=treeArt;
 
 export function daylight(scene:Phaser.Scene,house:()=>Phaser.GameObjects.Container|undefined){
   const clock=document.querySelector<HTMLElement>('#farm-time')!;
-  const veil=scene.add.rectangle(0,0,W,H,0x142449).setOrigin(0).setDepth(H+200);
+  const veil=scene.add.rectangle(0,MAP_VISUAL_TOP,W,MAP_VISUAL_HEIGHT,0x142449).setOrigin(0).setDepth(H+200);
   if(!scene.textures.exists('warm-light')){
     const t=scene.textures.createCanvas('warm-light',128,128)!,c=t.getContext();
     const glow=c.createRadialGradient(64,64,0,64,64,64);
@@ -47,7 +47,7 @@ export function daylight(scene:Phaser.Scene,house:()=>Phaser.GameObjects.Contain
   });
   const rays=scene.add.graphics().setDepth(H+202).setBlendMode(Phaser.BlendModes.ADD);
   for(let x=-900;x<W;x+=410)for(const w of [22,96,180]){
-    rays.fillStyle(0xffdf88,.035).fillPoints([{x,y:0},{x:x+w,y:0},{x:x+w+850,y:H},{x:x+850,y:H}],true);
+    rays.fillStyle(0xffdf88,.035).fillPoints([{x,y:MAP_VISUAL_TOP},{x:x+w,y:MAP_VISUAL_TOP},{x:x+w+850,y:H},{x:x+850,y:H}],true);
   }
   let last=-1,lastHouseX=-1;
   return (now:number)=>{

@@ -21,7 +21,7 @@ import { OUTFITS, isDetailedOutfit, isLegacyOutfit, isNewPremiumOutfit, outfitFr
 import '../ui/staffMenu.css';
 import {mountStaffItemGrid} from '../ui/staffItemGrid';
 import { factoryMenuMarkup } from '../ui/factoryMenu';
-import { houseMenuMarkup, houseCelebrationMarkup, type HouseTab } from '../ui/houseMenu';
+import { houseMenuMarkup, houseCelebrationMarkup, housePriceValid, houseSaleOpen, type HouseTab } from '../ui/houseMenu';
 const FISHING_ART=new Set(['wooden-rod','fishing-bait','fish-carp','fish-snakehead','fish-tilapia','shop-coupon']);
 const FISHING_ITEMS:Record<string,string>={'wooden-rod':'เบ็ดตกปลาไม้','fishing-bait':'เหยื่อตกปลา','fish-carp':'ปลาตะเพียน','fish-snakehead':'ปลาช่อน','fish-tilapia':'ปลาทับทิม','shop-coupon':'บัตรส่วนลด 10%','chicken-feed':'อาหารไก่','pig-feed':'อาหารหมู','cow-feed':'อาหารวัว'};
 type ObservedPlayer={id:string;name:string;online:boolean;x:number|null;y:number|null;gold?:number;outfit?:string;plots?:FarmSnapshot['plots'];items?:Record<string,number>;seeds?:Record<string,number>;hoes?:Record<string,number>};
@@ -38,7 +38,7 @@ import { readSales } from '../admin/saleSettings';
 import { landscape, oak, daylight } from '../world/landscape';
 import { shrubArt,tilledArt } from '../world/meadowArt';
 import Phaser from 'phaser';
-import { MAP_COLUMNS, MAP_HEIGHT, MAP_ROWS, MAP_WIDTH, TILE_SIZE, tileToWorld, worldToTile } from '../world/topDown';
+import { MAP_COLUMNS, MAP_HEIGHT, MAP_ROWS, MAP_WIDTH, MAP_VISUAL_TOP, MAP_VISUAL_HEIGHT, TILE_SIZE, tileToWorld, worldToTile } from '../world/topDown';
 import { move, type Rect } from '../simulation/movement';
 import { bindBulkQuantity } from '../ui/bulkQuantity';
 import { CanvasTouchGestures, type TouchPoint } from '../simulation/canvasTouchGestures';
@@ -61,7 +61,8 @@ type QueuedCrop={x:number;y:number;tool:Tool;seed:string;animalId?:number;feed?:
 import {fishingSpot,pondCastTarget} from '../world/pondGeometry';
 import {pens as ANIMAL_PENS,isGardenTile,isVisualGardenTile,GARDEN_FENCE_SEGMENTS,plotAddress,plotPoint,road,cottage,lake} from '../world/valley';
 import {penBarnArtwork,penFenceArtwork,penGateArtwork,penTroughArtwork,PEN_BARN_W,PEN_BARN_H,PEN_BARN_PAD_X,PEN_BARN_PAD_TOP} from '../world/penArt';
-import type {CottageMark} from '../world/houseArt';
+import {paintNorthernMeadow} from '../world/meadowArt';
+import {cottageSpan,type CottageMark} from '../world/houseArt';
 
 export class FarmScene extends Phaser.Scene {
   private santaDrawRound=-1;
@@ -229,6 +230,8 @@ export class FarmScene extends Phaser.Scene {
   private peerLabels=new Map<string,Phaser.GameObjects.Text>();
   private coopActBusy=false;
   private houseLevel=1;
+  private housePurchaseInFlight=false;
+  private houseMenuRender?:()=>void;
   private equippedFashion:EquippedFashion={...EMPTY_FASHION};
   private selfFashionLayers:RenderedFashion={};
   private readonly makeFashionGraphics=()=>this.add.graphics();
@@ -436,6 +439,7 @@ export class FarmScene extends Phaser.Scene {
         if(error)return;
         const wasStaff=this.staff;this.staff=data===true;
         if(wasStaff!==this.staff&&this.activePanel==='gacha'&&!this.gachaBusy)this.openFashionGacha();
+        if(wasStaff!==this.staff)this.houseMenuRender?.();
         if(this.staff&&!wasStaff){this.clearWalkPeers();if(this.activePanel==='inventory'&&this.canSelfGrant())this.openPanel('inventory');}
         if(!this.staff){
           this.staffHidden=false;
@@ -510,7 +514,7 @@ export class FarmScene extends Phaser.Scene {
     return tileToWorld(25,9);
   }
   private applyStaffWalkState(state:NonNullable<StaffWalkResult['state']>):void{
-    const level=Math.max(1,Math.min(5,Math.trunc(state.houseLevel??1)));
+    const level=Math.max(1,Math.min(10,Math.trunc(state.houseLevel??1)));
     if(level!==this.guestHouseLevel){this.guestHouseLevel=level;this.drawHouse();}
     this.applySharedPlots(state.plots??[]);
   }
@@ -1042,7 +1046,7 @@ export class FarmScene extends Phaser.Scene {
       document.removeEventListener('focusout',onFocusOut,true);
     });
     this.bindTouchControls();this.bindCanvasGestures();
-    this.cameras.main.setBounds(0,0,MAP_WIDTH,MAP_HEIGHT);
+    this.cameras.main.setBounds(0,MAP_VISUAL_TOP,MAP_WIDTH,MAP_VISUAL_HEIGHT);
     this.resizeCamera(this.scale.gameSize);
     this.cameras.main.startFollow(this.player,true,.08,.08);
     this.scale.on('resize',this.resizeCamera,this);
@@ -1168,11 +1172,11 @@ export class FarmScene extends Phaser.Scene {
 
   private resizeCamera(size:Phaser.Structs.Size):void {
     this.canvasGestures?.cancel();this.resumeMobileFollow();
-    const camera=this.cameras.main,minimum=Math.max(size.width/MAP_WIDTH,size.height/MAP_HEIGHT);
+    const camera=this.cameras.main,minimum=Math.max(size.width/MAP_WIDTH,size.height/MAP_VISUAL_HEIGHT);
     camera.setZoom(Phaser.Math.Clamp(camera.zoom||minimum,minimum,1.8));
-    camera.centerOn(Phaser.Math.Clamp(camera.midPoint.x,0,MAP_WIDTH),Phaser.Math.Clamp(camera.midPoint.y,0,MAP_HEIGHT));
+    camera.centerOn(Phaser.Math.Clamp(camera.midPoint.x,0,MAP_WIDTH),Phaser.Math.Clamp(camera.midPoint.y,MAP_VISUAL_TOP,MAP_HEIGHT));
   }
-  private minimumZoom():number{return Math.max(this.scale.gameSize.width/MAP_WIDTH,this.scale.gameSize.height/MAP_HEIGHT);}
+  private minimumZoom():number{return Math.max(this.scale.gameSize.width/MAP_WIDTH,this.scale.gameSize.height/MAP_VISUAL_HEIGHT);}
 
   private bindTouchControls():void{
     this.touchAbort?.abort();
@@ -1365,6 +1369,7 @@ export class FarmScene extends Phaser.Scene {
       if(this.activePanel==='shop'&&(catalogChanged||updated.has('sales')||(updated.has('upgrade')&&this.shopTab==='tools')))
         this.openPanel('shop',this.shopTab);
       if(this.activePanel==='gacha'&&(updated.has('upgrade')||updated.has('sales')))this.openPanel('gacha');
+      if(updated.has('upgrade')||updated.has('sales'))this.houseMenuRender?.();
       if(this.activePanel==='market'&&(catalogChanged||updated.has('sales')))this.openPanel('market');
       if(this.activePanel==='factory'&&catalogChanged)this.openPanel('factory');
     });
@@ -1569,7 +1574,7 @@ export class FarmScene extends Phaser.Scene {
   }
   private applyGuestSnapshot(snapshot:FarmSnapshot):void{
     if(!this.ownSnapshot||this.plotRevisionOf(snapshot.plotRevision)<this.mapRevision)return;
-    const level=Math.max(1,Math.min(5,Math.trunc(snapshot.houseLevel??1)));
+    const level=Math.max(1,Math.min(10,Math.trunc(snapshot.houseLevel??1)));
     if(level!==this.guestHouseLevel){this.guestHouseLevel=level;this.drawHouse();}
     this.applySharedPlots(snapshot.plots,this.plotRevisionOf(snapshot.plotRevision));
   }
@@ -1886,7 +1891,7 @@ export class FarmScene extends Phaser.Scene {
     this.seedGiftRevision=snapshot.seedGiftRevision??0;
     this.bulkPurchaseRevision=snapshot.bulkPurchaseRevision??0;
     snapshot=normalizeFarmSnapshot(snapshot,tileToWorld(25,9));
-    const level=Math.max(1,Math.min(5,Math.trunc(snapshot.houseLevel??1)));if(level!==this.houseLevel){this.houseLevel=level;this.drawHouse();}
+    const level=Math.max(1,Math.min(10,Math.trunc(snapshot.houseLevel??1)));if(level!==this.houseLevel){this.houseLevel=level;this.drawHouse();}
     if(snapshot.version!==1||!Number.isFinite(snapshot.gold)||!Number.isFinite(snapshot.level)||!Number.isFinite(snapshot.exp)||!Number.isInteger(snapshot.seeds)||!Number.isInteger(snapshot.turnips)||!Array.isArray(snapshot.plots)||!snapshot.player||!Number.isFinite(snapshot.player.x)||!Number.isFinite(snapshot.player.y)||!Array.isArray(snapshot.animals)||!Array.isArray(snapshot.queue))throw new Error('Farm save data is invalid.');
     this.management.gold=Math.max(0,snapshot.gold);this.management.level=Math.max(1,snapshot.level);this.management.exp=Math.max(0,snapshot.exp);this.management.animalZonesUnlocked=this.penFlags(snapshot);this.management.animals.splice(0,this.management.animals.length,...snapshot.animals.filter(a=>['chicken','pig','cow'].includes(a.kind)&&Number.isFinite(a.id)));this.management.queue.splice(0,this.management.queue.length,...snapshot.queue.filter(o=>['bread','chicken-feed','pig-feed','cow-feed'].includes(o.item)&&Number.isFinite(o.startedAt)&&Number.isFinite(o.durationMs)));this.farm.inventory.seeds={...(snapshot.seedInventory??{'turnip-lv1':Math.max(0,snapshot.seeds)})};const harvest={...(snapshot.harvestInventory??{'turnip':Math.max(0,snapshot.turnips)})};for(const crop of CROPS)for(let level=1;level<=5;level++){const legacyId=`${crop.id}-lv${level}`;if(harvest[legacyId]){harvest[crop.id]=(harvest[crop.id]??0)+Math.max(0,harvest[legacyId]!);delete harvest[legacyId];}}this.farm.inventory.harvest=harvest;this.equippedFashion=normalizeFashion(snapshot.equippedFashion,snapshot.equippedWing,snapshot.santaHatEquipped===true,snapshot.wingEquipped===true,snapshot.fashionCatalogVersion===2||Object.hasOwn(snapshot,'equippedFashion'),id=>this.farm.productCount(id)>0);if(snapshot.selectedSeedId&&SEEDS.some(seed=>seed.id===snapshot.selectedSeedId))this.farm.selectedSeedId=snapshot.selectedSeedId;if(snapshot.selectedFeedKind&&['chicken','pig','cow'].includes(snapshot.selectedFeedKind))this.selectedFeedKind=snapshot.selectedFeedKind;if(snapshot.activeTool&&['hoe','seed','water','harvest','feed','steal','fish'].includes(snapshot.activeTool))this.farm.activeTool=snapshot.activeTool;
     const hoeId=snapshot.hoeId&&snapshot.hoeId in HOES?snapshot.hoeId:'stone';
@@ -2005,33 +2010,38 @@ export class FarmScene extends Phaser.Scene {
     const status=document.createElement('p');status.className='panel-feedback';status.setAttribute('role','status');status.textContent=message;
     content.prepend(status);
   }
-  private async purchaseUpgrade(kind:'house'|'crop-thief',crop:import('../simulation/farming').CropId='turnip'):Promise<boolean>{
+  private async purchaseUpgrade(kind:'house'|'crop-thief',crop:import('../simulation/farming').CropId='turnip',quotedPrice?:number):Promise<boolean>{
     if(this.coopActBusy)return false;
     await this.flushAutoSave();
     if(this.saveDirty||this.coopActBusy){this.farm.message='กำลังบันทึกฟาร์ม กรุณาลองใหม่';return false;}
     this.coopActBusy=true;
     try{
-      const expectedLevel=this.houseLevel+1;
-      const state=kind==='house'?await this.repository.purchaseUpgrade('house'):await this.repository.purchaseThief(crop);
+      const expectedLevel=this.houseLevel+1,reset=this.resetToken;
+      if(kind==='house')this.housePurchaseInFlight=true;
+      const state=kind==='house'?await this.repository.purchaseHouse(expectedLevel,quotedPrice!,this.adminRevision,reset):await this.repository.purchaseThief(crop);
       if(!Number.isFinite(state.gold)||(kind==='house'&&state.houseLevel!==expectedLevel)){
         if(kind==='house')this.requireFreshFarmState('ยังยืนยันผลอัปเกรดไม่ได้ กรุณาโหลดเกมใหม่ก่อนซื้อซ้ำ');
         throw new Error('ยังไม่ได้รับผลยืนยันจากเซิร์ฟเวอร์');
       }
-      this.management.gold=state.gold;
-      for(const c of CROPS)this.farm.inventory.harvest['crop-thief-'+c.id]=state.harvestInventory?.['crop-thief-'+c.id]??0;
-      const level=state.houseLevel??1;if(level!==this.houseLevel){this.houseLevel=level;this.drawHouse();}
+      if(kind==='house'){
+        if(state.resetToken!==this.resetToken||(state.adminRevision??0)<this.adminRevision){this.requireFreshFarmState('ข้อมูลฟาร์มเปลี่ยนแล้ว กรุณาโหลดใหม่');return false;}
+        this.restore({...state,player:{...this.position}});
+      }else{
+        this.management.gold=state.gold;
+        for(const c of CROPS)this.farm.inventory.harvest['crop-thief-'+c.id]=state.harvestInventory?.['crop-thief-'+c.id]??0;
+      }
       this.farm.message=kind==='house'?'อัปเกรดบ้านแล้ว':'ซื้อที่ขโมยพืชแล้ว';
       this.refreshHud();
       return true;
     }catch(error){
       const code=String((error as {code?:string})?.code??'');
-      // The house RPC does not take an idempotency key. If the connection
-      // drops after commit, retrying with an old level could buy another tier.
+      // A lost response requires reconciliation; the new target-level RPC
+      // also refuses a stale target, so no subsequent tier can be charged.
       if(kind==='house'&&this.farmReady&&!/^(P0001|42501|22[0-9A-Z]{3}|PGRST20[0-9])$/.test(code))
         this.requireFreshFarmState('ยังยืนยันผลอัปเกรดไม่ได้ กรุณาโหลดเกมใหม่ก่อนซื้อซ้ำ');
       this.farm.message=String((error as {message?:string})?.message??error);this.refreshHud();return false;
     }
-    finally{this.coopActBusy=false;if(this.saveDirty)this.scheduleAutoSave();}
+    finally{this.housePurchaseInFlight=false;this.coopActBusy=false;if(this.saveDirty)this.scheduleAutoSave();}
   }
   private async purchaseAnimalPen(kind:AnimalKind):Promise<void>{
     if(this.penPurchaseBusy||this.coopActBusy||this.coopGuest||this.staffVisit||this.observingId||!this.farmReady)return;
@@ -2208,7 +2218,7 @@ export class FarmScene extends Phaser.Scene {
         if(!current())return;
         const prices=this.upgradePriceCatalog;
         const model={level:this.houseLevel,gold:this.management.gold,outfit:this.outfit,unlocked:this.unlockedOutfits,
-          prices,saleSettings:this.saleSettings,tab};
+          prices,saleSettings:this.saleSettings,tab,previewAdmin:this.canTestFashionGacha()};
         content.innerHTML=houseMenuMarkup(model);
         if(message){const status=content.querySelector<HTMLElement>('#house-result')!;status.textContent=message;status.classList.add('panel-feedback');}
         for(const button of content.querySelectorAll<HTMLButtonElement>('[data-house-tab]'))button.onclick=()=>{
@@ -2227,9 +2237,9 @@ export class FarmScene extends Phaser.Scene {
         if(upgrade)upgrade.onclick=async()=>{
           const level=this.houseLevel,key='house-'+(level+1),price=prices[key];
           if(level!==model.level||this.upgradePriceCatalog[key]!==price){render('ราคาอัปเกรดหรือระดับบ้านเปลี่ยนแล้ว กรุณาตรวจสอบอีกครั้ง');return;}
-          if(!Number.isSafeInteger(price)||price<0||this.management.gold<price||!lock(upgrade))return;
+          if(!housePriceValid(level+1,price)||(!this.canTestFashionGacha()&&!houseSaleOpen(level+1,this.saleSettings))||this.management.gold<price||!lock(upgrade))return;
           let success=false;
-          try{success=await this.purchaseUpgrade('house');}
+          try{success=await this.purchaseUpgrade('house','turnip',price);}
           finally{this.housePanelBusy=false;}
           const confirmed=success&&this.houseLevel===level+1;
           render(this.farm.message,confirmed?this.houseLevel:undefined);
@@ -2277,6 +2287,7 @@ export class FarmScene extends Phaser.Scene {
           close.focus();
         }
       };
+      this.houseMenuRender=()=>{if(current()&&!this.housePanelBusy&&!content.querySelector('.house-celebration-backdrop'))render();};
       render();content.scrollTop=0;
     }catch(error){if(current()){
       content.textContent='โหลดข้อมูลบ้านไม่สำเร็จ';
@@ -3297,6 +3308,11 @@ export class FarmScene extends Phaser.Scene {
 
   private applyAdminUpdate(snapshot:FarmSnapshot):boolean{
     const revision=snapshot.adminRevision??0;
+    if(snapshot.saveSource==='house-upgrade'){
+      if(revision<=this.adminRevision||this.housePurchaseInFlight)return true;
+      if(this.saveDirty||this.savePromise||this.coopActBusy||this.coopGuest||this.staffVisit||this.observingId){this.requireFreshFarmState();return true;}
+      this.restore({...snapshot,player:{...this.position}});this.houseMenuRender?.();return true;
+    }
     const giftRevision=snapshot.seedGiftRevision??0;
     if(giftRevision<this.seedGiftRevision)return true;
     if(giftRevision>this.seedGiftRevision){if(!this.reconcileSeedGift(snapshot))this.requireFreshFarmState('ข้อมูลส่งเมล็ดบนเซิร์ฟเวอร์เปลี่ยนแล้ว กรุณาโหลดเกมใหม่');return true;}
@@ -3620,11 +3636,13 @@ export class FarmScene extends Phaser.Scene {
   }
   private drawGround():void{
     const key=landscape(this,road,isVisualGardenTile);
+    this.add.image(0,MAP_VISUAL_TOP,paintNorthernMeadow(this)).setOrigin(0).setDepth(-1);
     this.add.image(0,0,key).setOrigin(0).setDepth(-1);
   }
 
   private drawDecor():void{
     this.blockers.push(...lake(this));
+    for(let x=18;x<MAP_WIDTH;x+=76)oak(this,x,MAP_VISUAL_TOP+28+Math.round(9*Math.sin(x)),false);
     for(let x=0;x<MAP_WIDTH;x+=53){oak(this,x,38+Math.round(14*Math.sin(x)),false);oak(this,x+22,MAP_HEIGHT+32,false);}
     // Group trees around the meadows and leave the farm lanes unobstructed.
     for(const [cx,cy,r] of [[5,5,3],[14,5,3],[38,5,3],[70,7,5],[3,18,1],[3,33,1],[8,40,3],[51,19,3],[69,35,5],[76,23,2]]){
@@ -3644,11 +3662,11 @@ export class FarmScene extends Phaser.Scene {
     this.houseView?.destroy();
     if(this.houseBlocker){const i=this.blockers.indexOf(this.houseBlocker);if(i>=0)this.blockers.splice(i,1);}
     const level=(this.coopGuest||this.staffVisit)?this.guestHouseLevel:this.houseLevel;
-    const span=(3+level*2)*32,x=816-span/2,y=128;
+    const span=cottageSpan(level),x=816-span/2,y=128;
     this.houseView=this.add.container(x,y).setDepth(y+128);
     // Bake once per level. The texture has transparent padding for the taller
     // roof; placement, render depth, interaction rectangle and collider are fixed.
-    const key='farm-cottage-art-v2-'+level,padX=8,padTop=120;
+    const key='farm-cottage-art-v2-'+level,padX=8,padTop=level<=5?120:320;
     if(!this.textures.exists(key)){
       const art=this.make.graphics({x:0,y:0},false);
       cottage(art,span,level,padX,padTop);

@@ -65,14 +65,14 @@ export class FarmRepository {
   }
   async updateUpgradePrice(key:string,price:number):Promise<void>{
     if(!Number.isSafeInteger(price)||price<0)throw new Error('ราคาต้องเป็นจำนวนเต็มตั้งแต่ 0');
-    if(key==='fashion-gacha'||key.startsWith('character-')&&isNewPremiumOutfit(key.slice(10))){
+    if(key==='fashion-gacha'||/^house-(6|7|8|9|10)$/.test(key)||key.startsWith('character-')&&isNewPremiumOutfit(key.slice(10))){
       const {data,error}=await supabase!.from('farm_upgrade_settings').upsert({key,price}).select('key,price').single();
       if(error)throw error;if(data?.key!==key||data?.price!==price)throw new Error('ไม่สามารถยืนยันการตั้งราคาตัวละคร');return;
     }
     const {error}=await supabase!.from('farm_upgrade_settings').update({price}).eq('key',key);if(error)throw error;
   }
-  async purchaseUpgrade(kind:'house'):Promise<FarmSnapshot>{
-    const {data,error}=await supabase!.rpc('farm_purchase_upgrade',{kind});if(error)throw error;return data as FarmSnapshot;
+  async purchaseHouse(level:number,price:number,revision:number,resetToken?:string):Promise<FarmSnapshot>{
+    const {data,error}=await supabase!.rpc('farm_purchase_house',{p_level:level,p_unit_price:price,p_revision:revision,p_reset_token:resetToken??null}).abortSignal(AbortSignal.timeout(12000));if(error)throw error;return data as FarmSnapshot;
   }
   async purchaseAnimalPen(kind:AnimalKind,revision:number,resetToken?:string):Promise<FarmSnapshot>{
     if(!supabase)throw new Error('Supabase unavailable');

@@ -1,5 +1,5 @@
 import type Phaser from 'phaser';
-import { MAP_HEIGHT, MAP_WIDTH } from './topDown';
+import { MAP_HEIGHT, MAP_WIDTH, MAP_VISUAL_TOP, MAP_VISUAL_HEIGHT } from './topDown';
 
 const smooth = (x: number) => {
   const t = Math.min(1, Math.max(0, x));
@@ -19,7 +19,7 @@ export function winterPhase(now: number) {
 function snowfield(scene: Phaser.Scene) {
   const key = 'winter-ground';
   if (!scene.textures.exists(key)) {
-    const w = MAP_WIDTH / 2, h = MAP_HEIGHT / 2;
+    const w = MAP_WIDTH / 2, h = MAP_VISUAL_HEIGHT / 2;
     const texture = scene.textures.createCanvas(key, w, h)!;
     const ctx = texture.context;
     let seed = 37;
@@ -38,7 +38,7 @@ function snowfield(scene: Phaser.Scene) {
     }
     texture.refresh();
   }
-  return scene.add.image(0,0,key).setOrigin(0).setDisplaySize(MAP_WIDTH,MAP_HEIGHT).setDepth(-0.5);
+  return scene.add.image(0,MAP_VISUAL_TOP,key).setOrigin(0).setDisplaySize(MAP_WIDTH,MAP_VISUAL_HEIGHT).setDepth(-0.5);
 }
 
 export function winter(scene: Phaser.Scene) {

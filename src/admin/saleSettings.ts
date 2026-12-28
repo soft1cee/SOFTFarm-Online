@@ -13,8 +13,8 @@ export function mountSaleSettings(host:HTMLElement,settings:Record<string,boolea
     const caption=document.createElement('small');caption.textContent='สถานะร้านค้า · บันทึกทันที';controls.append(caption);
     for(const id of row.dataset.sale!.split(' ')){
       const label=document.createElement('label');label.className='sale-toggle';
-      const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=id==='gear:fashion-gacha'||(id.startsWith('character:')&&isNewPremiumOutfit(id.slice(10)))?settings[id]===true:settings[id]!==false;
-      if(id==='gear:fashion-gacha'&&!checkbox.checked&&row.dataset.priceConfigured!=='true'){checkbox.disabled=true;checkbox.title='ตั้งราคากล่องแล้วบันทึกก่อนเปิดขาย';}
+      const checkbox=document.createElement('input');checkbox.type='checkbox';const newHouse=/^house:house-(6|7|8|9|10)$/.test(id);checkbox.checked=newHouse||id==='gear:fashion-gacha'||(id.startsWith('character:')&&isNewPremiumOutfit(id.slice(10)))?settings[id]===true:settings[id]!==false;
+      if((newHouse||id==='gear:fashion-gacha')&&!checkbox.checked&&row.dataset.priceConfigured!=='true'){checkbox.disabled=true;checkbox.title=newHouse?'ตั้งราคาบ้านแล้วบันทึกก่อนเปิดขาย':'ตั้งราคากล่องแล้วบันทึกก่อนเปิดขาย';}
       const name=document.createElement('span');
       const paint=()=>name.textContent=(id.startsWith('product:')?(row.dataset.crop?'รับซื้อผลผลิตทุกระดับ':'รับซื้อผลผลิต'):'เปิดขาย')+' · '+(checkbox.checked?'เปิด':'ปิด');
       paint();label.append(checkbox,name);controls.append(label);
