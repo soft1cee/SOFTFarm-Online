@@ -49,7 +49,7 @@ await db.query('insert into farm_staff values($1)',[staff]);
 await db.exec("insert into farm_upgrade_settings values('house-2',1000),('house-3',5000),('house-4',15000),('house-5',50000),('fashion-gacha',100000);insert into item_sale_settings values('gear:fashion-gacha',false),('house:house-2',false)");
 const all=async()=>(await db.query('select * from farms order by owner_id')).rows;
 const before=await all(),prices=(await db.query('select * from farm_upgrade_settings order by key')).rows,sales=(await db.query('select * from item_sale_settings order by item_id')).rows;
-await db.exec(await fs.readFile(new URL('../supabase/migrations/20261228020300_house_levels_ten.sql',import.meta.url),'utf8'));
+await db.exec(await fs.readFile(new URL('../supabase/migrations/20261228020400_house_levels_ten.sql',import.meta.url),'utf8'));
 assert.deepEqual(await all(),before);assert.deepEqual((await db.query('select * from farm_upgrade_settings order by key')).rows,prices);
 assert.deepEqual((await db.query("select * from item_sale_settings where item_id in ('gear:fashion-gacha','house:house-2') order by item_id")).rows,sales);
 assert.equal((await db.query("select count(*)::int n from item_sale_settings where item_id like 'house:house-%' and item_id<>'house:house-2' and enabled=false")).rows[0].n,5);
