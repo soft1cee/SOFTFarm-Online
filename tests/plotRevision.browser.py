@@ -154,8 +154,8 @@ async def run_case(browser,guest,west=False):
     await page.evaluate("""async()=>{const src=performance.getEntriesByType('resource').find(e=>e.name.includes('/phaser.js'));const Phaser=(await import(src.name)).default;const proto=Phaser.GameObjects.Sprite.prototype,original=proto.setFrame;proto.setFrame=function(frame,...args){if(this.scene?.plotViews)window.plotTestScene=this.scene;return original.call(this,frame,...args)}}""")
     await page.wait_for_function('!!window.plotTestScene',timeout=10000)
     cx,cy,zoom=await page.evaluate("()=>{const c=window.plotTestScene.cameras.main;return [c.worldView.x,c.worldView.y,c.zoom]}")
-    physical_center=click_center
-    click_center=lambda col:tuple((q-offset)*zoom for q,offset in zip(physical_center(col),(cx,cy)))
+    import_points=await page.evaluate("""async(ids)=>{const {plotPoint}=await import("/src/world/gardenLayout.ts");return Object.fromEntries(ids.map(c=>[c,plotPoint(c,10)]))}""",[col_of(c) for c in (6,7,8,9,11)])
+    click_center=lambda col:((import_points[str(col_of(col))]["x"]-cx)*zoom,(import_points[str(col_of(col))]["y"]-cy)*zoom)
 
     async def emit(snap):
         socket,join,changes=sockets[topic]

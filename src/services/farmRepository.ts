@@ -12,12 +12,13 @@ export interface CropLevelSettingRow { crop_id: CropId; level: number; seed_pric
 export interface HoeSettingRow { hoe_id: HoeId; price: number }
 export interface AnimalSettingRow { animal_id:AnimalKind; price:number; production_minutes:number; sell_price:number; feed_crop_cost:number }
 export interface FarmSnapshot {
+  fashionCatalogVersion?:number;
   wingEquipped?: boolean;
   santaHatEquipped?: boolean;
   fishingReadyAt?:number|null;
   discountUntil?:number|null;
   equippedWing?: FashionEffectId|null;
-  resetToken?:string; plotRevision?:number; adminRevision?:number; harvestRevision?:number; bulkPurchaseRevision?:number; seedGiftRevision?:number; adminItem?:string; saveSource?:string; version: 1; houseLevel?:number; gold: number; level: number; exp: number; seeds: number; turnips: number; seedInventory?: Record<string,number>; harvestInventory?: Record<string,number>; selectedSeedId?: string; selectedFeedKind?:AnimalKind; activeTool?: Tool; hoeId?: 'stone'|'iron'|'diamond'; hoeUses?: number; hoeInventory?: Array<'stone'|'iron'|'diamond'>; hoeCharges?: Partial<Record<'stone'|'iron'|'diamond',number>>; animalZoneUnlocked?: boolean; animalZonesUnlocked?:Partial<Record<AnimalKind,boolean>>; animalPenPurchasedAt?:Partial<Record<AnimalKind,string>>; player: { x:number; y:number }; animals: Animal[]; queue: Order[]; plots: Array<{ col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: string | null; cropLevel?: number|null; plantedBy?:string; tilledBy?:string; growthRate?:number }> }
+  resetToken?:string; plotLayoutVersion?:number; plotRevision?:number; adminRevision?:number; harvestRevision?:number; bulkPurchaseRevision?:number; seedGiftRevision?:number; adminItem?:string; saveSource?:string; version: 1; houseLevel?:number; gold: number; level: number; exp: number; seeds: number; turnips: number; seedInventory?: Record<string,number>; harvestInventory?: Record<string,number>; selectedSeedId?: string; selectedFeedKind?:AnimalKind; activeTool?: Tool; hoeId?: 'stone'|'iron'|'diamond'; hoeUses?: number; hoeInventory?: Array<'stone'|'iron'|'diamond'>; hoeCharges?: Partial<Record<'stone'|'iron'|'diamond',number>>; animalZoneUnlocked?: boolean; animalZonesUnlocked?:Partial<Record<AnimalKind,boolean>>; animalPenPurchasedAt?:Partial<Record<AnimalKind,string>>; player: { x:number; y:number }; animals: Animal[]; queue: Order[]; plots: Array<{ col: number; row: number; tilled: boolean; wateredAt: number | null; plantedAt: number | null; cropId: string | null; cropLevel?: number|null; plantedBy?:string; tilledBy?:string; growthRate?:number }> }
 export interface AdminPlayer {id:string;username:string;staff?:boolean;created_at:string;banned_until:string|null;snapshot:Partial<FarmSnapshot>}
 export interface AdminOverview {total:number;gold:number;levelled:number;days:Array<{day:string;count:number}>;players:AdminPlayer[]}
 function usernameEmail(username: string): string {
@@ -42,6 +43,12 @@ export class FarmRepository {
   async adjustItem(target:string,item:string,delta:number):Promise<void>{
     const {error}=await supabase!.rpc('farm_adjust_item',{target,item,delta});if(error)throw error;
   }
+  async drawFashion(requestId:string,revision:number,price:number,resetToken?:string):Promise<{state:FarmSnapshot;item:string;rarity:string;cost:number;replayed:boolean}>{
+    const {data,error}=await supabase!.rpc('farm_draw_fashion',{p_request_id:requestId,p_revision:revision,p_unit_price:price,p_reset_token:resetToken??null}).abortSignal(AbortSignal.timeout(8000));
+    if(error)throw error;
+    if(!data?.state)throw Error('Fashion draw response missing');
+    return data;
+  }
   async grantStaffSelf(item:string,quantity:number,requestId:string,revision:number,resetToken?:string):Promise<{state:FarmSnapshot;requestId:string;item:string;quantity:number}>{
     const {data,error}=await supabase!.rpc('farm_staff_grant_self',{p_item:item,p_quantity:quantity,p_request_id:requestId,p_revision:revision,p_reset_token:resetToken??null}).abortSignal(AbortSignal.timeout(8000));
     if(error)throw error;
@@ -57,7 +64,7 @@ export class FarmRepository {
   }
   async updateUpgradePrice(key:string,price:number):Promise<void>{
     if(!Number.isSafeInteger(price)||price<0)throw new Error('ราคาต้องเป็นจำนวนเต็มตั้งแต่ 0');
-    if(key.startsWith('character-')&&isNewPremiumOutfit(key.slice(10))){
+    if(key==='fashion-gacha'||key.startsWith('character-')&&isNewPremiumOutfit(key.slice(10))){
       const {data,error}=await supabase!.from('farm_upgrade_settings').upsert({key,price}).select('key,price').single();
       if(error)throw error;if(data?.key!==key||data?.price!==price)throw new Error('ไม่สามารถยืนยันการตั้งราคาตัวละคร');return;
     }

@@ -53,7 +53,7 @@
       </div>
     </section>
     <main id="admin-dashboard" hidden aria-labelledby="admin-title">
-      <header class="admin-header"><div><h1 id="admin-title">Dashboard Admin</h1></div><button id="admin-logout" type="button">ออกจากระบบ</button></header>
+      <header class="admin-header"><div><h1 id="admin-title">Dashboard Admin</h1></div><button id="admin-play-test" type="button">เข้าเกมเพื่อทดสอบ</button><button id="admin-logout" type="button">ออกจากระบบ</button></header>
       <section data-section="crops" class="admin-card admin-economy-card">
         <div class="admin-section-title"><div><h2>เมล็ดและผลผลิต</h2><p>เลือกพืช แล้วแก้ราคา เวลาเติบโต และจำนวนผลผลิตแต่ละระดับ</p></div></div>
         <label class="admin-search">ค้นหาพืช<input id="admin-crop-search" type="search" placeholder="เช่น มันฝรั่ง"></label>
@@ -66,6 +66,7 @@
       <section data-section="fishing" class="admin-card"><h2>ราคาขายปลา</h2><p>ราคาที่ร้านรับซื้อปลาจากผู้เล่น</p><div id="admin-fish-prices" class="admin-crops admin-price-grid"></div></section>
       <section data-section="houses" class="admin-card"><h2>อัปเกรดบ้าน</h2><p>ค่าอัปเกรดเป็นบ้านระดับ 2–5</p><div id="admin-upgrades" class="admin-crops admin-price-grid"></div></section>
       <section data-section="characters" class="admin-card"><h2>ตัวละคร</h2><p>ราคาและสถานะการวางขายตัวละครพิเศษ</p><div id="admin-wardrobe" class="admin-crops admin-price-grid"></div></section>
+      <section data-section="fashion" class="admin-card"><h2>กล่องสุ่มแฟชั่น</h2><p>ใช้เหรียญในเกมเท่านั้น · แฟชั่น 20 แบบ ไม่ซ้ำ ไม่เพิ่มความสามารถ</p><div id="admin-fashion-gacha" class="admin-crops admin-price-grid"></div></section>
       <button id="admin-refresh" type="button">โหลดค่าตั้งใหม่</button>
       <p id="admin-status" role="status" aria-live="polite"></p>
     </main>
@@ -129,6 +130,6 @@
     <section id="shop-panel" hidden aria-live="polite"><header><b id="shop-title">ร้านค้าฟาร์ม</b><button id="shop-close" type="button" aria-label="ปิดร้านค้า">✕</button></header><div id="shop-content"></div></section>
     <aside id="crop-tooltip" aria-live="polite" hidden></aside>
     <script type="module" src="/src/main.ts"></script>
-    <small class="app-version">SOFTFARM v1.0.9</small>
+    <small class="app-version">SOFTFARM v1.1.0</small>
   </body>
 </html>

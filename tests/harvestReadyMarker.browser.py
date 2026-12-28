@@ -44,7 +44,9 @@ def fixture():
     ])
     return {'version':1,'gold':1000,'level':4,'exp':21,'seeds':15,'turnips':4,'seedInventory':{'turnip-lv1':8,'carrot-lv1':7},'harvestInventory':{'turnip':4},'player':{'x':576,'y':432},'animals':[],'queue':[],'plots':plots,'houseLevel':3,'activeTool':'harvest','adminRevision':0,'seedGiftRevision':0,'plotRevision':10,'animalZoneUnlocked':False,'animalZonesUnlocked':{'chicken':False,'pig':False,'cow':False}}
 async def run(browser,width,height):
-    saved=fixture();original=copy.deepcopy(saved);requests=[];errors=[];mutations=[];resources=[];sockets={}
+    saved=fixture()
+    if width<500:saved['player']={'x':336,'y':640} # approach the crop so it is visible on a phone
+    original=copy.deepcopy(saved);requests=[];errors=[];mutations=[];resources=[];sockets={}
     page=await browser.new_page(viewport={'width':width,'height':height},has_touch=width<500)
     # Test-only access to the actual running scene, injected into the local Vite response.
     # No production code or game-state mutation is exposed.
@@ -115,7 +117,9 @@ async def run(browser,width,height):
     await page.screenshot(path=str(out/f'harvest-ready-{width}.png'))
     async def click_plot(col,row):
         x,y=await page.evaluate("([col,row])=>{const s=window.testFarm(),c=s.cameras.main,p=s.plotViews.get(col+','+row);if(!p)throw Error('missing logical plot');return [(p.x-c.worldView.x)*c.zoom,(p.y-c.worldView.y)*c.zoom]}",[col,row])
-        if width<500:await page.touchscreen.tap(x,y)
+        if width<500:
+            check(await page.evaluate("([x,y])=>document.elementFromPoint(x,y)?.tagName==='CANVAS'",[x,y]),'mobile plot visible and unobstructed')
+            await page.touchscreen.tap(x,y)
         else:await page.mouse.click(x,y)
     await page.locator('[data-tool=harvest]').click()
     await click_plot(6,12)

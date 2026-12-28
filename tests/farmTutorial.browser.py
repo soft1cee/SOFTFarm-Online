@@ -67,6 +67,11 @@ with sync_playwright() as p:
             else:print('unhandled',path,method)
             route.fulfill(status=200,headers=headers,body=json.dumps(body))
         page.route('https://mock.invalid/**',handler)
+        def expose(route):
+            response=route.fetch()
+            route.fulfill(response=response,body=response.text()+"\nwindow.testFarm=()=>game?.scene.getScene('farm');")
+        page.route('**/src/startGame.ts*',expose)
+
         def ws(socket):
             def incoming(raw):
                 if isinstance(raw,bytes):return
@@ -102,14 +107,19 @@ with sync_playwright() as p:
             page.wait_for_timeout(1500)
             assert saved['gold']==250 and saved['seedInventory']['potato-lv1']==6
             check(not any('tutorial' in k.lower() for k in saved),'tutorial does not change save format')
-            # World plot col16,row10, camera follow initial position, zoom 1.
-            page.mouse.click(528,432);step(1)
+            # Pick a valid, visibly unobstructed empty plot in the actual new layout.
+            target=page.evaluate("""async()=>{const {isGardenTile,plotPoint}=await import('/src/world/gardenLayout.ts'),c=window.testFarm().cameras.main;for(let row=10;row<=20;row++)for(let col=4;col<=19;col++){if(!isGardenTile(col,row))continue;const p=plotPoint(col,row),x=(p.x-c.worldView.x)*c.zoom,y=(p.y-c.worldView.y)*c.zoom;if(x>=380&&x<900&&y>=330&&y<600&&document.elementFromPoint(x,y)?.tagName==='CANVAS')return [col,row]}throw Error('no visibly accessible plot')}""")
+            def tap_plot():
+                x,y=page.evaluate("""async([col,row])=>{const {plotPoint}=await import('/src/world/gardenLayout.ts'),p=plotPoint(col,row),c=window.testFarm().cameras.main;return [(p.x-c.worldView.x)*c.zoom,(p.y-c.worldView.y)*c.zoom]}""",target)
+                assert page.evaluate("([x,y])=>document.elementFromPoint(x,y)?.tagName==='CANVAS'",[x,y])
+                page.mouse.click(x,y)
+            tap_plot();step(1)
             page.wait_for_timeout(1200)
             assert len(saved['plots'])==1 and saved['hoeCharges']['stone']==24,saved
-            page.keyboard.press('2');page.mouse.click(528,432);step(2)
-            page.keyboard.press('3');page.mouse.click(528,432);step(3)
+            page.keyboard.press('2');tap_plot();step(2)
+            page.keyboard.press('3');tap_plot();step(3)
             page.wait_for_timeout(1800)
-            page.keyboard.press('4');page.mouse.click(528,432);step(4)
+            page.keyboard.press('4');tap_plot();step(4)
             page.wait_for_timeout(1500)
             assert saved['seedInventory']['potato-lv1']==5 and saved['harvestInventory']['potato']==1 and not saved['plots'],saved
             page.locator('[data-action=market]').click()

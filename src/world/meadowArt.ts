@@ -31,11 +31,11 @@ function flower(c:C,x:number,y:number,color:string,scale=1){
   box(c,x,y-7*scale,scale,scale,'#f7d47f');
 }
 const grass=['#618b51','#6e9855','#7ca059','#87aa5c','#91b365','#9cb96d'];
-const earth=['#c09b72','#c9a47b','#d0ad83','#d5b48c'];
+const earth=['#93816a','#98866e','#907e67','#96836b'];
 const path=['#b98f65','#c6a076','#d0ad82','#d6b58b','#dfbf96'];
 
 export function paintTerrain(scene:Phaser.Scene,road:(x:number,y:number)=>boolean,bed:(x:number,y:number)=>boolean,pens:readonly {left:number;top:number;bottom:number}[]){
-  const key='farm-ground-v4';
+  const key='farm-ground-v5';
   if(scene.textures.exists(key))return key;
   const texture=scene.textures.createCanvas(key,W,H)!,c=texture.context,rand=seeded(1217);
   const isRoad=(x:number,y:number)=>road(x>>5,y>>5)&&!bed(x>>5,y>>5);
@@ -43,27 +43,46 @@ export function paintTerrain(scene:Phaser.Scene,road:(x:number,y:number)=>boolea
   const inPen=(x:number,y:number)=>pens.find(p=>x>=p.left*32&&x<(p.left+16)*32&&y>=p.top*32&&y<=p.bottom*32);
   // The meadow's broad tonal masses underlie its finer clustered texture.
   for(let y=0;y<H;y+=4)for(let x=0;x<W;x+=4){
-    if(isBed(x,y))continue;
+    // Soft grass remains underneath the irregular corners of each planting bed.
+    if(isBed(x,y)){box(c,x,y,4,4,'#87aa5c');continue;}
     const wave=Math.sin(x/137-y/98)+Math.sin(x/83+y/171)+Math.sin((x+y)/48)*.35;
     const edge=Math.min(x,W-x,y,H-y),p=inPen(x,y);
     const idx=Math.max(0,Math.min(5,Math.floor(2.4+wave*.95+rand()*.8-(edge<100?1.6*(1-edge/100):0))));
     box(c,x,y,4,4,p?['#95ab66','#9bad69','#a2b26d'][Math.floor(rand()*3)]!:grass[idx]!);
     if(rand()<.19)box(c,x+Math.floor(rand()*3),y+1,1+Math.floor(rand()*3),1,idx<2?'#a4ba74':'#678e50');
   }
-  // Unplowed land: a light, flat dusty surface with a clear tile edge and
-  // sparse scattered soil grains, deliberately no ridges or dark trenches.
+  // Natural low-contrast soil cells: the connected bed edge is earthy and
+  // irregular, while the 1–2px soft gaps still show exactly where to plant.
   for(let row=0;row<H/32;row++)for(let col=0;col<W/32;col++){
     if(!bed(col,row))continue;
-    const x=col*32,y=row*32,base=earth[Math.floor(rand()*earth.length)]!;
-    box(c,x,y,32,32,'#9e7957');box(c,x+1,y+1,30,30,base);
-    box(c,x+2,y+1,28,1,'#dec29b');box(c,x+2,y+30,28,1,'#b48e66');
-    for(let i=0;i<24;i++){
-      const xx=x+3+Math.floor(rand()*26),yy=y+3+Math.floor(rand()*26);
-      box(c,xx,yy,1+(i%4===0?1:0),1,rand()<.52?'#ae8962':'#e0c39c');
+    const x=col*32,y=row*32;
+    const local=seeded((col+1)*15731^(row+1)*789221);
+    const base=earth[Math.floor(local()*earth.length)]!;
+    const edgeL=!bed(col-1,row),edgeR=!bed(col+1,row),edgeT=!bed(col,row-1),edgeB=!bed(col,row+1);
+    // Continuous outer bed; round its exposed corners but never its interior seams.
+    for(let yy=0;yy<32;yy++){
+      if((edgeT&&yy===0)||(edgeB&&yy===31))continue;
+      const topCorner=edgeT&&yy<4?4-yy:0,bottomCorner=edgeB&&yy>27?yy-27:0;
+      const corner=Math.max(topCorner,bottomCorner);
+      const left=edgeL?1+corner:0,right=edgeR?1+corner:0;
+      box(c,x+left,y+yy,32-left-right,1,'#81775d');
+      const insetL=edgeL?left+1:0,insetR=edgeR?right+1:0;
+      if(!(edgeT&&yy<2)&&!(edgeB&&yy>29))box(c,x+insetL,y+yy,32-insetL-insetR,1,'#a09378');
     }
-    for(let i=0;i<2;i++){
-      const xx=x+4+Math.floor(rand()*23),yy=y+4+Math.floor(rand()*23);
-      box(c,xx,yy,2,2,'#b29070');box(c,xx,yy,2,1,'#e1c6a3');
+    // A subtle naturally shaped patch with no brick-like hard border/highlight.
+    for(let yy=3;yy<=28;yy++){
+      const taper=yy===3||yy===28?3:yy===4||yy===27?1:0;
+      const l=2+taper+(local()<.20?1:0),r=2+taper+(local()<.20?1:0);
+      box(c,x+l,y+yy,32-l-r,1,base);
+    }
+    for(let i=0;i<47;i++){
+      const xx=x+4+Math.floor(local()*24),yy=y+5+Math.floor(local()*22);
+      const tone=local();
+      box(c,xx,yy,tone>.85?2:1,1,tone<.44?'#87765f':tone<.80?'#a28e73':'#ad9a7e');
+    }
+    for(let i=0;i<3;i++){
+      const xx=x+6+Math.floor(local()*20),yy=y+6+Math.floor(local()*20);
+      box(c,xx,yy,2,1,'#80715c');box(c,xx,yy-1,1,1,'#ac9a80');
     }
   }
   // Walkways use irregular sandstone slabs and soft grassy edges, on the
@@ -216,21 +235,34 @@ export function pondArt(scene:Phaser.Scene){
   return banks;
 }
 
-// Raised tilled/wet soil, two cached textures used by all plot views.
+// Two cached, organic soil textures. Watered soil is moist brown, not blue.
 export function tilledArt(scene:Phaser.Scene,wet:boolean){
-  const key='plot-soil-v4-'+wet;
+  const key='plot-soil-v5-'+wet;
   if(!scene.textures.exists(key)){
-    const t=scene.textures.createCanvas(key,32,32)!,c=t.context,rand=seeded(wet?76:75);
-    // Raised dark loam with thick furrows; wet soil retains the same ridged
-    // silhouette but cool moist tones, glistening edges and darker grooves.
-    box(c,2,3,28,27,wet?'#243b43':'#493022');
-    box(c,3,2,26,27,wet?'#425861':'#684630');
-    box(c,4,2,24,2,wet?'#7d9298':'#a57953');box(c,4,28,24,1,wet?'#24373e':'#422a20');
-    for(let y=5;y<28;y+=6){
-      box(c,4,y,24,3,wet?'#283c45':'#472c20');
-      box(c,5,y+3,22,2,wet?'#5e747b':'#90613e');
-      box(c,6,y+3,20,1,wet?'#91a9aa':'#b08056');
-      for(let i=0;i<4;i++)box(c,6+rand()*19,y+4,1+rand()*2,1,wet?'#719293':'#785035');
+    const t=scene.textures.createCanvas(key,32,32)!,c=t.context,rand=seeded(75);
+    const base=wet?'#4b3c30':'#6b513b',edge=wet?'#392d27':'#503a2a';
+    const groove=wet?'#382b23':'#4e3829',ridge=wet?'#6a5442':'#967653';
+    const light=wet?'#78614e':'#a3825c',grit=wet?'#584638':'#7b6047';
+    // Pixel-stepped loam mound with soft, irregular corners and shallow ridges.
+    for(let y=2;y<=29;y++){
+      const taper=y===2||y===29?3:y===3||y===28?1:0,l=2+taper+(rand()<.22?1:0),r=2+taper+(rand()<.22?1:0);
+      box(c,l,y,32-l-r,1,edge);
+      if(y>2&&y<29)box(c,l+1,y,30-l-r,1,base);
+    }
+    for(let r=0;r<4;r++){
+      const y=6+r*6+(r%2),start=5+Math.floor(rand()*3),end=27-Math.floor(rand()*3);
+      // Broken/offset furrows, rather than four continuous straight stripes.
+      let yy=y;
+      for(let x=start;x<end;x+=3){
+        if(rand()<.23)yy=y+(rand()<.5?-1:1);
+        const w=Math.min(3,end-x);
+        box(c,x,yy,w,2,groove);box(c,x,yy-1,w,1,ridge);
+        if(rand()<.33)box(c,x,yy-1,Math.min(2,w),1,light);
+      }
+    }
+    for(let i=0;i<33;i++){
+      const x=5+Math.floor(rand()*22),y=4+Math.floor(rand()*24);
+      box(c,x,y,1,1,rand()<.6?grit:light);
     }
     t.refresh();
   }

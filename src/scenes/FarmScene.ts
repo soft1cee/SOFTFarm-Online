@@ -2,6 +2,8 @@ import { MiniFarmPiP, projectMiniFarm, type MiniFarmView } from '../ui/miniFarm'
 import '../ui/miniFarm.css';
 import { mountStaffSelfGrant, type GrantOption } from '../ui/staffSelfGrant';
 import { grantFashionPreview } from '../ui/grantFashionPreview';
+import { fashionRarity,rarityBadge,fashionGachaMarkup } from '../ui/fashionGacha';
+import '../ui/fashionGacha.css';
 import { growthClock, growthRemaining } from '../simulation/rain';
 import { cropArtwork, cropArtFrame, CROP_ART_WIDTH,CROP_ART_HEIGHT,CROP_ART_ORIGIN_Y,type CropArtFrame } from '../world/cropArtwork';
 import { needsWaterMarker,dryMarkerPixels,DRY_MARKER_WIDTH,DRY_MARKER_HEIGHT } from '../world/dryCropMarker';
@@ -26,7 +28,7 @@ type StaffRosterPlayer={id:string;name:string;online:boolean;warpable:boolean};
 type WalkPeer={id:string;name:string;x:number;y:number;outfit?:string;wing?:unknown;hat?:boolean};
 type StaffWalkResult={id:string;name:string;map:string;x:number;y:number;revision:string;state:{plots:FarmSnapshot['plots'];houseLevel:number}|null;peers:WalkPeer[]};
 type StaffVisit={target:string;map:string;name:string;revision:string;ownPlots:FarmSnapshot['plots'];ownPosition:{x:number;y:number};stopping:boolean};
-import { FASHION_EFFECTS, fashionEffect, fashionNames, newFashion, type FashionEffectId } from '../simulation/fashionEffects';
+import { FASHION_EFFECTS, GACHA_FASHION_IDS, fashionEffect, fashionNames, newFashion, type FashionEffectId, type GachaFashionId } from '../simulation/fashionEffects';
 import { animateFashion } from '../world/fashion';
 type WingId=FashionEffectId;
 type WingLayers=[Phaser.GameObjects.Graphics,Phaser.GameObjects.Graphics,Phaser.GameObjects.Graphics?];
@@ -122,7 +124,19 @@ export class FarmScene extends Phaser.Scene {
   private harvestReadyMarkers=new Map<string,Phaser.GameObjects.Image>();
   private nextCropRefresh = 0;
   private nextHudRefresh = 0;
-  private activePanel: 'shop'|'market'|'factory'|'inventory'|null = null;
+  private activePanel: 'shop'|'market'|'factory'|'inventory'|'gacha'|null = null;
+  private gachaBusy=false;
+  private gachaAdminRole?:boolean;
+  private gachaAdminLookup=false;
+  private requestGachaCatalog?:()=>void;
+  private fashionCrate?:Phaser.GameObjects.Container;
+  private gachaInFlight=false;
+  private gachaAnimating=false;
+  private gachaSkip?:()=>void;
+  private gachaLast?:GachaFashionId;
+  private gachaHiddenItem?:GachaFashionId;
+  private gachaMessage='';
+  private gachaError=false;
   private shopTab: 'seeds'|'tools'|'animals'|'factory' = 'seeds';
   private shopCrop: 'turnip'|'carrot'|'potato'|'tomato'|'pumpkin' = 'potato';
   private hoveredPlot: { col: number; row: number } | null = null;
@@ -219,6 +233,11 @@ export class FarmScene extends Phaser.Scene {
   private selectedThief:import('../simulation/farming').CropId='turnip';
   private guestHouseLevel=1;
   private houseView?:Phaser.GameObjects.Container;
+  private houseSign?:Phaser.GameObjects.Container;
+  private houseSignText?:Phaser.GameObjects.Text;
+  private houseSignRawName='';
+  private ownFarmUsername='';
+  private staffFarmNames=new Map<string,string>();
   private houseBlocker?:Rect;
   private coopPositionPublisher=new CoopPositionPublisher();
   constructor() { super('farm'); }
@@ -497,6 +516,7 @@ export class FarmScene extends Phaser.Scene {
       if(!this.staff)throw new Error('สิทธิ์ผู้ดูแลถูกยกเลิก');
       const visit:StaffVisit={target,map:row.map,name:row.name,revision:row.revision,ownPlots:this.snapshot().plots,ownPosition:{...this.position},stopping:false};
       this.staffVisit=visit;
+      this.rememberStaffFarmNames(row);
       await this.disconnectCoop();
       this.clearWalkPeers();this.applyStaffWalkState(row.state);this.drawHouse();
       this.position=this.safeStaffPosition(row.x,row.y);
@@ -524,6 +544,7 @@ export class FarmScene extends Phaser.Scene {
       const row=data as StaffWalkResult|null;
       if(error||!row||row.map!==visit.map){queueMicrotask(()=>void this.endStaffWalk('ผู้เล่นออกจากเกม เปลี่ยนฟาร์ม หรือเชื่อมต่อไม่ได้'));return;}
       visit.revision=row.revision;
+      this.rememberStaffFarmNames(row);this.refreshHouseSign();
       if(row.state)this.applyStaffWalkState(row.state);
       this.renderWalkPeers(row.peers??[],false);
     }catch{if(this.staffVisit===visit&&!visit.stopping)queueMicrotask(()=>void this.endStaffWalk('การเชื่อมต่อขัดข้อง'));}
@@ -580,7 +601,7 @@ export class FarmScene extends Phaser.Scene {
 
   private stopObservation():void {
     if(!this.observingId)return;
-    this.observingId=null;
+    this.observingId=null;this.refreshHouseSign();
     const wasCoopPeer=this.observingCoopPeer;
     this.observingCoopPeer=false;
     this.observedSprite?.destroy();this.observedSprite=undefined;
@@ -639,6 +660,7 @@ export class FarmScene extends Phaser.Scene {
     visibility.append(toggle,'ซ่อนตัวจากผู้เล่นเมื่อเยี่ยมฟาร์มหรือ Co-op');
     if(!visit)content.append(visibility);
     if(error){const message=document.createElement('p');message.textContent=error.message;content.append(message);return;}
+    for(const row of (data??[]) as StaffRosterPlayer[])this.staffFarmNames.set(row.id,row.name);
     let roster=((data??[]) as StaffRosterPlayer[]).filter(row=>!playerId||row.id===playerId);
     const select=document.createElement('select');
     select.setAttribute('aria-label','รายชื่อผู้เล่นทั้งหมด');
@@ -709,21 +731,22 @@ export class FarmScene extends Phaser.Scene {
           if(count<=0)continue;
           const key=group+':'+id;
           const seed=group==='seed'?seeds.get(id):undefined;
-          const fashion=group==='item'&&(Object.hasOwn(FASHION_EFFECTS,id)||['shop-coupon',SANTA_HAT].includes(id));
+          const rarity=group==='item'?fashionRarity(id):undefined;
+          const fashion=!!rarity;
           const card=document.createElement(visit?'article':'button');if(card instanceof HTMLButtonElement)card.type='button';
-          card.className='inventory-card'+(fashion?' fashion-item':'');
+          card.className='inventory-card'+(fashion?' fashion-item':'');if(rarity)card.dataset.rarity=rarity;
           const icon=document.createElement('span');
           if(group==='hoe'&&Object.hasOwn(HOES,id))icon.innerHTML=this.itemArt('hoe-'+id);
           else if(seed)icon.innerHTML=this.itemArt(seed.cropId);
           else if(id.startsWith('crop-thief-'))icon.textContent='🧤';
-          else if(Object.hasOwn(FASHION_EFFECTS,id))icon.textContent=FASHION_EFFECTS[id as WingId].icon;
+          else if(Object.hasOwn(FASHION_EFFECTS,id))icon.innerHTML=grantFashionPreview(id,FASHION_EFFECTS[id as WingId].icon);
           else if(labels.has(key))icon.innerHTML=this.itemArt(id);
           else icon.textContent='📦';
           const detail=document.createElement('div');
           const name=document.createElement('b');name.textContent=labels.get(key)??id;
           const category=document.createElement('small');
           category.textContent=group==='hoe'?'จำนวนใช้คงเหลือ':group==='seed'?'เมล็ดพันธุ์':fashion?'ไอเทมพิเศษ':'ไอเทมในกระเป๋า';
-          detail.append(name,category);
+          detail.append(name,category);if(rarity)detail.insertAdjacentHTML('beforeend',rarityBadge(rarity));
           const amount=document.createElement('strong');amount.textContent='×'+count;
           card.append(icon,detail,amount);
           if(card instanceof HTMLButtonElement){card.disabled=!labels.has(key);card.onclick=()=>{items.value=key;qty.focus();};}
@@ -764,7 +787,7 @@ export class FarmScene extends Phaser.Scene {
         this.observedSprite=this.add.sprite(this.position.x,this.position.y,'farmer',0).setOrigin(.5,1);
         this.cameras.main.startFollow(this.observedSprite,true,.14,.14);
       }
-      this.observingId=targetId;
+      this.observingId=targetId;this.refreshHouseSign();
       this.player.setVisible(false);
       const banner=document.querySelector<HTMLElement>('#staff-follow')!;
       banner.hidden=false;
@@ -805,6 +828,7 @@ export class FarmScene extends Phaser.Scene {
       try{
         const response=await client.rpc('farm_staff_roster').abortSignal(AbortSignal.timeout(5000));
         if(response.error||!current())return;
+        for(const row of (response.data??[]) as StaffRosterPlayer[])this.staffFarmNames.set(row.id,row.name);
         const next=((response.data??[]) as StaffRosterPlayer[]).filter(row=>!playerId||row.id===playerId);
         if(JSON.stringify(next)===JSON.stringify(roster))return;
         const prior=selected();roster=next;const changed=renderRoster();
@@ -855,7 +879,7 @@ export class FarmScene extends Phaser.Scene {
       this.dryCropMarkers.clear();this.harvestReadyMarkers.clear();this.ownSoilHighlights.clear();
     });
     this.cameras.main.setBackgroundColor('#25452e');
-    this.drawGround(); this.drawDecor(); this.drawHouse(); this.createPlayer();
+    this.drawGround(); this.drawDecor(); this.drawHouse(); this.drawFashionCrate(); this.createPlayer();
     this.chat=new FarmChat(this,message=>this.sendFarmChat(message));
     this.nature=farmNature(this,this.trees);
     this.winterEffect = winter(this);
@@ -883,6 +907,7 @@ export class FarmScene extends Phaser.Scene {
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       if(this.seedGiftPreparing||this.seedGiftLocked||pointer.rightButtonDown()||this.isGameMenuOpen())return;
       const p=this.cameras.main.getWorldPoint(pointer.x,pointer.y);
+      if(this.fashionCrateContains(p.x,p.y)){this.tryOpenFashionCrate();return;}
       if(this.staff){
         const target=this.staffTargetAt(p.x,p.y);
         if(target){void this.openStaffPanel(target);return;}
@@ -905,6 +930,8 @@ export class FarmScene extends Phaser.Scene {
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
       this.updateHoveredCrop(pointer);
       this.extendCropDrag(pointer);
+      const point=this.cameras.main.getWorldPoint(pointer.x,pointer.y);
+      this.input.setDefaultCursor(this.fashionCrateContains(point.x,point.y)&&this.nearFashionCrate()?'pointer':'default');
     });
     for(const event of ['pointerup','pointerupoutside','gameout']){
       this.input.on(event,()=>{this.cropDrag=null;});
@@ -919,6 +946,7 @@ export class FarmScene extends Phaser.Scene {
     // Space and arrows. Leave the browser's default text editing intact.
     const protectTextInput = (event:KeyboardEvent):void => {
       if(event.key==='Escape'&&this.isGameMenuOpen()){
+        if(this.gachaBusy){if(this.gachaAnimating)this.gachaSkip?.();event.stopPropagation();return;}
         document.querySelector<HTMLElement>('#account-modal')!.hidden=true;
         document.querySelector<HTMLElement>('#shop-panel')!.hidden=true;this.activePanel=null;
         this.stopLeaderboard?.();this.stopLeaderboard=undefined;
@@ -928,7 +956,7 @@ export class FarmScene extends Phaser.Scene {
       if(event.type!=='keydown'||event.repeat||event.isComposing||event.ctrlKey||event.altKey||event.metaKey||
         !this.farmReady||this.coopActBusy||this.observingId||this.staffVisit||this.staffWalkTransition||this.isGameMenuOpen())return;
       if(event.code==='Slash'){event.preventDefault();this.chat.focus();return;}
-      if(event.code==='KeyE'){this.fishWithKey();return;}
+      if(event.code==='KeyE'){if(this.nearFashionCrate()){event.preventDefault();this.tryOpenFashionCrate();}else this.fishWithKey();return;}
       if(event.code==='KeyG'){event.preventDefault();this.showLeaderboard();return;}
       const mode=event.code==='KeyT'?'inventory':event.code==='KeyB'?'shop':null;
       if(mode){event.preventDefault();this.openPanel(mode);}
@@ -1201,15 +1229,17 @@ export class FarmScene extends Phaser.Scene {
       // Preserve the user's active tab instead of resetting it when prices change.
       if(this.activePanel==='shop'&&(catalogChanged||updated.has('sales')||(updated.has('upgrade')&&this.shopTab==='tools')))
         this.openPanel('shop',this.shopTab);
+      if(this.activePanel==='gacha'&&(updated.has('upgrade')||updated.has('sales')))this.openPanel('gacha');
       if(this.activePanel==='market'&&(catalogChanged||updated.has('sales')))this.openPanel('market');
       if(this.activePanel==='factory'&&catalogChanged)this.openPanel('factory');
     });
+    this.requestGachaCatalog=()=>settings.request('sales','upgrade');
     settings.request('sales','upgrade',...allCatalog);
     const salesChannel=supabase.channel('softfarm-sales')
       .on('postgres_changes',{event:'*',schema:'public',table:'item_sale_settings'},()=>settings.request('sales'))
       .on('postgres_changes',{event:'*',schema:'public',table:'farm_upgrade_settings'},()=>settings.request('upgrade'))
       .subscribe(state=>{if(state==='SUBSCRIBED')settings.request('sales','upgrade');});
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{settings.close();void supabase?.removeChannel(salesChannel);});
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{this.requestGachaCatalog=undefined;settings.close();void supabase?.removeChannel(salesChannel);});
     this.catalogChannel=supabase.channel('softfarm-crop-settings')
       .on('postgres_changes',{event:'*',schema:'public',table:'crop_settings'},()=>settings.request('crops'))
       .on('postgres_changes',{event:'*',schema:'public',table:'crop_level_settings'},()=>settings.request('levels'))
@@ -1218,6 +1248,10 @@ export class FarmScene extends Phaser.Scene {
       .subscribe(state=>{if(state==='SUBSCRIBED')settings.request(...allCatalog);});
     void supabase.auth.getUser().then(({data})=>{
       if(!data.user||!supabase)return;const ownerId=data.user.id;this.accountId=ownerId;
+      // Player login usernames are already encoded in this app's verified,
+      // synthetic auth email. Never expose any other email/local-part.
+      const signedName=data.user.email?.match(/^([a-z0-9_]{3,20})@accounts\.softfarm\.invalid$/i)?.[1];
+      if(signedName){this.ownFarmUsername=signedName;this.refreshHouseSign();}
       for(const plot of this.farm.plots.values())this.drawPlot(plot.col,plot.row);
       this.friendChannel=supabase.channel('friends-'+ownerId)
         .on('postgres_changes',{event:'*',schema:'public',table:'friend_requests',filter:'recipient_id=eq.'+ownerId},payload=>{this.queueFriendRefresh();void this.handleSocialNotice(payload.eventType,payload.new,ownerId);})
@@ -1357,7 +1391,7 @@ export class FarmScene extends Phaser.Scene {
     return error instanceof Error?error.message:'ดำเนินการไม่สำเร็จ กรุณาลองใหม่';
   }
   private bindCoop():void {
-    const blockDuringAction=(event:MouseEvent):void=>{if((this.coopActBusy||this.seedGiftPreparing)&&event.target instanceof HTMLElement&&event.target.closest('#shop-panel,#account-modal,#farm-actions,.tools')){event.preventDefault();event.stopImmediatePropagation();}};
+    const blockDuringAction=(event:MouseEvent):void=>{if(this.gachaAnimating&&event.target instanceof HTMLElement&&event.target.closest('[data-gacha-skip]'))return;if((this.coopActBusy||this.seedGiftPreparing)&&event.target instanceof HTMLElement&&event.target.closest('#shop-panel,#account-modal,#farm-actions,.tools')){event.preventDefault();event.stopImmediatePropagation();}};
     document.addEventListener('click',blockDuringAction,true);
 
 
@@ -1392,7 +1426,7 @@ export class FarmScene extends Phaser.Scene {
     await this.flushAutoSave();if(this.saveDirty)throw new Error('บันทึกฟาร์มตนเองไม่สำเร็จ');
     const snapshot=await this.repository.joinRoom(id);
     await this.disconnectCoop();this.ownSnapshot=this.snapshot();this.coopGuest=true;
-    await this.connectCoop(id,true);this.coopGuestName=name;this.applyGuestSnapshot(snapshot);this.syncCoopUi();
+    await this.connectCoop(id,true);this.coopGuestName=name;this.applyGuestSnapshot(snapshot);this.refreshHouseSign();this.syncCoopUi();
     document.querySelector<HTMLElement>('#account-modal')!.hidden=true;
     document.querySelector<HTMLElement>('#coop-location-name')!.textContent='ฟาร์มของ '+name;
     document.querySelector<HTMLElement>('#coop-location')!.hidden=false;
@@ -1429,7 +1463,7 @@ export class FarmScene extends Phaser.Scene {
   private async connectCoop(id:string,guest:boolean):Promise<void>{
     if(!supabase)throw new Error('Supabase unavailable');
     await this.disconnectCoop();if(guest)this.mapRevision=0;this.coopOwner=id;this.coopGuest=guest;if(!guest)this.coopRoomKnown=true;this.coopBonusChecks.burst(Date.now(),30000);this.coopId=await this.repository.userId();
-    this.coopName=(await this.repository.accountInfo()).username;
+    const account=await this.repository.accountInfo();this.gachaAdminRole=account.isAdmin;this.coopName=account.username;this.ownFarmUsername=this.coopName;this.refreshHouseSign();
     const channel=supabase.channel('coop-'+id);this.coopChannel=channel;
     this.chat.setRoom(true);
     const playerId=this.coopId;
@@ -1629,7 +1663,7 @@ export class FarmScene extends Phaser.Scene {
     host.textContent='กำลังโหลดข้อมูลบัญชี…';
     try{
       const account=await this.repository.accountInfo();if(!this.socialAlive)return;
-      this.rankUsername=account.username;username.textContent=account.username;role.textContent=account.isAdmin?'ผู้ดูแลระบบ':'ผู้เล่น';
+      this.gachaAdminRole=account.isAdmin;this.rankUsername=account.username;this.ownFarmUsername=account.username;this.refreshHouseSign();username.textContent=account.username;role.textContent=account.isAdmin?'ผู้ดูแลระบบ':'ผู้เล่น';
       host.replaceChildren();
       for(const [label,value] of [['รหัสบัญชี',account.userId],['วันที่สมัคร',new Date(account.createdAt).toLocaleDateString('th-TH')]]){
         const term=document.createElement('dt'),description=document.createElement('dd');term.textContent=label;description.textContent=value;host.append(term,description);
@@ -1715,7 +1749,7 @@ export class FarmScene extends Phaser.Scene {
     }catch{if(this.socialAlive&&this.isFriendsTabOpen())list.textContent='โหลดรายชื่อไม่สำเร็จ กดอัปเดตเพื่อลองใหม่';}
     finally{this.friendRefreshRunning=false;if(this.socialAlive){refresh.disabled=false;refresh.textContent='⟳ อัปเดต';if(this.friendRefreshAgain){this.friendRefreshAgain=false;this.queueFriendRefresh();}}}
   }
-  private snapshot():FarmSnapshot {return {version:1,plotRevision:this.mapRevision,santaHatEquipped:this.santaHatEquipped,wingEquipped:this.equippedWing==='wing01',equippedWing:this.equippedWing,resetToken:this.resetToken,adminRevision:this.adminRevision,bulkPurchaseRevision:this.bulkPurchaseRevision,seedGiftRevision:this.seedGiftRevision,houseLevel:this.houseLevel,gold:this.management.gold,level:this.management.level,exp:this.management.exp,seeds:this.farm.seedCount('turnip-lv1'),turnips:this.farm.productCount('turnip'),seedInventory:{...this.farm.inventory.seeds},harvestInventory:{...this.farm.inventory.harvest},selectedSeedId:this.farm.selectedSeedId,selectedFeedKind:this.selectedFeedKind,activeTool:this.farm.activeTool,hoeId:this.farm.hoeId,hoeUses:this.farm.hoeUses,hoeInventory:[...this.farm.hoeInventory],hoeCharges:{...this.farm.hoeCharges},animalZoneUnlocked:this.management.animalZoneUnlocked,animalZonesUnlocked:{...this.management.animalZonesUnlocked},player:{...this.position},animals:this.management.animals.map(a=>({...a})),queue:this.management.queue.map(o=>({...o})),plots:[...this.farm.plots.values()].map(plot=>({...plot}))};}
+  private snapshot():FarmSnapshot {return {version:1,fashionCatalogVersion:1,plotLayoutVersion:2,plotRevision:this.mapRevision,santaHatEquipped:this.santaHatEquipped,wingEquipped:this.equippedWing==='wing01',equippedWing:this.equippedWing,resetToken:this.resetToken,adminRevision:this.adminRevision,bulkPurchaseRevision:this.bulkPurchaseRevision,seedGiftRevision:this.seedGiftRevision,houseLevel:this.houseLevel,gold:this.management.gold,level:this.management.level,exp:this.management.exp,seeds:this.farm.seedCount('turnip-lv1'),turnips:this.farm.productCount('turnip'),seedInventory:{...this.farm.inventory.seeds},harvestInventory:{...this.farm.inventory.harvest},selectedSeedId:this.farm.selectedSeedId,selectedFeedKind:this.selectedFeedKind,activeTool:this.farm.activeTool,hoeId:this.farm.hoeId,hoeUses:this.farm.hoeUses,hoeInventory:[...this.farm.hoeInventory],hoeCharges:{...this.farm.hoeCharges},animalZoneUnlocked:this.management.animalZoneUnlocked,animalZonesUnlocked:{...this.management.animalZonesUnlocked},player:{...this.position},animals:this.management.animals.map(a=>({...a})),queue:this.management.queue.map(o=>({...o})),plots:[...this.farm.plots.values()].map(plot=>({...plot}))};}
   private restore(snapshot:FarmSnapshot):void {
     const revision=this.plotRevisionOf(snapshot.plotRevision);
     if(revision<this.mapRevision){snapshot={...snapshot,plots:[...this.farm.plots.values()].map(p=>({...p})),plotRevision:this.mapRevision};}
@@ -2215,6 +2249,122 @@ export class FarmScene extends Phaser.Scene {
       if(this.farmReady){this.farm.message=message;this.refreshHud();if(this.activePanel==='inventory'){this.openPanel('inventory');this.showPanelFeedback(message);}if(this.saveDirty)this.scheduleAutoSave();}
     }
   }
+  private fashionCrateContains(x:number,y:number):boolean{
+    return x>=722&&x<=766&&y>=245&&y<=284;
+  }
+  private nearFashionCrate():boolean{
+    // fishingSpot accepts up to 48 world px from its shore edge. Apply
+    // that same reach from the wooden crate's physical rectangle.
+    const x=Math.round(this.position.x),y=Math.round(this.position.y);
+    const dx=Math.max(722-x,0,x-766),dy=Math.max(257-y,0,y-284);
+    return Math.hypot(dx,dy)<=48;
+  }
+  private tryOpenFashionCrate():void{
+    if(!this.farmReady||this.coopActBusy||this.gachaBusy||this.seedGiftPreparing||this.seedGiftLocked||this.staffWalkTransition||this.isGameMenuOpen())return;
+    if(!this.nearFashionCrate()){
+      this.farm.message='เดินเข้าใกล้กล่องสุ่มก่อน';this.refreshHud();return;
+    }
+    this.requestGachaCatalog?.();this.openFashionGacha();
+  }
+  private drawFashionCrate():void{
+    // Opposite the owner's plaque, on the same front grass strip. A
+    // decorative world target; never consumes a crop cell or collider.
+    this.fashionCrate?.destroy();
+    const c=this.add.container(744,282).setDepth(282),g=this.add.graphics();
+    g.fillStyle(0x2c4932,.35).fillEllipse(0,2,45,8);
+    g.fillStyle(0x4e3328).fillRect(-22,-27,44,29);
+    g.fillStyle(0xa66b3e).fillRect(-20,-25,40,25);
+    g.fillStyle(0xc68b51).fillRect(-19,-20,38,5).fillRect(-19,-13,38,4).fillRect(-19,-6,38,4);
+    g.fillStyle(0x795035).fillRect(-19,-15,38,1).fillRect(-19,-8,38,1).fillRect(-19,-1,38,1);
+    g.fillStyle(0x4d382a).fillRect(-23,-27,46,9);
+    g.fillStyle(0xd6a064).fillRect(-21,-26,42,6);
+    g.fillStyle(0x595b51).fillRect(-19,-25,5,25).fillRect(14,-25,5,25);
+    g.fillStyle(0xa6a188).fillRect(-17,-23,1,21).fillRect(16,-23,1,21);
+    g.fillStyle(0x735833).fillRect(-4,-20,8,7);
+    g.fillStyle(0xebc27b).fillRect(-3,-19,6,5).fillRect(-1,-17,2,3);
+    const label=this.add.text(0,-33,'กล่องสุ่ม',{fontFamily:'Arial, sans-serif',fontSize:'10px',fontStyle:'bold',color:'#ffe9ae',stroke:'#3d3629',strokeThickness:3}).setOrigin(.5).setResolution(2);
+    c.add([g,label]);this.fashionCrate=c;
+  }
+  private fashionGachaSaleOpen():boolean{return this.saleSettings['gear:fashion-gacha']===true;}
+  private maybeReadGachaAdmin():void{
+    if(!supabase||this.gachaAdminRole!==undefined||this.gachaAdminLookup||this.fashionGachaSaleOpen()||this.fashionGachaPrice()===null||this.coopGuest||this.staffVisit||this.observingId)return;
+    this.gachaAdminLookup=true;const owner=this.accountId;
+    void this.repository.accountInfo().then(account=>{if(this.socialAlive&&this.accountId===owner){this.gachaAdminRole=account.isAdmin;if(this.activePanel==='gacha')this.openFashionGacha();}}).catch(()=>{this.gachaAdminRole=false;}).finally(()=>{this.gachaAdminLookup=false;});
+  }
+  private fashionGachaPrice():number|null{
+    const price=this.upgradePriceCatalog['fashion-gacha'];return Number.isSafeInteger(price)&&price!>0?price!:null;
+  }
+  private gachaLocked():boolean{
+    return !supabase||!this.farmReady||this.farmSaveConflict||this.coopGuest||!!this.staffVisit||!!this.observingId||this.staffWalkTransition||this.seedGiftPreparing||this.seedGiftLocked||!this.nearFashionCrate();
+  }
+  private openFashionGacha():void{
+    const panel=document.querySelector<HTMLElement>('#shop-panel')!,content=document.querySelector<HTMLElement>('#shop-content')!;
+    this.activePanel='gacha';panel.dataset.mode='gacha';panel.hidden=false;
+    document.querySelector<HTMLElement>('#shop-title')!.textContent='กล่องสุ่ม';
+    this.maybeReadGachaAdmin();
+    content.innerHTML=fashionGachaMarkup({gold:this.management.gold,price:this.fashionGachaPrice(),saleOpen:this.fashionGachaSaleOpen(),admin:this.gachaAdminRole===true,owned:id=>id!==this.gachaHiddenItem&&this.farm.productCount(id)>0,busy:this.gachaBusy,locked:!!this.gachaLocked(),lockedReason:this.nearFashionCrate()?'กลับฟาร์มของตัวเองก่อน':'เดินเข้าใกล้กล่องสุ่มก่อน',animating:this.gachaAnimating,last:this.gachaLast,message:this.gachaMessage,error:this.gachaError});
+    const feedback=content.querySelector<HTMLElement>('.gacha-feedback');if(feedback)feedback.textContent=this.gachaMessage;
+    const draw=content.querySelector<HTMLButtonElement>('[data-gacha-draw]')!;
+    draw.onclick=()=>void this.drawFashionGacha();
+    const skip=content.querySelector<HTMLButtonElement>('[data-gacha-skip]');if(skip)skip.onclick=()=>this.gachaSkip?.();
+    const goInventory=content.querySelector<HTMLButtonElement>('[data-gacha-inventory]');if(goInventory)goInventory.onclick=()=>this.openPanel('inventory');
+    content.querySelector<HTMLButtonElement>('[data-gacha-back]')!.onclick=()=>{panel.hidden=true;this.activePanel=null;};
+    document.querySelector<HTMLButtonElement>('#shop-close')!.onclick=()=>{panel.hidden=true;this.activePanel=null;};
+  }
+  private async drawFashionGacha():Promise<void>{
+    if(this.gachaBusy||this.gachaLocked()||this.coopActBusy||this.fishingBusy||this.santaDrawBusy||this.penPurchaseBusy||this.bulkPurchaseBusy||this.selfGrantBusy||this.harvestInFlight||this.cropQueue.length||this.drainingCrops)return;
+    const price=this.fashionGachaPrice();
+    if(price===null||(!this.fashionGachaSaleOpen()&&this.gachaAdminRole!==true)||this.management.gold<price||GACHA_FASHION_IDS.every(id=>this.farm.productCount(id)>0))return;
+    this.gachaBusy=true;this.gachaLast=undefined;this.gachaMessage='';this.gachaError=false;this.openFashionGacha();
+    let lock=false;
+    const owner=this.accountId,reset=this.resetToken;
+    try{
+      // Flush the current walking position as part of the existing save
+      // pipeline, not a new location query or polling loop.
+      this.scheduleAutoSave();await this.flushAutoSave();
+      if(this.fashionGachaPrice()!==price)throw Error('ราคาเปลี่ยนแปลง กรุณาเปิดใหม่');
+      if(!this.fashionGachaSaleOpen()&&this.gachaAdminRole!==true)throw Error('กล่องสุ่มยังปิดอยู่');
+      if(!owner||this.accountId!==owner||this.resetToken!==reset||this.activePanel!=='gacha'||this.gachaLocked()||this.saveDirty||this.savePromise||this.coopActBusy||this.fishingBusy||this.santaDrawBusy||this.bulkPurchaseBusy||this.penPurchaseBusy||this.harvestInFlight||this.cropQueue.length||this.drainingCrops)throw Error('การบันทึกยังไม่พร้อม กรุณาลองใหม่');
+      this.coopActBusy=true;lock=true;this.gachaInFlight=true;
+      const revision=this.adminRevision,requestId=crypto.randomUUID();
+      const previous=new Set(GACHA_FASHION_IDS.filter(id=>this.farm.productCount(id)>0));
+      const send=()=>this.repository.drawFashion(requestId,revision,price,reset);
+      let result:Awaited<ReturnType<FarmRepository['drawFashion']>>;
+      try{result=await send();}
+      catch(error){
+        const code=String((error as {code?:string}).code??'');
+        if(code==='P0001'||code==='42501')throw error;
+        try{result=await send();}
+        catch{this.requireFreshFarmState('ยังยืนยันผลการสุ่มไม่ได้ กรุณาโหลดฟาร์มใหม่ก่อนสุ่มอีกครั้ง');return;}
+      }
+      const item=result.item as GachaFashionId,state=result.state;
+      const nextRevision=state.adminRevision??0;
+      if(this.accountId!==owner||state.resetToken!==reset||this.resetToken!==reset||nextRevision!==revision+1||nextRevision<this.adminRevision||!GACHA_FASHION_IDS.includes(item)||previous.has(item)||result.cost!==price||result.rarity!==FASHION_EFFECTS[item].rarity||!(Number(state.harvestInventory?.[item])>0)){
+        this.requireFreshFarmState('พบข้อมูลการสุ่มเปลี่ยนแปลง กรุณาโหลดฟาร์มใหม่ก่อนสุ่มอีกครั้ง');return;
+      }
+      this.gachaHiddenItem=item;this.applyAdminUpdate(state);
+      if(!this.farmReady)return;
+      // The authoritative reward is already committed and applied exactly
+      // once. This is a short mystery-card opening, not a fake odds reel.
+      if(this.activePanel==='gacha'&&!document.hidden&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches&&this.socialAlive){
+        this.gachaAnimating=true;this.openFashionGacha();
+        await new Promise<void>(resolve=>{
+          const finish=()=>{window.clearTimeout(timer);this.events.off(Phaser.Scenes.Events.SHUTDOWN,finish);if(this.gachaSkip===finish)this.gachaSkip=undefined;resolve();};
+          const timer=window.setTimeout(finish,1450);this.gachaSkip=finish;this.events.once(Phaser.Scenes.Events.SHUTDOWN,finish);
+        });
+        this.gachaAnimating=false;
+      }
+      this.gachaHiddenItem=undefined;this.gachaLast=item;this.gachaMessage='ได้รับ '+FASHION_EFFECTS[item].name+' แล้ว สามารถสวมใส่จากกระเป๋าได้';
+    }catch(error){
+      const detail=String((error as {message?:string}).message??error);
+      if(detail.includes('Farm reset')||detail.includes('Admin update pending')){this.requireFreshFarmState('ข้อมูลฟาร์มเปลี่ยนแปลง กรุณาโหลดใหม่ก่อนสุ่ม');return;}
+      this.gachaError=true;
+      this.gachaMessage=detail.includes('Return to own farm')?'กลับฟาร์มของตัวเองก่อนสุ่ม':detail.includes('เดินไปใกล้')?'เดินเข้าใกล้กล่องสุ่มก่อน':detail.includes('เงินไม่เพียงพอ')?'ทองไม่เพียงพอ':detail.includes('สะสมแฟชั่นครบแล้ว')?'สะสมแฟชั่นครบแล้ว':detail.includes('ยังไม่เปิดใช้งาน')?'ยังไม่เปิดให้สุ่ม · รอผู้ดูแลตั้งราคา':detail.includes('ปิด')?'กล่องสุ่มยังปิดอยู่':detail.includes('ราคาเปลี่ยนแปลง')?'ราคาเปลี่ยนแปลง กรุณาเปิดกล่องใหม่':detail.includes('การบันทึกยังไม่พร้อม')?detail:'สุ่มไม่สำเร็จ กรุณาลองใหม่';
+    }finally{
+      this.gachaBusy=false;this.gachaInFlight=false;this.gachaAnimating=false;this.gachaHiddenItem=undefined;this.gachaSkip=undefined;if(lock)this.coopActBusy=false;
+      if(this.farmReady&&this.socialAlive){this.refreshHud();if(this.activePanel==='gacha')this.openFashionGacha();if(this.saveDirty)this.scheduleAutoSave();}
+    }
+  }
   private commerceSummary(mode:'shop'|'market'|'inventory'):string {
     const copy={shop:['ร้านค้าของฟาร์ม','ซื้อเมล็ด อุปกรณ์ และสัตว์เพื่อพัฒนาฟาร์ม'],market:['ตลาดของฟาร์ม','เปลี่ยนผลผลิตที่สะสมเป็นเหรียญ'],inventory:['กระเป๋าของฉัน','ดูของที่มีและเลือกใช้ไอเทมพิเศษ']}[mode];
     const icon=mode==='shop'?'🛒':mode==='market'?'🧺':'🎒';
@@ -2237,8 +2387,9 @@ export class FarmScene extends Phaser.Scene {
     }
   }
 
-  private openPanel(mode:'shop'|'market'|'factory'|'inventory', shopTab:'seeds'|'tools'|'animals'|'factory'=this.shopTab, shopCrop:'turnip'|'carrot'|'potato'|'tomato'|'pumpkin'=this.shopCrop):void{
+  private openPanel(mode:'shop'|'market'|'factory'|'inventory'|'gacha', shopTab:'seeds'|'tools'|'animals'|'factory'=this.shopTab, shopCrop:'turnip'|'carrot'|'potato'|'tomato'|'pumpkin'=this.shopCrop):void{
     if(this.bulkPurchaseBusy||this.seedGiftPreparing||this.seedGiftLocked&&mode!=='inventory')return;
+    if(mode==='gacha'){this.openFashionGacha();return;}
     if(mode==='factory'&&!this.hasUnlockedAnimalZone())return;
     this.activePanel=mode;const panel=document.querySelector<HTMLElement>('#shop-panel')!,title=document.querySelector<HTMLElement>('#shop-title')!,content=document.querySelector<HTMLElement>('#shop-content')!;
     this.shopTab=shopTab;this.shopCrop=shopCrop;panel.dataset.mode=mode;panel.hidden=false;title.textContent=mode==='shop'?'ร้านค้าฟาร์ม':mode==='factory'?'โรงงานผลิตอาหารสัตว์':mode==='inventory'?'กระเป๋าไอเทม':'ตลาดรับซื้อผลผลิต';
@@ -2247,7 +2398,7 @@ export class FarmScene extends Phaser.Scene {
       const cropArt:Record<string,string>={turnip:this.itemArt('turnip'),potato:this.itemArt('potato'),carrot:this.itemArt('carrot'),tomato:this.itemArt('tomato'),pumpkin:this.itemArt('pumpkin')};
       const animalNames={chicken:'ไก่',pig:'หมู',cow:'วัว'};
       const animalArt:Record<AnimalKind,string>={chicken:this.itemArt('chicken'),pig:this.itemArt('pig'),cow:this.itemArt('cow')};
-      const inventoryListing=()=>{const wingCard=(Object.keys(FASHION_EFFECTS) as WingId[]).filter(id=>this.farm.productCount(id)>0).map(id=>`<button type="button" class="inventory-card fashion-item" data-inventory-group="เครื่องแต่งกาย" data-wing-toggle="${id}" aria-pressed="${this.equippedWing===id}"><span>${FASHION_EFFECTS[id].icon}</span><div><b>${FASHION_EFFECTS[id].name}</b><small>${this.equippedWing===id?'ถอดแฟชั่น':'สวมแฟชั่น'} · ไม่มีผลต่อเกม</small></div><strong>×${this.farm.productCount(id)}</strong></button>`).join('');const rows:Array<{icon:string;name:string;count:number;detail:string}>=[];for(const seed of this.farm.seedVariants())if(this.farm.seedCount(seed.id)>0)rows.push({icon:this.itemArt(seed.cropId),name:`เมล็ด${cropName(seed.cropId)} Lv.${seed.level}`,count:this.farm.seedCount(seed.id),detail:'เมล็ดพันธุ์'});for(const crop of CROPS)if(this.farm.productCount(crop.id)>0)rows.push({icon:this.itemArt(crop.id),name:crop.name,count:this.farm.productCount(crop.id),detail:'ผลผลิตพืช'});for(const [id,name,kind] of [['egg','ไข่','chicken'],['bacon','เบคอน','pig'],['milk','นมวัว','cow'],['chicken-feed','อาหารไก่','chicken'],['pig-feed','อาหารหมู','pig'],['cow-feed','อาหารวัว','cow']] as const)if(this.farm.productCount(id)>0)rows.push({icon:this.itemArt(id),name,count:this.farm.productCount(id),detail:'ปศุสัตว์'});for(const c of CROPS)if(this.farm.productCount('crop-thief-'+c.id)>0)rows.push({icon:'🧤',name:'ที่ขโมย'+c.name,count:this.farm.productCount('crop-thief-'+c.id),detail:'อุปกรณ์'});for(const id of this.farm.hoeInventory)if(this.farm.hoeCharges[id]>0)rows.push({icon:this.itemArt(`hoe-${id}`),name:HOES[id].name,count:this.farm.hoeCharges[id],detail:`จำนวนใช้คงเหลือ · สูงสุด ${HOES[id].capacity}`});for(const kind of ['chicken','pig','cow'] as const){const count=this.management.animals.filter(animal=>animal.kind===kind).length;if(count)rows.push({icon:animalArt[kind],name:animalNames[kind],count,detail:'สัตว์ในฟาร์ม'});}return `<div class="commerce-section-title"><h3>ไอเทมที่มี</h3><small>จำนวนคงเหลือในกระเป๋า</small></div><div class="inventory-grid">${wingCard}${rows.map(item=>`<article class="inventory-card" data-inventory-group="${item.detail.startsWith('จำนวนใช้')?'อุปกรณ์':item.detail}"><span>${item.icon}</span><div><b>${item.name}</b><small>${item.detail}</small></div><strong>×${item.count}</strong></article>`).join('')}</div>`;};
+      const inventoryListing=()=>{const wingCard=(Object.keys(FASHION_EFFECTS) as WingId[]).filter(id=>this.farm.productCount(id)>0).map(id=>{const item=FASHION_EFFECTS[id];return `<button type="button" class="inventory-card fashion-item" data-rarity="${item.rarity}" data-inventory-group="แฟชั่นตกแต่ง" data-wing-toggle="${id}" aria-pressed="${this.equippedWing===id}"><span>${grantFashionPreview(id,item.icon)}</span><div><b>${item.name}</b>${rarityBadge(item.rarity)}<small>${this.equippedWing===id?'สวมใส่อยู่':'กดเพื่อสวมใส่'} · ตกแต่งเท่านั้น</small></div><strong>x${this.farm.productCount(id)}</strong></button>`;}).join('');const rows:Array<{icon:string;name:string;count:number;detail:string}>=[];for(const seed of this.farm.seedVariants())if(this.farm.seedCount(seed.id)>0)rows.push({icon:this.itemArt(seed.cropId),name:`เมล็ด${cropName(seed.cropId)} Lv.${seed.level}`,count:this.farm.seedCount(seed.id),detail:'เมล็ดพันธุ์'});for(const crop of CROPS)if(this.farm.productCount(crop.id)>0)rows.push({icon:this.itemArt(crop.id),name:crop.name,count:this.farm.productCount(crop.id),detail:'ผลผลิตพืช'});for(const [id,name,kind] of [['egg','ไข่','chicken'],['bacon','เบคอน','pig'],['milk','นมวัว','cow'],['chicken-feed','อาหารไก่','chicken'],['pig-feed','อาหารหมู','pig'],['cow-feed','อาหารวัว','cow']] as const)if(this.farm.productCount(id)>0)rows.push({icon:this.itemArt(id),name,count:this.farm.productCount(id),detail:'ปศุสัตว์'});for(const c of CROPS)if(this.farm.productCount('crop-thief-'+c.id)>0)rows.push({icon:'🧤',name:'ที่ขโมย'+c.name,count:this.farm.productCount('crop-thief-'+c.id),detail:'อุปกรณ์'});for(const id of this.farm.hoeInventory)if(this.farm.hoeCharges[id]>0)rows.push({icon:this.itemArt(`hoe-${id}`),name:HOES[id].name,count:this.farm.hoeCharges[id],detail:`จำนวนใช้คงเหลือ · สูงสุด ${HOES[id].capacity}`});for(const kind of ['chicken','pig','cow'] as const){const count=this.management.animals.filter(animal=>animal.kind===kind).length;if(count)rows.push({icon:animalArt[kind],name:animalNames[kind],count,detail:'สัตว์ในฟาร์ม'});}return `<div class="commerce-section-title"><h3>ไอเทมที่มี</h3><small>จำนวนคงเหลือในกระเป๋า</small></div><div class="inventory-grid">${wingCard}${rows.map(item=>`<article class="inventory-card" data-inventory-group="${item.detail.startsWith('จำนวนใช้')?'อุปกรณ์':item.detail}"><span>${item.icon}</span><div><b>${item.name}</b><small>${item.detail}</small></div><strong>×${item.count}</strong></article>`).join('')}</div>`;};
       const listing=mode==='inventory'?inventoryListing():mode==='factory'?factoryMenuMarkup({costs:{chicken:this.management.animalSettings.chicken.feedCropCost,pig:this.management.animalSettings.pig.feedCropCost,cow:this.management.animalSettings.cow.feedCropCost},stock:id=>this.farm.productCount(id),art:id=>this.itemArt(id)}):shopTab==='seeds'?`<p class="shop-lead">เลือกซื้อเมล็ด · ระดับเมล็ดยังคงให้ผลผลิตเพิ่มขึ้น</p><nav class="crop-tabs commerce-crop-tabs" aria-label="ชนิดพืช">${CROPS.map(crop=>`<button type="button" data-shop-crop="${crop.id}" class="${shopCrop===crop.id?'active':''}" aria-pressed="${shopCrop===crop.id}">${cropArt[crop.id]}<span>${crop.name}</span></button>`).join('')}</nav>${(()=>{const crop=CROPS.find(item=>item.id===shopCrop)??CROPS[0]!;return `<article class="shop-crop"><header><span class="crop-badge">${cropArt[crop.id]}</span><div><b>${crop.name}</b><small>เมล็ด Lv.1–5 · เก็บผลผลิตเป็นชนิดพืชเดียวกัน</small></div></header><div class="seed-levels">${this.farm.seedVariants(crop.id).map(seed=>`<div class="seed-level"><b class="commerce-level">Lv.${seed.level}</b><span class="commerce-seed-art" aria-hidden="true">${cropArt[crop.id]}</span><small class="commerce-stock">มี ${this.farm.seedCount(seed.id)} เมล็ด</small><div class="commerce-specs"><small>เวลาโต <b>${Math.ceil(seed.growthMs/1000)} วิ</b></small><small>ผลผลิต <b>×${seed.harvestQuantity}</b></small></div><button type="button" data-buy-seed="${seed.id}"><span>เลือกจำนวนซื้อ</span><strong>🪙 ${this.shopPrice(seed.seedPrice).toLocaleString('th-TH')}</strong></button></div>`).join('')}</div></article>`;})()}`:shopTab==='tools'?`<div class="hoe-shop-grid">${(['stone','iron','diamond'] as const).map(id=>`<article class="hoe-card"><span>${this.itemArt(`hoe-${id}`)}</span><b>${HOES[id].name}</b><small>พรวน ${HOES[id].capacity} ช่อง</small><button type="button" data-buy-hoe="${id}">🪙${this.shopPrice(this.hoePrices[id])}</button></article>`).join('')}</div>`:`<div class="animal-zone-list">${(['chicken','pig','cow'] as const).map(kind=>{const unlocked=this.management.animalZonesUnlocked[kind],count=this.management.animals.filter(a=>a.kind===kind).length;return `<article class="animal-zone-card ${unlocked?'unlocked':'locked'}"><header>${animalArt[kind]}<div><b>${ANIMAL_PENS[kind].label}</b><small>${unlocked?'🔓 ปลดล็อกแล้ว':`🔒 ยังล็อก · ปลดล็อกโซนนี้ ${ANIMAL_ZONE_PRICES[kind].toLocaleString("en-US")} เหรียญ`}</small></div></header><p>${count} ตัว · ผลผลิต ${this.management.animalSettings[kind].productionMinutes} นาที</p>${unlocked?`<button type="button" data-buy-animal="${kind}">ซื้อ${animalNames[kind]} 🪙${this.shopPrice(this.animalPrices[kind])}</button>`:`<button type="button" data-unlock-zone="${kind}">ปลดล็อกเล้า 🪙${ANIMAL_ZONE_PRICES[kind].toLocaleString("en-US")}</button>`}</article>`;}).join('')}</div>`;
       content.innerHTML=`${mode==='factory'?'':this.commerceSummary(mode)}${tabs}${listing}`;
       if(mode==='inventory'&&this.canSelfGrant())mountStaffSelfGrant(content,this.staffGrantOptions(),this.selfGrantBusy||this.coopActBusy,this.selfGrantSelection,(option,quantity)=>void this.grantStaffSelf(option,quantity));
@@ -2257,11 +2408,11 @@ export class FarmScene extends Phaser.Scene {
           if(id.endsWith('-feed')||this.farm.productCount(id)<1)continue;
           const coupon=id==='shop-coupon',hat=id===SANTA_HAT;
           const usable=coupon||hat;
-          const row=document.createElement(usable?'button':'article');row.className='inventory-card'+(usable?' fashion-item':'');
+          const row=document.createElement(usable?'button':'article');row.className='inventory-card'+(hat?' fashion-item':'');if(hat)row.dataset.rarity='rare';
           row.dataset.inventoryGroup=hat?'เครื่องแต่งกาย':coupon?'ไอเทมพิเศษ':id.startsWith('fish-')?'ผลผลิตจากการตกปลา':'อุปกรณ์ตกปลา';
           const icon=document.createElement('span');icon.innerHTML=this.itemArt(id);
           const label=document.createElement('div');
-          const title=document.createElement('b');title.textContent=name;label.append(title);
+          const title=document.createElement('b');title.textContent=name;label.append(title);if(hat)label.insertAdjacentHTML('beforeend',rarityBadge('rare'));
           const hint=document.createElement('small');hint.textContent=usable?(coupon?'กดใช้ส่วนลด':this.santaHatEquipped?'สวมอยู่ · กดเพื่อถอด':'กดเพื่อสวมหมวก'):(row.dataset.inventoryGroup??'ไอเทม');label.append(hint);
           const count=document.createElement('strong');count.textContent='×'+this.farm.productCount(id);
           row.append(icon,label,count);
@@ -2301,7 +2452,7 @@ export class FarmScene extends Phaser.Scene {
       }
       content.querySelectorAll<HTMLButtonElement>('[data-wing-toggle]').forEach(button=>button.onclick=()=>{
         const id=button.dataset.wingToggle as WingId;
-        if(!Object.hasOwn(FASHION_EFFECTS,id)||!this.farm.productCount(id))return;
+        if(this.coopActBusy||this.gachaBusy||!Object.hasOwn(FASHION_EFFECTS,id)||!this.farm.productCount(id))return;
         this.equippedWing=this.equippedWing===id?null:id;
         this.scheduleAutoSave();
         this.openPanel('inventory');
@@ -2962,6 +3113,14 @@ export class FarmScene extends Phaser.Scene {
     const giftRevision=snapshot.seedGiftRevision??0;
     if(giftRevision<this.seedGiftRevision)return true;
     if(giftRevision>this.seedGiftRevision){if(!this.reconcileSeedGift(snapshot))this.requireFreshFarmState('ข้อมูลส่งเมล็ดบนเซิร์ฟเวอร์เปลี่ยนแล้ว กรุณาโหลดเกมใหม่');return true;}
+    const gachaSource=snapshot.saveSource==='fashion-gacha';
+    if(gachaSource&&this.gachaInFlight&&revision>this.adminRevision){
+      this.gachaHiddenItem=GACHA_FASHION_IDS.find(id=>Number(snapshot.harvestInventory?.[id]??0)>this.farm.productCount(id))??this.gachaHiddenItem;
+    }
+    if(gachaSource&&revision>this.adminRevision&&!this.gachaInFlight){
+      if(this.saveDirty||this.savePromise||this.coopActBusy||this.coopGuest||this.staffVisit||this.observingId){this.requireFreshFarmState('ได้รับแฟชั่นจากที่อื่น กรุณาโหลดฟาร์มใหม่');return true;}
+      this.restore({...snapshot,player:{...this.position}});if(this.activePanel)this.openPanel(this.activePanel);return true;
+    }
     const newBulk=(snapshot.bulkPurchaseRevision??0)>this.bulkPurchaseRevision;
     const bulkSource=snapshot.saveSource==='bulk-purchase';
     if(newBulk&&!this.bulkPurchaseInFlight){
@@ -2979,7 +3138,7 @@ export class FarmScene extends Phaser.Scene {
     const santaSource=snapshot.saveSource==='santa-reward';
     const incomingHarvestRevision=snapshot.harvestRevision??0;
     const newHarvest=incomingHarvestRevision>this.harvestRevision;
-    if(revision<=this.adminRevision&&!newHarvest&&!newBulk)return snapshot.saveSource==='admin'||snapshot.saveSource==='admin-gold'||snapshot.saveSource==='fishing'||penSource||harvestSource||bulkSource||santaSource||snapshot.saveSource==='seed-gift';
+    if(revision<=this.adminRevision&&!newHarvest&&!newBulk)return snapshot.saveSource==='admin'||snapshot.saveSource==='admin-gold'||snapshot.saveSource==='fishing'||penSource||harvestSource||bulkSource||santaSource||gachaSource||snapshot.saveSource==='seed-gift';
     if(newHarvest&&!this.harvestInFlight){
       if(revision<this.adminRevision||this.saveDirty||this.savePromise||this.coopActBusy||this.coopGuest||this.staffVisit||this.observingId){
         this.requireFreshFarmState('ข้อมูลเก็บเกี่ยวบนเซิร์ฟเวอร์เปลี่ยนแล้ว กรุณาโหลดเกมใหม่เพื่อป้องกันเซฟทับ');return true;
@@ -3023,7 +3182,7 @@ export class FarmScene extends Phaser.Scene {
     }
     if(!this.farm.productCount(SANTA_HAT))this.santaHatEquipped=false;
     if(this.equippedWing&&!this.farm.productCount(this.equippedWing))this.equippedWing=null;
-    this.notifyItems(previous);
+    if(!(gachaSource&&this.gachaInFlight))this.notifyItems(previous);
     for(const [key,count] of Object.entries(snapshot.seedInventory??{})){
       if(!full&&(kind!=='seed'||id!==key))continue;
       const delta=count-this.farm.seedCount(key);
@@ -3169,7 +3328,7 @@ export class FarmScene extends Phaser.Scene {
     };
     if(tool==='hoe'){
       if(this.farm.hoeUses<1)return null;
-      for(let row=9;row<=21;row++)for(let col=-8;col<=16;col++)if(this.isCropTile(col,row)&&!this.farm.get(col,row)?.tilled)add(col,row);
+      for(let row=9;row<=21;row++)for(let col=-8;col<=19;col++)if(this.isCropTile(col,row)&&!this.farm.get(col,row)?.tilled)add(col,row);
     }else for(const p of this.farm.plots.values()){
       const mine=!p.plantedBy||p.plantedBy===this.accountId;
       if(tool==='seed'&&p.tilled&&p.plantedAt===null&&(!p.tilledBy||p.tilledBy===this.accountId)||
@@ -3276,12 +3435,12 @@ export class FarmScene extends Phaser.Scene {
     this.blockers.push(...lake(this));
     for(let x=0;x<MAP_WIDTH;x+=53){oak(this,x,38+Math.round(14*Math.sin(x)),false);oak(this,x+22,MAP_HEIGHT+32,false);}
     // Group trees around the meadows and leave the farm lanes unobstructed.
-    for(const [cx,cy,r] of [[5,5,3],[14,5,3],[38,5,3],[70,7,5],[5,18,2],[8,33,4],[8,40,3],[51,19,3],[69,35,5],[76,23,2]]){
+    for(const [cx,cy,r] of [[5,5,3],[14,5,3],[38,5,3],[70,7,5],[3,18,1],[3,33,1],[8,40,3],[51,19,3],[69,35,5],[76,23,2]]){
       for(let i=0;i<r*3;i++){
         const a=i*2.4,d=Math.sqrt(i/(r*3))*r;
         const x=Math.round((cx+Math.cos(a)*d)*32),y=Math.round((cy+Math.sin(a)*d)*32);
         if(road(x>>5,y>>5)||road(x>>5,(y>>5)-1))continue;
-        if(x>=10*TILE_SIZE&&x<30*TILE_SIZE&&y>=10*TILE_SIZE&&y<42*TILE_SIZE)continue;
+        if(x>=6*TILE_SIZE&&x<30*TILE_SIZE&&y>=10*TILE_SIZE&&y<42*TILE_SIZE)continue;
         this.trees?.push({x,y});oak(this,x,y,i%4===0);this.bush(x+28,y+12);
         this.blockers.push({x:x-12,y:y-6,width:24,height:26});
       }
@@ -3307,6 +3466,58 @@ export class FarmScene extends Phaser.Scene {
     this.houseView.add([this.add.image(-padX,-padTop,key).setOrigin(0),this.add.rectangle(0,-4,span,132,0,0).setOrigin(0)]);
     this.houseBlocker={x,y:y+12,width:span,height:116};
     this.blockers.push(this.houseBlocker);
+    this.drawHouseSign();
+  }
+  private rememberStaffFarmNames(row:StaffWalkResult):void{
+    this.staffFarmNames.set(row.id,row.name);
+    for(const peer of row.peers??[])this.staffFarmNames.set(peer.id,peer.name);
+  }
+  private farmSignOwner():string{
+    const own=this.ownFarmUsername||this.rankUsername||this.coopName;
+    // A staff target may itself be visiting another farm. Only use the
+    // actual map owner's id, not the followed player's name.
+    if(this.staffVisit){
+      const map=this.staffVisit.map;
+      if(map===this.accountId)return own;
+      return this.staffFarmNames.get(map)||this.socialNames.get(map)||'';
+    }
+    // Remote spectator response does not identify the map owner; do not
+    // mislabel it with the visitor or observed player's personal username.
+    if(this.observingId&&!this.observingCoopPeer)return '';
+    if(this.coopGuest)return this.coopGuestName||(this.coopOwner?this.socialNames.get(this.coopOwner):'')||'';
+    return own;
+  }
+  private refreshHouseSign():void{
+    const label=this.houseSignText;if(!label)return;
+    const name=this.farmSignOwner().trim()||'ฟาร์ม';
+    if(this.houseSignRawName===name)return;
+    this.houseSignRawName=name;
+    const graphemes=name.match(/\P{M}\p{M}*|\p{M}+/gu)??Array.from(name);
+    const chars=graphemes.slice(0,40);
+    label.setText(chars.join('')+(chars.length<graphemes.length?'…':''));
+    while(label.width>84&&chars.length>1){chars.pop();label.setText(chars.join('')+'…');}
+  }
+  private drawHouseSign():void{
+    // At the front-right lawn strip, below the house's y=256 collider and
+    // above the main y=288 path. Decorative only; no new blocker or purchase.
+    this.houseSign?.destroy();
+    const sign=this.add.container(886,282).setDepth(282);
+    const g=this.add.graphics();
+    g.fillStyle(0x2d4932,.32).fillEllipse(0,1,100,8);
+    for(const x of [-35,35]){
+      g.fillStyle(0x4b342b).fillRect(x-3,-24,7,26);
+      g.fillStyle(0x91603d).fillRect(x-1,-23,4,24);
+      g.fillStyle(0xc18b52).fillRect(x-1,-20,1,19);
+    }
+    g.fillStyle(0x493027).fillRect(-49,-25,98,18);
+    g.fillStyle(0x8b5635).fillRect(-47,-23,94,14);
+    g.fillStyle(0xba854d).fillRect(-46,-22,92,4);
+    g.fillStyle(0xa76e41).fillRect(-46,-17,92,7);
+    g.fillStyle(0x70452e).fillRect(-46,-11,92,2);
+    g.fillStyle(0xd29d61).fillRect(-44,-20,20,1).fillRect(22,-14,22,1);
+    g.fillStyle(0xe2bf7a).fillRect(-45,-18,2,2).fillRect(43,-18,2,2);
+    const label=this.add.text(0,-16,'ฟาร์ม',{fontFamily:'Arial, sans-serif',fontSize:'12px',fontStyle:'bold',color:'#fff0c7',stroke:'#543426',strokeThickness:1}).setOrigin(.5).setResolution(2);
+    sign.add([g,label]);this.houseSign=sign;this.houseSignText=label;this.houseSignRawName='';this.refreshHouseSign();
   }
   private paintPenMarks(g:Phaser.GameObjects.Graphics,marks:readonly CottageMark[],dx=0,dy=0):void{
     for(const mark of marks){

@@ -1,3 +1,4 @@
+import { version as APP_VERSION } from '../package.json';
 import { OUTFITS, isDetailedOutfit, isLegacyOutfit, isNewPremiumOutfit, outfitPreview } from './simulation/outfits';
 import { mountSaleSettings, readSales } from './admin/saleSettings';
 import { bindSettingForm } from './admin/settingForm';
@@ -8,6 +9,8 @@ import { setupAdminDashboard, suspendAdminDashboard } from './admin/dashboard';
 import { startOnlinePresence,stopOnlinePresence } from './services/onlinePresence';
 import { stopAdminOnlineActivity } from './admin/onlineActivity';
 import { AdaptiveCheck } from './services/networkPolicy';
+
+document.querySelectorAll<HTMLElement>('.app-version').forEach(el=>el.textContent='SOFTFARM v'+APP_VERSION);
 
 const authService = import('./services/farmRepository').then(async ({ FarmRepository }) => {
   const { supabase } = await import('./services/supabase');
@@ -165,7 +168,7 @@ function returnToLogin(): void {
   document.body.classList.remove('dashboard-ready');
   adminRoot.hidden=true;adminRoot.classList.remove('dashboard-enter');gameRoot.hidden=false;
   ++settingsGeneration;loadingSettings=false;adminStatus.textContent='';document.querySelector<HTMLInputElement>('#admin-crop-search')!.value='';
-  for(const id of ['admin-crops','admin-tools','admin-animals','admin-upgrades','admin-thief-prices','admin-fish-prices','admin-fishing-gear','admin-wardrobe'])document.getElementById(id)?.replaceChildren();
+  for(const id of ['admin-crops','admin-tools','admin-animals','admin-upgrades','admin-thief-prices','admin-fish-prices','admin-fishing-gear','admin-wardrobe','admin-fashion-gacha'])document.getElementById(id)?.replaceChildren();
   gameRoot.classList.remove('game-fade-in');
   gate.hidden = false;
   gate.classList.remove('is-leaving');
@@ -272,6 +275,18 @@ function renderUpgradeAdmin(prices:Record<string,number>,repository:import('./se
   document.querySelector('#admin-thief-prices')?.replaceChildren();
   document.querySelector('#admin-fish-prices')?.replaceChildren();
   document.querySelector('#admin-fishing-gear')?.replaceChildren();
+  const fashionHost=document.querySelector<HTMLElement>('#admin-fashion-gacha')!;fashionHost.replaceChildren();
+  const fashionForm=document.createElement('form');fashionForm.className='admin-crop-row';fashionForm.dataset.sale='gear:fashion-gacha';
+  const fashionTitle=document.createElement('strong');fashionTitle.textContent='กล่องสุ่ม · 20 ชิ้น';
+  const fashionField=document.createElement('label');fashionField.textContent='ราคาต่อกล่อง (เหรียญ)';
+  const fashionInput=document.createElement('input');fashionInput.type='number';fashionInput.min='1';fashionInput.step='1';fashionInput.required=true;fashionInput.max='1000000000';fashionInput.placeholder='ยังไม่ได้ตั้งราคา';
+  const configured=Number.isSafeInteger(prices['fashion-gacha'])&&prices['fashion-gacha']!>0;
+  fashionInput.value=configured?String(prices['fashion-gacha']):'';fashionForm.dataset.priceConfigured=String(configured);fashionField.append(fashionInput);
+  const fashionSave=document.createElement('button');fashionSave.type='submit';fashionSave.textContent='บันทึก';
+  const fashionNote=document.createElement('p');fashionNote.className='admin-fine-print';fashionNote.textContent='ปิดขาย: เฉพาะแอดมินที่เป็นผู้เล่นเท่านั้นที่เปิดกล่องทดสอบได้หลังตั้งราคา · เปิดขาย: ผู้เล่นทุกคนที่มีเหรียญพอ';
+  fashionForm.append(fashionTitle,fashionField,fashionSave);bindSettingForm(fashionForm,async()=>{await repository.updateUpgradePrice('fashion-gacha',Number(fashionInput.value));fashionForm.dataset.priceConfigured='true';const sale=fashionForm.querySelector<HTMLInputElement>('input[type=checkbox]');if(sale)sale.disabled=false;});
+  fashionHost.append(fashionNote,fashionForm);
+
   for(const [key,label] of [['house-2','บ้านระดับ 2'],['house-3','บ้านระดับ 3'],['house-4','บ้านระดับ 4'],['house-5','บ้านระดับ 5'],...Object.entries(OUTFITS).filter(([id])=>!isLegacyOutfit(id)).map(([id,name])=>['character-'+id,name]),...CROPS.map(c=>['crop-thief-'+c.id,'ที่ขโมย'+c.name]),['fish-carp','ปลาตะเพียน'],['fish-snakehead','ปลาช่อน'],['fish-tilapia','ปลาทับทิม'],['wooden-rod','เบ็ดตกปลาไม้'],['fishing-bait','เหยื่อตกปลา']]){
     const form=document.createElement('form');form.className='admin-crop-row';
     const title=document.createElement('strong');title.textContent=label!;
@@ -362,6 +377,21 @@ async function saveCropSetting(row:HTMLFormElement,cropId:CropId,level:number):P
   const {repository}=await authService;await repository.updateCropLevelSetting(cropId,level,{seedPrice:input('seedPrice'),sellPrice:input('sellPrice'),growthMinutes:input('growthMinutes'),yieldMultiplier:input('yieldMultiplier')});
 }
 refreshButton.onclick=()=>void refreshAdminData();
+// The authenticated admin can enter their own farm for closed-sale testing.
+// Refreshing the page returns to the normal dashboard route; never change roles.
+document.querySelector<HTMLButtonElement>('#admin-play-test')!.onclick=async()=>{
+  const button=document.querySelector<HTMLButtonElement>('#admin-play-test')!;
+  if(!adminReady||button.disabled||loadingSettings||adminRoot.querySelector('[data-busy="true"],[data-sale-busy="true"]'))return;
+  if(adminRoot.querySelector('[data-dirty="true"]')&&!window.confirm('มีค่าที่ยังไม่บันทึก ต้องการเข้าเกมโดยไม่บันทึกหรือไม่?'))return;
+  button.disabled=true;const generation=authGeneration;
+  try{
+    const {repository}=await authService;if(!await repository.isCurrentUserAdmin()||generation!==authGeneration||!adminReady)throw Error('บัญชีนี้ไม่มีสิทธิ์ผู้ดูแล');
+    suspendAdminDashboard();stopAdminOnlineActivity();++settingsGeneration;loadingSettings=false;adminReady=false;adminRoot.hidden=true;gameRoot.hidden=false;document.body.classList.remove('dashboard-ready');gate.hidden=false;
+    await enterGame(generation);
+  }catch(error){if(generation===authGeneration)adminStatus.textContent=error instanceof Error?error.message:'เข้าเกมเพื่อทดสอบไม่สำเร็จ';}
+  finally{button.disabled=false;}
+};
+
 document.querySelector<HTMLButtonElement>('#admin-logout')!.onclick=async()=>{
   if(adminRoot.querySelector('[data-busy="true"],[data-sale-busy="true"]')){adminStatus.classList.add('admin-global-error');adminStatus.textContent='รอให้บันทึกเสร็จก่อนออกจากระบบ';return;}
   if(adminRoot.querySelector('[data-dirty="true"]')&&!window.confirm('มีค่าที่ยังไม่บันทึก ต้องการออกจากระบบหรือไม่?'))return;

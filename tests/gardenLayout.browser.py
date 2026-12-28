@@ -30,7 +30,7 @@ with sync_playwright() as p:
             if owner:p.update(tilledBy=owner,plantedBy=owner if kind else None)
             return p
         saved['player']={'x':656,'y':816}
-        saved['plots']=[plot(-8,21,uid),plot(-7,21,uid,'potato',True),plot(-6,21,friend),plot(4,10,friend),plot(5,10,uid),plot(6,10,friend,'carrot',True),plot(7,10,None,'turnip')]
+        saved['plots']=[plot(-8,21,uid),plot(-7,21,uid,'potato',True),plot(-6,21,friend),plot(4,10,friend),plot(5,10,uid),plot(6,10,friend,'carrot',True),plot(7,10,None,'turnip'),plot(17,10,uid,'tomato',True)]
         before=json.loads(json.dumps(saved['plots']))
         os.makedirs('work/garden-layout-screens',exist_ok=True)
         def handler(route):
@@ -115,11 +115,11 @@ with sync_playwright() as p:
         # Real Phaser state: same owned-only Graphics objects reused throughout glow.
         page.evaluate("""async()=>{const src=performance.getEntriesByType('resource').find(e=>e.name.includes('/phaser.js'));const Phaser=(await import(src.name)).default;const proto=Phaser.GameObjects.Sprite.prototype,original=proto.setFrame;proto.setFrame=function(frame,...args){if(this.scene?.ownSoilHighlights)window.gardenScene=this.scene;return original.call(this,frame,...args)}}""")
         page.wait_for_function('!!window.gardenScene',timeout=10000)
-        expected={'-8,21':(848,880),'-7,21':(848,912),'-6,21':(848,944),'4,10':(464,432),'5,10':(496,432),'6,10':(528,432),'7,10':(560,432)}
+        expected={'-8,21':(336,880),'-7,21':(336,912),'-6,21':(336,944),'4,10':(272,496),'5,10':(304,496),'6,10':(336,496),'7,10':(400,496),'17,10':(784,1008)}
         positions=page.evaluate("Object.fromEntries([...window.gardenScene.plotViews].map(([id,v])=>[id,[v.x,v.y]]))")
         check(positions=={k:list(v) for k,v in expected.items()},'all existing logical crop IDs restored at exact remapped physical positions')
         own_keys=page.evaluate("[...window.gardenScene.ownSoilHighlights.keys()].sort()")
-        check(own_keys==sorted(['-8,21','-7,21','5,10','7,10']),'only own and legacy owner tilled plots have outline')
+        check(own_keys==sorted(['-8,21','-7,21','5,10','7,10','17,10']),'only own and legacy owner tilled plots have outline')
         page.evaluate("window.originalOutlines=[...window.gardenScene.ownSoilHighlights.values()]")
         save_count=sum(path.endswith('/save_game_farm') for _,path,_ in reqs)
         alphas=[]

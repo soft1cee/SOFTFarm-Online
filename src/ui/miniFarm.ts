@@ -50,8 +50,8 @@ function fieldPicture(doc:Document,rows:MiniVisual[],map:'home'|'coop'):SVGSVGEl
   const cols=physical.map(r=>r.tile.x),ys=physical.map(r=>r.tile.y);
   const minCol=Math.min(...cols),maxCol=Math.max(...cols),minRow=Math.min(...ys),maxRow=Math.max(...ys);
   const spanX=maxCol-minCol+1,spanY=maxRow-minRow+1;
-  // Minimum landscape frame keeps a single plant from filling the window.
-  const padX=Math.max(10,Math.floor((5-spanX)*16)),padY=Math.max(16,Math.floor((3-spanY)*16));
+  // Keep only the padding needed for crop artwork extending above its tile.
+  const padX=4,padY=16;
   const w=spanX*32+padX*2,h=spanY*32+padY*2;
   const svg=svgEl(doc,'svg',{viewBox:'0 0 '+w+' '+h,role:'img',class:'mini-field','aria-label':map==='home'?'ภาพแปลงพืชของฉัน':'ภาพแปลงพืชของฉันใน Co-op','shape-rendering':'crispEdges','data-min-col':minCol,'data-min-row':minRow,'data-cell-size':32});
   // The identical cropArtwork geometry and root (16,28) render on its actual
@@ -79,10 +79,24 @@ const CSS=`
 .mini-map-title::before{content:'';display:inline-block;width:7px;height:7px;border-radius:1px;background:#a7c976;box-shadow:2px -2px 0 #688d50}
 .mini-field{background:#243c2e;border:1px solid #a7b88b30;border-radius:6px;width:100%;height:auto;max-height:270px;display:block;image-rendering:pixelated;overflow:hidden}
 .mini-content:has(.mini-map:nth-child(2)) .mini-field{max-height:146px}
+ /* Document PiP: remove all redundant cards and keep only crop artwork.
+    The browser owns the OS window surface; CSS cannot make it transparent to other apps. */
+ html.mini-pip-document,body.mini-pip-document{background:transparent;overflow:hidden}
+ .mini-farm.mini-farm-compact{position:relative;display:flex;flex-direction:column;justify-content:center;gap:0;padding:2px;background:transparent;width:100%;height:100vh;min-height:0;overflow:hidden}
+ .mini-farm-compact .mini-title{position:absolute;right:3px;top:3px;z-index:1;opacity:0;transition:opacity .15s}
+ .mini-farm-compact .mini-title div{display:none}
+ .mini-farm-compact:hover .mini-title,.mini-farm-compact:focus-within .mini-title{opacity:1}
+ .mini-farm-compact .mini-title button{border-radius:5px;padding:2px 5px;min-height:20px;font-size:10px}
+ .mini-farm-compact .mini-content{display:flex;gap:2px;flex:1;min-height:0;align-items:center;justify-content:center;overflow:hidden}
+ .mini-farm-compact .mini-map{display:flex;align-items:center;justify-content:center;flex:1;min-height:0;height:100%;max-width:100%;padding:0;background:transparent;border:0;border-radius:0;box-shadow:none}
+ .mini-farm-compact .mini-map-title{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .mini-farm-compact .mini-field,.mini-farm-compact .mini-content:has(.mini-map:nth-child(2)) .mini-field{background:transparent;border:0;border-radius:0;max-height:100%;width:100%;height:100%;object-fit:contain}
+ .mini-farm-compact .mini-empty{background:transparent;border:0;padding:4px;font-size:11px}
+
 .mini-empty{border:1px dashed #b8a27288;border-radius:10px;color:#e6d6b0;padding:28px 10px;text-align:center;font-size:12px;background:#294738}
 .mini-empty svg{display:block;margin:0 auto 10px;width:104px;height:65px}
 `;
-type DocPiP={window:Window|null;requestWindow:(options:{width:number;height:number})=>Promise<Window>};
+type DocPiP={window:Window|null;requestWindow:(options:{width:number;height:number;preferInitialWindowPlacement?:boolean})=>Promise<Window>};
 const api=():DocPiP|undefined=>(window as Window&{documentPictureInPicture?:DocPiP}).documentPictureInPicture;
 const prefKey='softfarm.miniFarm.auto.v1';
 export class MiniFarmPiP {
@@ -162,11 +176,11 @@ export class MiniFarmPiP {
     this.opening=true;
     try{
       // requestWindow is called directly from the trusted click, before any await.
-      const win=await handle.requestWindow({width:380,height:430});
+      const win=await handle.requestWindow({width:240,height:180,preferInitialWindowPlacement:true});
       if(this.destroyed||!this.read()){win.close();return;}
       this.pip=win;win.document.title='SOFTFarm · มินิฟาร์ม';win.document.documentElement.lang='th';
       const style=win.document.createElement('style');style.textContent=CSS;win.document.head.append(style);
-      const root=this.root(win.document,()=>{window.focus();this.close();});win.document.body.replaceChildren(root);
+      const root=this.root(win.document,()=>{window.focus();this.close();});root.classList.add('mini-farm-compact');win.document.body.classList.add('mini-pip-document');win.document.documentElement.classList.add('mini-pip-document');win.document.body.replaceChildren(root);
       const tick=()=>{const view=this.read();if(!view||win.closed){this.close();return;}this.render(root,view);};
       win.addEventListener('pagehide',()=>{if(this.pip===win){if(this.timer!==undefined)win.clearInterval(this.timer);this.timer=undefined;this.pip=undefined;}},{once:true});
       tick();if(this.pip===win){this.timer=win.setInterval(tick,1000);this.say('เปิดมินิฟาร์มแล้ว สามารถสลับไปเกมอื่นได้');}

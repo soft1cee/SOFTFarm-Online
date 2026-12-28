@@ -34,7 +34,7 @@ def handler(route):
     elif path=='/rest/v1/farm_upgrade_settings':
         if method=='GET':body=[row for row in prices if row['key']!='character-owner-catroyal']
         elif method=='POST':
-            body=json.loads(req.post_data);assert body['key']=='character-owner-catroyal' and body['price']==23456
+            body=json.loads(req.post_data);assert (body['key'],body['price']) in [('character-owner-catroyal',23456),('fashion-gacha',321)]
         else:body=None
     elif path=='/rest/v1/rpc/admin_adjust_player_gold':body=550
     elif path in ['/rest/v1/crop_level_settings','/rest/v1/animal_settings','/rest/v1/hoe_settings','/rest/v1/item_sale_settings']:body=[] if method=='GET' else None
@@ -68,11 +68,17 @@ with sync_playwright() as p:
     page.locator('#login-submit').click()
     page.locator('#admin-dashboard:not([hidden])').wait_for(timeout=15000)
     page.locator('.admin-metrics strong').first.wait_for()
+    version=json.load(open('package.json',encoding='utf-8'))['version']
+    release=page.locator('.admin-release')
+    check(release.get_attribute('data-version')==version and ('v'+version) in page.locator('.admin-brand small').inner_text(),'dashboard and packaged app version match')
+    check(release.locator('button').is_visible(),'new release notice visible')
+    release.locator('button').click()
+    check(not release.locator('button').is_visible() and page.evaluate("localStorage.getItem('softfarm.admin.release.seen')")==version,'release acknowledgement local only')
     check(page.locator('.admin-metrics strong').count()==4,'overview loads four accurate metrics via actual login entry')
     page.locator('#admin-tools form').first.wait_for(state='attached')
     page.wait_for_timeout(400)
     page.screenshot(path='/tmp/admin-overview-desktop.png')
-    pages=['overview','online','players','crops','tools','animals','fishing','houses','characters']
+    pages=['overview','online','players','crops','tools','animals','fishing','houses','characters','fashion']
     def nav(name):
         page.locator('nav button[data-page="'+name+'"]').click()
         check(page.locator('.admin-page:not([hidden])').count()==1,'desktop only one visible page: '+name)
@@ -133,6 +139,16 @@ with sync_playwright() as p:
             if row.locator('input[type=checkbox]').count():
                 row.locator('input[type=checkbox]').first.click();page.wait_for_timeout(180)
                 check(any(m=='POST' and path.endswith('item_sale_settings') for m,path,data in reqs),'sale status mutation')
+        elif name=='fashion':
+            box=page.locator('#admin-fashion-gacha form');price=box.locator('input[type=number]');sale=box.locator('input[type=checkbox]')
+            check(price.input_value()=='' and not sale.is_checked() and sale.is_disabled(),'fashion defaults unset and closed; no implicit pricing')
+            price.fill('321');box.locator('button[type=submit]').click();box.get_by_text('บันทึกแล้ว',exact=True).wait_for()
+            check(not sale.is_checked() and sale.is_enabled(),'price saved without opening sale')
+            sale.check();box.locator('.admin-sale-controls').get_by_text('บันทึกแล้ว',exact=True).wait_for()
+            sale.uncheck();box.locator('.admin-sale-controls').get_by_text('บันทึกแล้ว',exact=True).wait_for()
+            check(any(m=='POST' and path.endswith('farm_upgrade_settings') and 'fashion-gacha' in (payload or '') for m,path,payload in reqs),'admin intentionally saved price')
+            toggles=[json.loads(payload) for m,path,payload in reqs if m=='POST' and path.endswith('item_sale_settings') and 'gear:fashion-gacha' in (payload or '')]
+            check([x['enabled'] for x in toggles]==[True,False],'separate sale on/off writes')
         check(page.locator('.admin-workspace').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2'),'desktop no horizontal overflow: '+name)
     page.set_viewport_size({'width':390,'height':844})
     for name in pages:

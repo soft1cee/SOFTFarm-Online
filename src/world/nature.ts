@@ -10,6 +10,15 @@ export function farmNature(scene:Phaser.Scene,trees:Point[]){
   const badge=document.querySelector<HTMLElement>('#rain-bonus')!;
   scene.events.once('shutdown',()=>{badge.hidden=true;});
   const pools=[[930,800],[1410,408],[865,330],[1230,1030],[1770,540],[427,890],[160,310],[1650,925],[2100,896],[730,810]];
+  // Reuse independent, deterministic screen-space drops; uneven lengths,
+  // speeds and strengths break the old synchronized diagonal rain grid.
+  let rainSeed=0x5eab2a;
+  const random=()=>((rainSeed=Math.imul(rainSeed,1664525)+1013904223>>>0)/4294967296);
+  const drops=Array.from({length:320},()=>({
+    x:random(),y:random(),speed:.34+random()*.82,length:8+random()*15,
+    alpha:.12+random()*.17,drift:.035+random()*.05
+  }));
+  const wrap=(n:number)=>n-Math.floor(n);
   let last=-Infinity,flight=Date.now()+2500,altitude=0,dir=1,count=3;
   return (now:number)=>{
     if(Math.abs(now-last)<50)return;
@@ -62,20 +71,24 @@ export function farmNature(scene:Phaser.Scene,trees:Point[]){
     const damp=unit(age/70)*unit((680-age)/80);
     for(const [x,y] of pools){
       if(pondWater(x,y))continue;
-      water.fillStyle(0x438aab,.45*damp).fillEllipse(x,y,67*damp,17*damp).fillEllipse(x+25,y+4,34*damp,10*damp)
-        .fillStyle(0xdfffff,.69*damp).fillRect(x-17,y-3,21*damp,2).fillRect(x+11,y+3,14*damp,2);
+      water.fillStyle(0x527f85,.30*damp).fillEllipse(x,y,67*damp,17*damp).fillEllipse(x+25,y+4,34*damp,10*damp)
+        .fillStyle(0xc8dfdf,.30*damp).fillRect(x-17,y-3,21*damp,2).fillRect(x+11,y+3,14*damp,2);
     }
     if(wet){
-      sky.fillStyle(0x26486e,.19*wet).fillRect(0,0,W,H);
-      const wind=100+44*Math.sin(t*.8);
-      for(let i=0;i<Math.min(440,view.width*view.height/3800);i++){
-        const phase=(t*(.55+i%5*.08)+i*.781)%1;
-        const x=view.x+(i*237.19+W-phase*wind)%view.width,y=view.y+phase*view.height;
-        sky.lineStyle(1.4,0xd5f6ff,.46*wet).lineBetween(x,y,x+wind*.035,y-16);
-        if(i%5===0){
-          const q=(t*3+i*.17)%1,sx=view.x+(i*171)%view.width,sy=view.y+(i*97)%view.height;
-          sky.lineStyle(1,0xe7ffff,wet*(1-q)).strokeEllipse(sx,sy,q*17,q*6,10)
-            .fillStyle(0xe7ffff,wet*(1-q)).fillRect(sx+5*q,sy-5*q,2,2).fillRect(sx-5*q,sy-4*q,2,2);
+      sky.fillStyle(0x294a63,.12*wet).fillRect(0,0,W,H);
+      const wind=.78+.24*Math.sin(t*.8);
+      const count=Math.min(drops.length,Math.ceil(view.width*view.height/5400));
+      for(let i=0;i<count;i++){
+        const d=drops[i]!,phase=wrap(t*d.speed+d.y);
+        const x=view.x+wrap(d.x-phase*d.drift*wind)*view.width,y=view.y+phase*view.height;
+        const dx=d.length*.22*wind,dy=-d.length;
+        // Soft translucent halo and a faint tapered-looking core simulate
+        // the short motion-blur trail without a separate texture or emitter.
+        sky.lineStyle(2.8,0xb9d9e2,d.alpha*.27*wet).lineBetween(x,y,x+dx,y+dy)
+          .lineStyle(.8,0xe2f5f3,d.alpha*.73*wet).lineBetween(x,y,x+dx*.86,y+dy*.86);
+        if(i%13===0){
+          const q=wrap(t*1.9+d.y),sx=view.x+d.x*view.width,sy=view.y+wrap(d.y+.37)*view.height;
+          sky.lineStyle(.8,0xddeeea,.19*wet*(1-q)).strokeEllipse(sx,sy,q*12,q*4,10);
         }
       }
     }

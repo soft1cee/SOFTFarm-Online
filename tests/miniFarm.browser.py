@@ -138,6 +138,7 @@ with sync_playwright() as p:
             check(page.evaluate("localStorage.getItem('softfarm.miniFarm.auto.v1')")=='off','turning off auto preference persists')
             req_count=lambda: len([1 for _,path,_ in reqs if path=='/rest/v1/farms' or path.endswith('/save_game_farm') or path.endswith('/coop_act')])
             before=req_count()
+            page.evaluate('()=>{const api=documentPictureInPicture, original=api.requestWindow.bind(api);api.requestWindow=opts=>{window.__pipOptions=opts;return original(opts)}}')
             panel.locator('#mini-farm-open').click()
             try:
                 page.wait_for_function("documentPictureInPicture.window?.document.querySelector('.mini-crop')",timeout=7000)
@@ -147,6 +148,14 @@ with sync_playwright() as p:
             check(page.evaluate("documentPictureInPicture.window.document.querySelectorAll('.mini-crop').length")== (4 if mode=='native-guest' else 3),'actual Document PiP only own planted crops, including current guest own crops')
             check('ฟักทอง' not in page.evaluate("documentPictureInPicture.window.document.body.innerText"),'foreign and unattributed remote crop hidden')
             check(page.evaluate("documentPictureInPicture.window.document.querySelectorAll('button').length")==1,'PiP has return control only')
+            check(page.evaluate("""()=>{const w=documentPictureInPicture.window,d=w.document;
+              const clear=e=>w.getComputedStyle(e).backgroundColor==='rgba(0, 0, 0, 0)';
+              return clear(d.documentElement)&&clear(d.body)&&clear(d.querySelector('.mini-farm'))&&
+                [...d.querySelectorAll('.mini-map,.mini-field')].every(e=>clear(e)&&w.getComputedStyle(e).borderTopWidth==='0px')
+            }"""),'compact PiP no opaque CSS cards or SVG backgrounds')
+            size=page.evaluate('({width:documentPictureInPicture.window.innerWidth,height:documentPictureInPicture.window.innerHeight})')
+            print('Actual browser PiP size:',size,flush=True)
+            check(page.evaluate('window.__pipOptions.width===240 && window.__pipOptions.height===180 && window.__pipOptions.preferInitialWindowPlacement'),'requests compact browser dimensions; native OS may clamp or test viewport override')
             check(page.evaluate("documentPictureInPicture.window.document.querySelectorAll('.mini-crop.ready').length")==1,'one ready crop status for accessibility')
             check(page.evaluate("documentPictureInPicture.window.document.querySelectorAll('.mini-crop.dry').length")==1,'one dry crop status for accessibility')
             check(page.evaluate("""()=>{const doc=documentPictureInPicture.window.document;
@@ -154,7 +163,7 @@ with sync_playwright() as p:
               const p=(col,row)=>plants.find(x=>+x.dataset.logicalCol===col&&+x.dataset.logicalRow===row);
               const xy=x=>x.getAttribute('transform').match(/-?[0-9]+/g).map(Number);
               const [x,y]=xy(p(5,10)),[ax,ay]=xy(p(6,11)),[bx,by]=xy(p(7,10));
-              return ax-x===32&&ay-y===32&&bx-x===64&&by===y&&plants.every(x=>x.querySelector('.mini-art rect'));
+              return ax-x===32&&ay-y===32&&bx-x===96&&by===y&&plants.every(x=>x.querySelector('.mini-art rect'));
             }"""),'actual field grid preserves crop deltas, including different row')
             check(page.evaluate("""async()=>{const art=await import('/src/world/cropArtwork.ts'),doc=documentPictureInPicture.window.document;
               return [...doc.querySelectorAll('.mini-crop')].every(x=>{
@@ -179,7 +188,7 @@ with sync_playwright() as p:
             other=[p for p in page.context.pages if p!=page]
             if other:
                 try:
-                    other[-1].set_viewport_size({'width':380,'height':430})
+                    other[-1].set_viewport_size({'width':240,'height':180})
                     other[-1].screenshot(path=f'work/mini-farm-screens/pip-{mode}.png')
                 except Exception as e:print('PiP screenshot target unavailable',str(e),flush=True)
             # Closing settings must NOT close floating panel.

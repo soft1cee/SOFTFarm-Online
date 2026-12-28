@@ -1,5 +1,18 @@
+import {FASHION_EFFECTS,GACHA_FASHION_ART,isGachaFashion} from '../simulation/fashionEffects';
 /** Tiny original previews matching the existing procedural fashion silhouettes and palettes. */
 export function grantFashionPreview(id:string,fallback:string):string{
+  if(isGachaFashion(id)){
+    const category=FASHION_EFFECTS[id].category;
+    const viewport=category==='head'?'-26 -30 52 42':category==='back'?'-44 -33 88 64':
+      id==='farm-fashion-clover-charm'||id==='farm-fashion-tiny-lantern'?'7 -22 30 45':id==='farm-fashion-rain-cloud'?'-25 -22 50 48':'-42 -32 84 64';
+    const body=GACHA_FASHION_ART[id].map(m=>{
+      const color='#'+m.c.toString(16).padStart(6,'0');
+      if(m.kind==='rect')return `<rect x="${m.x}" y="${m.y}" width="${m.w}" height="${m.h}" fill="${color}"/>`;
+      if(m.kind==='ellipse')return `<ellipse cx="${m.x}" cy="${m.y}" rx="${m.w/2}" ry="${m.h/2}" fill="${color}"/>`;
+      return `<polygon points="${m.points.map(([x,y])=>x+','+y).join(' ')}" fill="${color}"/>`;
+    }).join('');
+    return `<svg class="item-art grant-fashion-art" viewBox="${viewport}" aria-hidden="true" shape-rendering="crispEdges">${body}</svg>`;
+  }
   const svg=(body:string)=>'<svg class="item-art grant-fashion-art" viewBox="0 0 36 36" aria-hidden="true" shape-rendering="geometricPrecision">'+body+'</svg>';
   const wings=(dark:string,base:string,light:string,extra='')=>{
     const half='<path d="M17 20 12 16 4 8 2 4 2 14 5 21 10 26 15 27 17 23Z" fill="'+dark+'"/><path d="M15 20 10 15 4 8 4 14 7 21 11 24 15 25Z" fill="'+base+'"/><path d="M5 12 13 20 14 23 9 20Z M6 17 11 22 9 23Z" fill="'+light+'"/>';

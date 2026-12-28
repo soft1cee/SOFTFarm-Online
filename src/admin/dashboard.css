@@ -114,3 +114,5 @@
 #admin-dashboard .admin-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 body.dashboard-ready .app-version{display:none}
 #admin-dashboard .admin-header{border-radius:0}
+
+#admin-dashboard .admin-release{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}#admin-dashboard .admin-release.is-new{border-color:#69bc8a;background:#263d32}#admin-dashboard .admin-release-label{font-size:11px;color:var(--admin-accent);font-weight:800}#admin-dashboard .admin-release h2{margin:5px 0}#admin-dashboard .admin-release p{margin:0}#admin-dashboard .admin-release button{flex:none}

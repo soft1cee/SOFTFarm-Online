@@ -18,13 +18,21 @@ def base(plots):
 def check(cond,msg):
     assert cond,msg
     print('PASS:',msg,flush=True)
-def center(col,row=10):return ((col+10)*32+16,(row+3)*32+16)
+def center(col,row=10):
+    # Legacy IDs 4..7 map into the first two new square beds.
+    return ((8+4*((col-4)//3)+(col-4)%3)*32+16,(15+row-10)*32+16)
 async def run_case(browser,mode):
     host=mode!='solo-water'
     touch=mode=='coop-touch'
     saved=base([plot(6),plot(7),plot(7,11)] if not host else [plot(c) for c in [4,5,6,7]])
+    if touch:saved['player']={'x':336,'y':640} # visible near the remapped crops, above the mobile controls
     calls=[];responses=[];errors=[];save_calls=[];batch_commits=0
-    page=await browser.new_page(viewport={'width':1280,'height':800},has_touch=touch)
+    page=await browser.new_page(viewport={'width':390,'height':844} if touch else {'width':1280,'height':800},has_touch=touch)
+    # Local dev-server only: actual camera measurements.
+    async def expose(route):
+        response=await route.fetch()
+        await route.fulfill(response=response,body=(await response.text())+"\nwindow.testFarm=()=>game?.scene.getScene('farm');")
+    await page.route('**/src/startGame.ts*',expose)
     async def handler(route):
         nonlocal saved,batch_commits
         req=route.request;method=req.method;url=req.url;path=url.split('mock.invalid')[-1].split('?')[0]
@@ -94,20 +102,24 @@ async def run_case(browser,mode):
     await page.locator('#start-screen').wait_for(state='hidden',timeout=30000)
     await expect(page.locator('#header-level')).to_contain_text('999',timeout=15000)
     await page.wait_for_timeout(2300)
+    async def screen(col,row=10):
+        x,y=await page.evaluate("async([col,row])=>{const s=window.testFarm(),c=s.cameras.main,{plotPoint}=await import('/src/world/gardenLayout.ts'),p=plotPoint(col,row);return [(p.x-c.worldView.x)*c.zoom,(p.y-c.worldView.y)*c.zoom]}",[col,row])
+        if touch:check(await page.evaluate("([x,y])=>document.elementFromPoint(x,y)?.tagName==='CANVAS'",[x,y]),'mobile plot '+str((col,row))+' is visible and unobstructed')
+        return x,y
     if mode=='solo-water':
-        for col,row in [(6,10),(7,10),(7,11)]:await page.mouse.click(*center(col,row))
+        for col,row in [(6,10),(7,10),(7,11)]:await page.mouse.click(*await screen(col,row))
         await page.wait_for_timeout(1600)
         check(all(p['wateredAt'] is not None for p in saved['plots']),'solo watering saved all 3 crops')
         check(not calls,'solo watering uses no batch RPC')
     else:
         start=time.monotonic()
-        x,y=center(4)
+        x,y=await screen(4)
         await page.mouse.move(x,y)
         await page.mouse.click(x,y)
         await expect(page.locator('#crop-tooltip')).to_contain_text('กำลังยืนยัน',timeout=800)
         check(not responses,'local pending watering visible before mock server reply')
         for col in [4,5,6,7]:
-            x,y=center(col)
+            x,y=await screen(col)
             if touch:await page.touchscreen.tap(x,y)
             else:await page.mouse.click(x,y)
             await asyncio.sleep(.025)

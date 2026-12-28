@@ -1,0 +1,58 @@
+/* Fashion uses its own visual rarity vocabulary; ordinary goods retain
+   the standard inventory palette. Color is reinforced by a readable label. */
+[data-rarity=common]{--rarity:#9fd58a;--rarity-bg:#294637;--rarity-edge:#70a963}
+[data-rarity=rare]{--rarity:#7fe1ee;--rarity-bg:#24434a;--rarity-edge:#54aecc}
+[data-rarity=epic]{--rarity:#e0a9ff;--rarity-bg:#40334f;--rarity-edge:#af75dc}
+[data-rarity=legendary]{--rarity:#ffda83;--rarity-bg:#53412c;--rarity-edge:#dca553}
+.fashion-rarity{display:inline-flex!important;justify-content:center;align-items:center;align-self:start;width:max-content!important;max-width:100%;font:900 10px/1.4 Nunito,sans-serif!important;color:var(--rarity,#e2e9bc)!important;border:1px solid var(--rarity-edge,#88aa66)!important;background:color-mix(in srgb,var(--rarity-bg,#294637) 80%,#0a1410)!important;border-radius:5px;padding:2px 6px!important;letter-spacing:.02em}
+#shop-panel .inventory-card[data-rarity]{border-color:var(--rarity-edge);background:var(--rarity-bg);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--rarity-edge) 15%,transparent)}
+#shop-panel .inventory-card[data-rarity]>span{border-color:var(--rarity-edge)!important;background:color-mix(in srgb,var(--rarity-bg) 80%,#101a17)!important}
+#shop-panel .inventory-card[data-rarity] b{color:var(--rarity)!important}
+#shop-panel .inventory-card[data-rarity][aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--rarity-edge)!important;border-color:var(--rarity)!important}
+#shop-panel .fashion-gacha-entry{display:flex;gap:12px;align-items:center;justify-content:flex-start;width:100%;padding:12px 14px;text-align:left;background:linear-gradient(100deg,#4b4730,#303e34);border:1px solid #c8ad70;border-radius:12px;margin:10px 0;color:#ffe8a5;min-height:66px}
+.fashion-entry-icon{display:grid;place-items:center;width:40px;height:40px;background:#644c32;border:1px solid #d6b36e;border-radius:10px;font-size:26px;flex:none;color:#ffe19c}
+.fashion-gacha-entry>span:nth-child(2){min-width:0;display:grid;gap:3px;flex:1}
+.fashion-gacha-entry b{font-size:15px;color:#ffe2a2}.fashion-gacha-entry small{font-size:11px;color:#d5e3c1}.fashion-gacha-entry strong{font-size:11px;white-space:nowrap}
+#shop-panel[data-mode=gacha] .fashion-gacha{display:grid;gap:14px;padding:4px}
+.gacha-hero{display:flex;justify-content:space-between;align-items:start;padding:15px;border:1px solid #bd9a5f99;border-radius:13px;background:linear-gradient(140deg,#4d4930,#253c31);gap:12px}
+.gacha-hero h3{margin:4px 0;color:#ffd989;font-size:24px;line-height:1.2}.gacha-hero p{font-size:12px;margin:7px 0;color:#d9e4cc;line-height:1.5}.gacha-kicker{font-size:10px;color:#efd49a;font-weight:900;letter-spacing:.08em}
+.gacha-wallet{display:grid;gap:4px;flex:none;padding:10px;min-width:105px;text-align:right;border-radius:10px;background:#1e3126;border:1px solid #a2915d80;color:#eed29b}.gacha-wallet small{font-size:11px;color:#cfe0c2}.gacha-wallet strong{font-size:17px;color:#ffd887}
+.gacha-summary{display:grid;gap:11px;border:1px solid #9aa87b60;background:#273f31;padding:12px;border-radius:11px}
+.gacha-progress{height:8px;border-radius:6px;overflow:hidden;background:#162d21}.gacha-progress span{display:block;background:linear-gradient(90deg,#80bc71,#e7d18c);height:100%}
+.gacha-confirm{display:flex;align-items:center;justify-content:space-between;gap:10px}.gacha-confirm>span{font-size:12px;color:#d3e0c5}
+#shop-panel .gacha-confirm button{min-height:44px;padding:9px 18px;font-weight:900;color:#3c2c1a;background:#f0cc78;border:1px solid #ffdfa0;border-radius:9px}
+#shop-panel .gacha-confirm button:disabled{opacity:.6;cursor:not-allowed}
+.gacha-rates h4,.gacha-catalog h4{margin:0 0 8px;color:#ffdf9c;font-size:14px}.gacha-rates p{margin:7px 0 0;color:#bfcfb5;font-size:11px}
+.gacha-odds-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.gacha-odds{display:grid;gap:5px;padding:9px 7px;border:1px solid var(--rarity-edge);background:var(--rarity-bg);border-radius:9px}
+.gacha-odds>b{font-size:20px;color:var(--rarity)}.gacha-odds small{font-size:11px;color:#d7e0ce}
+.gacha-catalog-head{display:flex;justify-content:space-between;align-items:center}.gacha-catalog-head>span{font-size:12px;color:#c8dbc2}
+.gacha-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.gacha-card{min-width:0;border:1px solid var(--rarity-edge);background:var(--rarity-bg);border-radius:10px;padding:8px;display:grid;gap:5px}
+.gacha-card b{font-size:12px;color:var(--rarity);overflow-wrap:anywhere;line-height:1.35}
+.gacha-card-art{position:relative;display:grid;place-items:center;min-height:65px;background:color-mix(in srgb,var(--rarity-bg) 75%,#0b1813);border-radius:7px}
+.gacha-card-art .item-art,.gacha-card-art>svg{width:46px;height:46px;image-rendering:pixelated}
+.gacha-card-art .gacha-owned{position:absolute;right:2px;bottom:2px;padding:2px 4px;background:#172b23dd;color:#d7e2cb;font-size:9px;border-radius:4px}
+.gacha-card.owned .gacha-owned{color:#bdec94;background:#264b2d}
+.gacha-reveal{display:flex;gap:12px;align-items:center;background:var(--rarity-bg);padding:12px;border:1px solid var(--rarity-edge);border-radius:13px}
+.gacha-reveal-art{width:65px;height:65px;border:1px solid var(--rarity-edge);background:#13251c;border-radius:9px;display:grid;place-items:center;flex:none}
+.gacha-reveal-art>svg{width:55px;height:55px}.gacha-reveal h4{color:var(--rarity);margin:3px 0;font-size:17px}.gacha-reveal small{font-size:11px;color:#d9e9ce}.gacha-reveal>div:nth-child(2){flex:1;min-width:0}
+#shop-panel .gacha-reveal button,#shop-panel .gacha-back{min-height:40px;background:#3c5841;border:1px solid #b8c58b;color:#f9e1a9;border-radius:8px;padding:9px 13px;font-weight:800}
+.gacha-feedback{margin:0;padding:10px;border:1px solid #a5c080;background:#334b32;color:#d8f1bf;border-radius:8px;font-size:12px}.gacha-feedback.error{border-color:#d5a080;background:#543d31;color:#ffe3c3}
+@media(max-width:600px){.gacha-hero{padding:10px;gap:7px}.gacha-hero h3{font-size:20px}.gacha-wallet{min-width:88px;padding:7px}.gacha-odds-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.gacha-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.gacha-confirm{flex-wrap:wrap}.gacha-confirm button{width:100%}.gacha-reveal{flex-wrap:wrap}.gacha-reveal button{width:100%}}
+.gacha-mystery{display:flex;align-items:center;gap:14px;border:1px solid #c3ad70;background:#304a36;border-radius:12px;padding:13px}
+.gacha-mystery>div:nth-child(2){flex:1;min-width:0}.gacha-mystery h4{margin:0;color:#ffe0a4;font-size:15px}.gacha-mystery p{margin:4px 0 0;color:#c9dbc0;font-size:11px}
+#shop-panel .gacha-mystery button{min-height:36px;padding:8px 12px;color:#f1dfb4;border:1px solid #bead7b;border-radius:8px;background:#415940}
+.gacha-reveal{animation:gacha-reveal .36s ease-out both;box-shadow:0 0 22px color-mix(in srgb,var(--rarity-edge) 35%,transparent)}
+@keyframes gacha-reveal{from{opacity:.2;transform:scale(.97)}to{opacity:1;transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){.gacha-reveal{animation:none!important}}
+.fashion-entry-icon .fashion-crate{width:36px;height:36px}
+.gacha-crate-art{width:98px;height:86px;display:grid;place-items:center;flex:none}
+.gacha-crate-art .fashion-crate{width:98px;height:86px;overflow:visible}
+.fashion-crate .crate-interior{opacity:0}
+.fashion-crate.opening .crate-shake{transform-origin:50% 88%;animation:crate-shake .65s ease-in-out both}
+.fashion-crate.opening .crate-lid{transform-origin:15px 33px;animation:crate-lid 1.45s cubic-bezier(.2,.6,.15,1) both}
+.fashion-crate.opening .crate-interior{animation:crate-light 1.45s ease both}
+@keyframes crate-shake{0%,100%{transform:rotate(0)}20%,60%{transform:rotate(-2deg)}40%,80%{transform:rotate(2deg)}}
+@keyframes crate-lid{0%,45%{transform:translateY(0) rotate(0)}65%{transform:translate(-1px,-12px) rotate(-13deg)}100%{transform:translate(-1px,-15px) rotate(-18deg)}}
+@keyframes crate-light{0%,45%{opacity:0}65%{opacity:.7}100%{opacity:.85}}
+@media(prefers-reduced-motion:reduce){.fashion-crate.opening *{animation:none!important}}

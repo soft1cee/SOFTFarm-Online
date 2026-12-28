@@ -1,3 +1,4 @@
+import { version as APP_VERSION } from '../../package.json';
 import { fashionNames } from '../simulation/fashionEffects';
 import { CROPS } from '../simulation/farming';
 import type { AdminPlayer, FarmRepository } from '../services/farmRepository';
@@ -7,7 +8,7 @@ import { startAdminOnlineActivity,stopAdminOnlineActivity } from './onlineActivi
 
 const NAV=[
   {group:'ภาพรวม',pages:[['overview','ภาพรวม','◈','สถิติและทางลัดของศูนย์ผู้ดูแล'],['online','ออนไลน์ / Log','●','สถานะผู้ใช้ออนไลน์และประวัติเข้าออก'],['players','ผู้เล่น','♟','ค้นหาและจัดการบัญชี เหรียญ และไอเทม'],['feedback','ความคิดเห็น','✉','แจ้งบั๊กและไอเดียจากผู้เล่น']]},
-  {group:'ตั้งค่าเกม',pages:[['crops','พืชผล','🌱','จัดการราคาเมล็ด ผลผลิต และการเติบโต'],['tools','อุปกรณ์','⛏','จอบและอุปกรณ์ขโมยพืช'],['animals','ปศุสัตว์','🐓','จัดการสัตว์ อาหาร และผลิตผล'],['fishing','ตกปลา','🎣','จัดการอุปกรณ์และราคาปลา'],['houses','บ้าน','🏠','ค่าอัปเกรดบ้านแต่ละระดับ'],['characters','ตัวละคร','👤','จัดการราคาและการขายตัวละคร']]}
+  {group:'ตั้งค่าเกม',pages:[['crops','พืชผล','🌱','จัดการราคาเมล็ด ผลผลิต และการเติบโต'],['tools','อุปกรณ์','⛏','จอบและอุปกรณ์ขโมยพืช'],['animals','ปศุสัตว์','🐓','จัดการสัตว์ อาหาร และผลิตผล'],['fishing','ตกปลา','🎣','จัดการอุปกรณ์และราคาปลา'],['houses','บ้าน','🏠','ค่าอัปเกรดบ้านแต่ละระดับ'],['characters','ตัวละคร','👤','จัดการราคาและการขายตัวละคร'],['fashion','กล่องสุ่ม','📦','ตั้งราคาและเปิด–ปิดขายกล่องสุ่มแฟชั่น']]}
 ];
 let initialized=false;
 let deactivate=()=>{},activate=()=>{};
@@ -22,9 +23,10 @@ export function setupAdminDashboard(repository:FarmRepository):void {
   const settingsStatus=root.querySelector<HTMLElement>('#admin-status')!;
   const sidebar=document.createElement('aside');sidebar.className='admin-sidebar';
   sidebar.innerHTML='<div class="admin-brand"><span>✿</span><div><b>SOFTFarm</b><small>Admin Console</small></div></div><nav aria-label="หมวดผู้ดูแล"></nav><label class="admin-mobile-nav"><span class="admin-sr-only">ไปยังหน้า</span><select aria-label="เลือกหน้า Admin"></select></label>';
+  sidebar.querySelector('small')!.textContent='Admin Console · v'+APP_VERSION;
   const desktopNav=sidebar.querySelector('nav')!,mobileNav=sidebar.querySelector('select')!;
   const workspace=document.createElement('div');workspace.className='admin-workspace';workspace.append(header,settingsStatus);
-  const headerActions=document.createElement('div');headerActions.className='admin-header-actions';headerActions.append(refreshSettings,header.querySelector('#admin-logout')!);header.append(headerActions);
+  const headerActions=document.createElement('div');headerActions.className='admin-header-actions';headerActions.append(refreshSettings,header.querySelector('#admin-play-test')!,header.querySelector('#admin-logout')!);header.append(headerActions);
   const notice=document.createElement('p');notice.className='admin-notice';notice.setAttribute('role','status');notice.hidden=true;workspace.append(notice);
   let noticeTimer:number|undefined;
   const announce=(message:string)=>{notice.textContent=message;notice.hidden=false;window.clearTimeout(noticeTimer);noticeTimer=window.setTimeout(()=>{notice.hidden=true;},6000);};
@@ -48,6 +50,17 @@ export function setupAdminDashboard(repository:FarmRepository):void {
   const feedbackInbox=createFeedbackInbox(pages.get('feedback')!);
   const overview=pages.get('overview')!;
   overview.innerHTML='<div class="admin-page-heading"><div><h1>ภาพรวม</h1><p>ติดตามภาพรวมของเกมและจัดการงานที่ใช้บ่อย</p></div><button type="button" data-refresh>รีเฟรช</button></div><p class="admin-feedback" data-overview-status role="status"></p><div class="admin-metrics" aria-label="สถิติรวม"></div><div class="admin-charts"><article><h2>สมาชิกใหม่ 7 วัน</h2><div class="admin-bars"></div></article><article><h2>ระดับผู้เล่น</h2><div class="admin-donut" role="img"></div><p class="admin-legend"></p></article></div><article class="admin-card"><h2>ทางลัด</h2><div class="admin-shortcuts"><button data-go="online">● <span>ผู้เล่นออนไลน์ / Log</span></button><button data-go="players">♟ <span>ค้นหาผู้เล่น</span></button><button data-go="crops">🌱 <span>ปรับเศรษฐกิจพืช</span></button></div></article>';
+  // Frontend release notice is local-only, keyed by the same package version
+  // displayed in the game. It neither reads nor writes player records.
+  const release=document.createElement('article');release.className='admin-card admin-release';release.dataset.version=APP_VERSION;
+  release.innerHTML='<div><small class="admin-release-label">เวอร์ชันเกมล่าสุด</small><h2></h2><p></p></div><button type="button">รับทราบ</button>';
+  release.querySelector('h2')!.textContent='SOFTFarm v'+APP_VERSION;
+  const changes=document.createElement('p');changes.className='admin-release-changes';changes.textContent=APP_VERSION==='1.1.0'?'ปรับโซนฟาร์ม 5×5 · ดินและฝนใหม่ · Mini Farm ขนาดกะทัดรัด · ป้ายชื่อเจ้าของฟาร์ม · กล่องสุ่มแฟชั่น 20 แบบ':'';if(changes.textContent)release.firstElementChild!.append(changes);
+  const releaseKey='softfarm.admin.release.seen';
+  let seen=false;try{seen=localStorage.getItem(releaseKey)===APP_VERSION;}catch{/* Browser local only. */}
+  const updateRelease=()=>{release.classList.toggle('is-new',!seen);release.querySelector('p')!.textContent=seen?'รับทราบเวอร์ชันนี้แล้ว':'มีเวอร์ชันใหม่ · กรุณาตรวจสอบการเปลี่ยนแปลงของเกม';release.querySelector('button')!.hidden=seen;};
+  release.querySelector('button')!.onclick=()=>{seen=true;try{localStorage.setItem(releaseKey,APP_VERSION);}catch{/* Browser local only. */}updateRelease();};
+  updateRelease();overview.querySelector('.admin-page-heading')!.after(release);
   const players=pages.get('players')!;
   const manager=document.createElement('article');manager.className='admin-player-manager';
   manager.innerHTML='<div class="admin-page-heading"><div><h1>จัดการผู้เล่น</h1><p>เลือกผู้เล่นหนึ่งคนเพื่อจัดการบัญชีและทรัพยากร</p></div><button type="button" data-players-refresh>รีเฟรช</button></div><label class="admin-search">ค้นหา Username<input type="search" placeholder="พิมพ์ชื่อผู้เล่น"></label><p class="admin-feedback" role="status"></p><div class="admin-player-editor" hidden></div><div class="admin-player-columns" aria-hidden="true"><span>ผู้เล่น</span><span>ระดับ</span><span>เหรียญ</span><span>สถานะ</span><span>จัดการ</span></div><div class="admin-player-list" aria-label="รายชื่อผู้เล่น"></div><div class="admin-pagination"><button type="button" data-prev>ก่อนหน้า</button><span data-page-count></span><button type="button" data-next>ถัดไป</button></div>';
