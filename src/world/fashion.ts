@@ -41,7 +41,7 @@ function drawSmallFashion(g:Phaser.GameObjects.Graphics,id:GachaFashionId):void{
     else g.fillPoints(m.points.map(([x,y])=>({x,y})),true);
   }
 }
-function animateSmallFashion(time:number,sprite:Phaser.GameObjects.Sprite,id:GachaFashionId,create:()=>Phaser.GameObjects.Graphics,layers?:FashionLayers):FashionLayers{
+function animateSmallFashion(time:number,sprite:Phaser.GameObjects.Sprite,id:GachaFashionId,create:()=>Phaser.GameObjects.Graphics,layers?:FashionLayers,headOccupied=false,backOccupied=false):FashionLayers{
   if(!layers){
     layers=[create(),create(),create()];
     drawSmallFashion(layers[0],id);
@@ -50,15 +50,15 @@ function animateSmallFashion(time:number,sprite:Phaser.GameObjects.Sprite,id:Gac
   const meta=FASHION_EFFECTS[id],isHead=meta.category==='head',isBack=meta.category==='back';
   const height=sprite.displayHeight,center=sprite.y-height*.54,head=sprite.y-height,scale=Math.min(1,Math.max(.65,sprite.displayWidth/44));
   const float=Math.sin(time/400),rare=meta.rarity==='rare',epic=meta.rarity==='epic',legendary=meta.rarity==='legendary';
-  const floating=id==='farm-fashion-rain-cloud'||id==='farm-fashion-galaxy-halo';
+  const floating=id==='farm-fashion-rain-cloud'||id==='farm-fashion-galaxy-halo'||id==='farm-fashion-solar-orbit';
   let x=sprite.x,y=isHead?head+9:isBack?center:center;
-  if(floating)y=head-12;
-  else if(id==='farm-fashion-clover-charm'||id==='farm-fashion-tiny-lantern')y=center+float*2;
+  if(floating)y=head-12-(headOccupied?19:0);
+  else if(id==='farm-fashion-clover-charm'||id==='farm-fashion-tiny-lantern'||id==='farm-fashion-floating-bee'||id==='farm-fashion-mini-duck'||id==='farm-fashion-daisy-charm'||id==='farm-fashion-koi-wisp'){y=center+float*2;x+=backOccupied?7:0;}
   else if(id==='farm-fashion-crystal-orbit')y=center+float*2;
-  else if(id==='farm-fashion-comet-trail'){x-=16;y=center+12;}
+  else if(id==='farm-fashion-comet-trail'){x-=backOccupied?22:16;y=center+12;}
   if(floating)y+=float*2.5;
   const rotation=isBack&&id==='farm-fashion-blue-scarf'?.035*float:id==='farm-fashion-tiny-lantern'?.05*float:0;
-  const sx=id==='farm-fashion-butterfly-cape'||id==='farm-fashion-sun-wings'?scale*(.94+.06*Math.sin(time/240)):scale;
+  const sx=isBack?scale*(1.02+.045*Math.sin(time/260)):scale;
   art.setVisible(true).setPosition(x,y).setDepth(sprite.depth+(isBack?-.12:.19)).setScale(sx,scale).setRotation(rotation).setAlpha(1);
   sparks.clear().setPosition(sprite.x,y).setDepth(sprite.depth+.2).setVisible(epic||legendary||rare&&id==='farm-fashion-rain-cloud');
   if(id==='farm-fashion-rain-cloud'){
@@ -76,8 +76,8 @@ function animateSmallFashion(time:number,sprite:Phaser.GameObjects.Sprite,id:Gac
   unused?.setVisible(false);
   return layers;
 }
-export function animateFashion(time:number,sprite:Phaser.GameObjects.Sprite,id:NewFashionEffectId,create:()=>Phaser.GameObjects.Graphics,layers?:FashionLayers):FashionLayers{
-  if(isGachaFashion(id))return animateSmallFashion(time,sprite,id,create,layers);
+export function animateFashion(time:number,sprite:Phaser.GameObjects.Sprite,id:NewFashionEffectId,create:()=>Phaser.GameObjects.Graphics,layers?:FashionLayers,headOccupied=false,backOccupied=false):FashionLayers{
+  if(isGachaFashion(id))return animateSmallFashion(time,sprite,id,create,layers,headOccupied,backOccupied);
   if(!layers){
     layers=[create(),create(),create()];
     if(id==='sakura-wings'){drawPetalWing(layers[0]);drawPetalWing(layers[1]);}

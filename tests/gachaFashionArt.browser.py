@@ -1,11 +1,11 @@
-"""All twenty original fashion visuals in running game, mock network only; fake local accounts, no live DB."""
+"""All fifty original fashion visuals in running game, mock network only; fake local accounts, no live DB."""
 import asyncio,base64,copy,json,os,time
 from datetime import datetime,timezone
 from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 from playwright.async_api import async_playwright
 
-url=os.environ.get('ADMIN_TEST_URL','http://127.0.0.1:4342/')
+url=os.environ.get('ADMIN_TEST_URL','http://127.0.0.1:4343/')
 assert urlparse(url).hostname in ('127.0.0.1','localhost')
 me='11111111-1111-4111-8111-111111111111'
 user={'id':me,'aud':'authenticated','role':'authenticated','email':'tester@example.invalid','app_metadata':{},'user_metadata':{},'created_at':'2026-12-01T00:00:00Z'}
@@ -16,8 +16,9 @@ def check(condition,msg):
     assert condition,msg
     print('PASS:',msg,flush=True)
 now=(int(time.time())//1440*1440+720)*1000
-ids=['straw-hat','leaf-cap','berry-beret','flower-crown','mushroom-cap','moon-clip','fox-ears','frost-crown','woven-basket','blue-scarf','sprout-pack','butterfly-cape','ladybug-shell','sun-wings','clover-charm','tiny-lantern','rain-cloud','crystal-orbit','comet-trail','galaxy-halo']
-ids=['farm-fashion-'+i for i in ids]
+import re
+ids=re.findall(r"'(farm-fashion-[a-z-]+)': \{name:",(Path(__file__).parent.parent/'src/simulation/fashionEffects.ts').read_text(encoding='utf-8'))
+assert len(ids)==50
 async def run(browser,width,height):
     saved={'version':1,'gold':1000,'level':4,'exp':21,'seeds':6,'turnips':4,'seedInventory':{'turnip-lv1':6},'harvestInventory':{i:1 for i in ids},'player':{'x':816,'y':304},'animals':[],'queue':[],'plots':[],'houseLevel':3,'activeTool':'harvest','adminRevision':0,'seedGiftRevision':0,'plotRevision':10,'animalZoneUnlocked':False,'animalZonesUnlocked':{'chicken':False,'pig':False,'cow':False}}
     original=copy.deepcopy(saved);requests=[];errors=[];mutations=[]
@@ -76,30 +77,41 @@ async def run(browser,width,height):
     # Metadata and inventory previews use the same immutable procedural art
     # as the runtime. Test every effect using a fake owned snapshot only.
     inventory=await page.evaluate("async()=>{const m=await import('/src/simulation/fashionEffects.ts'),p=await import('/src/ui/grantFashionPreview.ts');return m.GACHA_FASHION_IDS.map(id=>({id,rarity:m.FASHION_EFFECTS[id].rarity,category:m.FASHION_EFFECTS[id].category,preview:p.grantFashionPreview(id,'fallback')}))}")
-    check(len(inventory)==20 and len({i['preview'] for i in inventory})==20,'twenty unique original SVG inventories')
-    check({r:sum(i['rarity']==r for i in inventory) for r in ['common','rare','epic','legendary']}=={'common':10,'rare':5,'epic':3,'legendary':2},'exact 10/5/3/2 rarity distribution')
-    check({c:sum(i['category']==c for i in inventory) for c in ['head','back','other']}=={'head':8,'back':6,'other':6},'exact 8/6/6 category distribution')
+    check(len(inventory)==50 and len({i['preview'] for i in inventory})==50,'fifty unique original SVG inventories')
+    check({r:sum(i['rarity']==r for i in inventory) for r in ['common','rare','epic','legendary']}=={'common':25,'rare':12,'epic':8,'legendary':5},'exact 25/12/8/5 rarity distribution')
+    check({c:sum(i['category']==c for i in inventory) for c in ['head','back','other']}=={'head':18,'back':16,'other':16},'exact 18/16/16 category distribution')
     out=Path(os.environ.get('FASHION_ART_SCREENSHOTS','fashion-art-screenshots'));out.mkdir(parents=True,exist_ok=True)
     before=len(mutations)
-    for id in ids:
-        await page.evaluate("id=>{window.testFarm().equippedWing=id}",id)
+    for item in inventory:
+        id=item['id'];slot=item['category']
+        await page.evaluate("([id,slot])=>{window.testFarm().equippedFashion={head:null,back:null,other:null,[slot]:id}}",[id,slot])
         await page.wait_for_timeout(220)
-        data=await page.evaluate("(()=>{const s=window.testFarm(),p=s.player,c=s.cameras.main,a=s.wingLayers[0];return {id:s.renderedWing,layers:s.wingLayers.length,visible:a.visible,commands:a.commandBuffer.length,x:(p.x-c.worldView.x)*c.zoom,y:(p.y-c.worldView.y)*c.zoom}})()")
+        data=await page.evaluate("slot=>{const s=window.testFarm(),p=s.player,c=s.cameras.main,r=s.selfFashionLayers[slot],a=r.layers[0];return {id:r.id,layers:r.layers.length,visible:a.visible,commands:a.commandBuffer.length,x:(p.x-c.worldView.x)*c.zoom,y:(p.y-c.worldView.y)*c.zoom}}",slot)
         check(data['id']==id and data['layers']==3 and data['visible'] and data['commands']>10,id+' renders actual equipped character layer')
         x=max(0,min(width-150,data['x']-75));y=max(0,min(height-155,data['y']-135))
         await page.screenshot(clip={'x':x,'y':y,'width':150,'height':155},path=str(out/f'{id}-{width}.png'))
-    await page.evaluate("()=>{window.testFarm().equippedWing=null}")
+    await page.evaluate("()=>{window.testFarm().equippedFashion={head:null,back:null,other:null}}")
     await page.wait_for_timeout(150)
-    check(await page.evaluate("window.testFarm().renderedWing===null"),'unequip clears visual effect')
+    check(await page.evaluate("Object.keys(window.testFarm().selfFashionLayers).length===0"),'unequip clears visual effect')
     check(len(mutations)==before,'render-only fashion changes add no game/network writes')
-    check(not errors,'all twenty effects no browser errors '+str(errors))
+    check(not errors,'all fifty effects no browser errors '+str(errors))
+    # Compare all four redesigned back items at actual standing scale, all
+    # four facing directions, with simultaneous head and separate other effect.
+    for back in ['woven-basket','blue-scarf','sprout-pack','ladybug-shell']:
+      for direction in ['south','north','east','west']:
+        await page.evaluate("([back,direction])=>{const s=window.testFarm();s.equippedFashion={head:'farm-fashion-straw-hat',back:'farm-fashion-'+back,other:'farm-fashion-rain-cloud'};s.direction=direction}",[back,direction])
+        await page.wait_for_timeout(150)
+        data=await page.evaluate("(()=>{const s=window.testFarm(),p=s.player,c=s.cameras.main;return {count:Object.keys(s.selfFashionLayers).length,x:(p.x-c.worldView.x)*c.zoom,y:(p.y-c.worldView.y)*c.zoom}})()")
+        check(data['count']==3,'simultaneous head/back/other '+back+' '+direction)
+        x=max(0,min(width-170,data['x']-85));y=max(0,min(height-165,data['y']-145))
+        await page.screenshot(clip={'x':x,'y':y,'width':170,'height':165},path=str(out/f'triple-{back}-{direction}-{width}.png'))
     if width>500:
-        await page.evaluate("items=>{const panel=document.createElement('div');panel.id='art-preview-qa';Object.assign(panel.style,{position:'fixed',inset:'0',zIndex:'999999',background:'#263b30',display:'grid',gridTemplateColumns:'repeat(5,1fr)',gridTemplateRows:'repeat(4,1fr)',gap:'7px',padding:'12px'});for(const i of items){const d=document.createElement('div');Object.assign(d.style,{display:'grid',placeItems:'center',background:'#31493a',borderRadius:'8px',color:'white',font:'12px sans-serif'});d.innerHTML=i.preview+'<span>'+i.id.replace('farm-fashion-','')+'</span>';d.querySelector('svg').style.width='100px';d.querySelector('svg').style.height='100px';panel.append(d)}document.body.append(panel)}",inventory)
+        await page.evaluate("items=>{const panel=document.createElement('div');panel.id='art-preview-qa';Object.assign(panel.style,{position:'fixed',inset:'0',zIndex:'999999',background:'#263b30',display:'grid',gridTemplateColumns:'repeat(10,1fr)',gridTemplateRows:'repeat(5,1fr)',gap:'7px',padding:'12px'});for(const i of items){const d=document.createElement('div');Object.assign(d.style,{display:'grid',placeItems:'center',background:'#31493a',borderRadius:'8px',color:'white',font:'12px sans-serif'});d.innerHTML=i.preview+'<span>'+i.id.replace('farm-fashion-','')+'</span>';d.querySelector('svg').style.width='90px';d.querySelector('svg').style.height='90px';panel.append(d)}document.body.append(panel)}",inventory)
         await page.screenshot(path=str(out/'inventory-previews.png'))
     await page.close()
 async def main():
     async with async_playwright() as p:
         browser=await p.chromium.launch(executable_path=os.environ.get('ADMIN_TEST_CHROMIUM'),headless=True,args=['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader'])
-        for width,height in [(1440,900),(390,844)]:await run(browser,width,height)
+        for width,height in ({'desktop':[(1440,900)],'mobile':[(390,844)]}.get(os.environ.get('FASHION_TEST_CASE'),[(1440,900),(390,844)])):await run(browser,width,height)
         await browser.close()
 asyncio.run(main())

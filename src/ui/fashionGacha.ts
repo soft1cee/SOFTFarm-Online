@@ -43,17 +43,46 @@ export function fashionGachaMarkup(input:{gold:number;price:number|null;saleOpen
   const {gold,price,saleOpen,admin,owned,busy,locked,lockedReason,animating,last,message,error}=input;
   const count=GACHA_FASHION_IDS.filter(owned).length,complete=count===GACHA_FASHION_IDS.length;
   const odds=gachaTierOdds(owned);
-  const lastItem=last?FASHION_EFFECTS[last]:null;
   const closed=!saleOpen&&!admin;
   const buttonCaption=busy?(animating?'กำลังเปิดกล่อง...':'กำลังตรวจสอบ...'):complete?'สะสมครบแล้ว':price===null?'ยังไม่เปิดให้สุ่ม':closed?'ปิดให้สุ่มชั่วคราว':locked?(lockedReason??'กลับฟาร์มของตัวเองก่อน'):gold<price?'ทองไม่เพียงพอ':'เปิดกล่อง · 🪙 '+price.toLocaleString('th-TH');
   return `<div class="fashion-gacha">
-    <header class="gacha-hero"><div><span class="gacha-kicker">✧ SOFTFARM COLLECTION</span><h3>กล่องสุ่ม</h3><p>ตกแต่งตัวละครด้วยแฟชั่น 20 แบบ ไม่มีพลังพิเศษ · ใช้ทองในเกมเท่านั้น</p></div><div class="gacha-wallet"><small>ทองของฉัน</small><strong>🪙 ${gold.toLocaleString('th-TH')}</strong><small>สะสมแล้ว ${count}/${GACHA_FASHION_IDS.length}</small></div></header>
+    <header class="gacha-hero"><div><span class="gacha-kicker">✧ SOFTFARM COLLECTION</span><h3>กล่องสุ่ม</h3><p>ตกแต่งตัวละครด้วยแฟชั่น ${GACHA_FASHION_IDS.length} แบบ ไม่มีพลังพิเศษ · ใช้ทองในเกมเท่านั้น</p></div><div class="gacha-wallet"><small>ทองของฉัน</small><strong>🪙 ${gold.toLocaleString('th-TH')}</strong><small>สะสมแล้ว ${count}/${GACHA_FASHION_IDS.length}</small></div></header>
     <section class="gacha-summary"><div class="gacha-progress"><span style="width:${count/GACHA_FASHION_IDS.length*100}%"></span></div><div class="gacha-confirm"><span>${price===null?'ยังไม่เปิดให้สุ่ม · รอผู้ดูแลตั้งราคา':closed?'กล่องสุ่มยังปิดอยู่':!saleOpen&&admin?'ปิดให้ผู้เล่นทั่วไป · โหมดทดสอบผู้ดูแล':'ไม่ซ้ำ · 1 กล่องรับ 1 ชิ้น'}</span><button type="button" data-gacha-draw ${busy||locked||closed||complete||price===null||gold<price?'disabled':''}>${buttonCaption}</button></div></section>
     <section class="gacha-rates"><h4>โอกาสได้รับตามระดับ (จากของที่ยังไม่มี)</h4><div class="gacha-odds-grid">${odds.map(({rarity,remaining,odds})=>`<div class="gacha-odds" data-rarity="${rarity}" data-tier-odds="${rarity}">${rarityBadge(rarity)}<b>${pct(odds)}</b><small>เหลือ ${remaining} แบบ</small></div>`).join('')}</div><p>เมื่อสะสมระดับใดครบ โอกาสของระดับนั้นจะกระจายไปยังระดับที่เหลือ</p></section>
-    ${animating?`<section class="gacha-mystery" aria-live="polite"><div class="gacha-crate-art" aria-hidden="true">${woodenCrate(true)}</div><div><h4>เปิดกล่องสุ่ม</h4><p>ยืนยันผลเรียบร้อยแล้ว</p></div><button type="button" data-gacha-skip>ข้าม</button></section>`:''}
-    ${last&&lastItem?`<section class="gacha-reveal" data-rarity="${lastItem.rarity}" aria-live="polite"><div class="gacha-reveal-art">${grantFashionPreview(last,lastItem.icon)}</div><div><small>ได้รับแฟชั่นใหม่!</small><h4>${lastItem.name}</h4>${rarityBadge(lastItem.rarity)}</div><button type="button" data-gacha-inventory>ไปที่กระเป๋า</button></section>`:''}
+    ${last?`<button class="gacha-latest" type="button" data-gacha-latest>ดูรางวัลล่าสุด</button>`:''}
     ${message?`<p class="gacha-feedback ${error?'error':''}" role="status"></p>`:''}
     <section class="gacha-catalog" aria-label="แฟชั่นทั้งหมด"><div class="gacha-catalog-head"><h4>คอลเลกชันทั้งหมด</h4><span>ครบแล้ว ${count}/${GACHA_FASHION_IDS.length}</span></div><div class="gacha-cards">${GACHA_FASHION_IDS.map(id=>{const item=FASHION_EFFECTS[id],has=owned(id);return `<article class="gacha-card ${has?'owned':''}" data-rarity="${item.rarity}" data-gacha-id="${id}" data-owned="${has}"><div class="gacha-card-art">${grantFashionPreview(id,item.icon)}<span class="gacha-owned">${has?'✓ มีแล้ว':'ยังไม่มี'}</span></div><b>${item.name}</b>${rarityBadge(item.rarity)}</article>`;}).join('')}</div></section>
     <button type="button" class="gacha-back" data-gacha-back>ปิดกล่องสุ่ม</button>
   </div>`;
+}
+
+/** Native modal lives outside the scrollable catalog so background updates
+ * cannot restart the animation or expose a reward early. */
+export function openFashionReveal(item:GachaFashionId,animated:boolean,actions:{skip:()=>void;inventory:()=>void;dismiss:()=>void}){
+  const dialog=document.createElement('dialog');
+  const effect=FASHION_EFFECTS[item];
+  dialog.className='fashion-reveal-dialog';
+  dialog.dataset.rarity=effect.rarity;
+  dialog.setAttribute('aria-labelledby','fashion-prize-title');
+  const reveal=()=>{
+    if(!dialog.isConnected)return;
+    dialog.dataset.phase='revealed';
+    dialog.innerHTML=`<section class="gacha-reveal" aria-live="polite"><span class="prize-kicker">SOFTFARM COLLECTION</span><div class="prize-stage"><div class="prize-rays" aria-hidden="true"></div><div class="gacha-reveal-art">${grantFashionPreview(item,effect.icon)}</div></div><div class="prize-description"><small>ได้รับไอเทมใหม่!</small><h2 id="fashion-prize-title">${effect.name}</h2>${rarityBadge(effect.rarity)}<p>เพิ่มลงในกระเป๋าของคุณแล้ว</p></div><div class="prize-actions"><button type="button" data-gacha-dismiss>เก็บไว้ก่อน</button><button type="button" data-gacha-inventory>ดูกระเป๋า / สวมใส่</button></div></section>`;
+    dialog.querySelector<HTMLButtonElement>('[data-gacha-dismiss]')!.onclick=actions.dismiss;
+    dialog.querySelector<HTMLButtonElement>('[data-gacha-inventory]')!.onclick=actions.inventory;
+    dialog.querySelector<HTMLButtonElement>('[data-gacha-dismiss]')!.focus();
+  };
+  const close=()=>{if(dialog.open)dialog.close();dialog.remove();};
+  dialog.addEventListener('cancel',event=>{
+    event.preventDefault();
+    if(dialog.dataset.phase==='opening')actions.skip();else actions.dismiss();
+  });
+  document.body.append(dialog);
+  if(animated){
+    dialog.dataset.phase='opening';
+    dialog.innerHTML=`<section class="gacha-mystery" aria-live="polite"><span class="prize-kicker">SOFTFARM COLLECTION</span><h2 id="fashion-prize-title">กำลังเปิดกล่องสุ่ม</h2><div class="prize-stage"><div class="prize-flash" aria-hidden="true"></div><div class="gacha-crate-art" aria-hidden="true">${woodenCrate(true)}</div></div><p>มาลุ้นไอเทมใหม่กัน!</p><button type="button" data-gacha-skip>ข้ามแอนิเมชัน</button></section>`;
+    dialog.querySelector<HTMLButtonElement>('[data-gacha-skip]')!.onclick=actions.skip;
+    dialog.showModal();
+  }else{dialog.showModal();reveal();}
+  return {dialog,reveal,close};
 }

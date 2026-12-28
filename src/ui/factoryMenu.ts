@@ -8,17 +8,18 @@ export const FACTORY_RECIPES = [
 ] as const;
 interface FactoryMenuState {
   costs:Record<AnimalKind,number>;
+  unlocked:Readonly<Record<AnimalKind,boolean>>;
   stock:(id:string)=>number;
   art:(id:string)=>string;
 }
 const number=(n:number)=>n.toLocaleString('th-TH');
-export function factoryMenuMarkup({costs,stock,art}:FactoryMenuState):string {
-  const recipes=FACTORY_RECIPES.map(r=>{
+export function factoryMenuMarkup({costs,unlocked,stock,art}:FactoryMenuState):string {
+  const recipes=FACTORY_RECIPES.filter(r=>unlocked[r.kind]).map(r=>{
     const cost=costs[r.kind],available=stock(r.crop),bags=stock(r.kind+'-feed');
     return {...r,cost,available,bags,ready:available>=cost};
   });
   return '<div class="factory-menu"><section class="factory-overview"><div><small class="factory-eyebrow">โรงงานฟาร์ม</small><h3>แปรรูปผลผลิตเป็นอาหารสัตว์</h3><p>ใช้ผลผลิตในกระเป๋า ไม่เสียเหรียญ · ผลิตครั้งละ 1 ถุง</p></div><div class="factory-overview-count"><small>พร้อมผลิต</small><strong>'+recipes.filter(r=>r.ready).length+' / '+recipes.length+' สูตร</strong></div></section>'
-    +'<div class="factory-list">'+recipes.map(r=>{
+    +'<div class="factory-list" data-recipe-count="'+recipes.length+'">'+recipes.map(r=>{
       const missing=Math.max(0,r.cost-r.available);
       const progress=r.cost>0?Math.min(100,Math.max(0,r.available/r.cost*100)):100;
       return '<article class="factory-recipe '+(r.ready?'ready':'short')+'" data-factory-recipe="'+r.kind+'">'

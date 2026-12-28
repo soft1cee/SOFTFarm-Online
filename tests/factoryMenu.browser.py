@@ -2,7 +2,7 @@
 Usage: python tests/networkOptimization.browser.py (Python Playwright, Chromium).
 Optionally set ADMIN_TEST_CHROMIUM to Chromium executable. Never runs against production.
 """
-import base64,json,os,time
+import base64,json,os,time,copy
 from urllib.parse import urlparse
 from farm_menu_test import click_farm_menu, aclick_farm_menu
 from playwright.sync_api import sync_playwright,expect
@@ -14,7 +14,7 @@ user={'id':uid,'aud':'authenticated','role':'authenticated','email':'player@exam
 def b64(x):return base64.urlsafe_b64encode(json.dumps(x).encode()).decode().rstrip('=')
 jwt=b64({'alg':'HS256','typ':'JWT'})+'.'+b64({'sub':uid,'role':'authenticated','aud':'authenticated','exp':int(time.time())+3600,'iat':int(time.time())})+'.fake'
 session={'access_token':jwt,'refresh_token':'fake-refresh','expires_in':3600,'expires_at':int(time.time())+3600,'token_type':'bearer','user':user}
-original={'version':1,'gold':999,'level':3,'exp':25,'seeds':4,'turnips':3,'seedInventory':{'turnip-lv1':4},'harvestInventory':{'turnip':3},'player':{'x':816,'y':304},'animals':[],'queue':[],'plots':[],'houseLevel':1}
+original={'version':1,'gold':100000,'level':3,'exp':25,'seeds':4,'turnips':3,'seedInventory':{'turnip-lv1':4},'harvestInventory':{'turnip':3},'player':{'x':816,'y':304},'animals':[],'queue':[],'plots':[],'houseLevel':1}
 def check(condition,msg):
     assert condition,msg
     print('PASS:',msg,flush=True)
@@ -24,7 +24,7 @@ with sync_playwright() as p:
         hosting=True
         page=browser.new_page(viewport={'width':width,'height':height},has_touch=width<500,is_mobile=width<500)
         reqs=[]; subscriptions=[]; sockets={};errors=[];saved=dict(original); room_open=hosting
-        saved.update(houseLevel=2,animalZoneUnlocked=True,animalZonesUnlocked={'chicken':True,'pig':False,'cow':False},harvestInventory={'turnip':4,'potato':14,'carrot':5,'chicken-feed':1},turnips=4)
+        saved.update(houseLevel=3,resetToken='r1',adminRevision=0,animalZoneUnlocked=True,animalZonesUnlocked={'chicken':True,'pig':False,'cow':False},harvestInventory={'turnip':4,'potato':14,'carrot':5,'chicken-feed':1,'cow-feed':2},turnips=4,queue=[{'item':'cow-feed','startedAt':1000,'durationMs':45000}])
         def handler(route):
             global saved,room_open
             req=route.request; method=req.method;url=req.url;path=url.split('mock.invalid')[-1].split('?')[0]
@@ -47,6 +47,12 @@ with sync_playwright() as p:
                 marker=saved.get('bulkPurchaseRevision')
                 saved=json.loads(req.post_data)['state']
                 if marker is not None:saved['bulkPurchaseRevision']=marker
+            elif path=='/rest/v1/rpc/farm_purchase_animal_pen':
+                args=json.loads(req.post_data);kind=args['p_kind']
+                assert args['p_reset_token']=='r1' and kind in ('pig','cow')
+                saved['gold']-={'pig':20000,'cow':50000}[kind]
+                saved['animalZonesUnlocked'][kind]=True
+                saved['adminRevision']+=1;saved['saveSource']='admin-pen';body=copy.deepcopy(saved)
             elif path=='/rest/v1/rpc/farm_buy_bulk':
                 args=json.loads(req.post_data);key=args['p_item'];quantity=args['p_quantity']
                 assert args['p_revision']==saved.get('adminRevision',0)
@@ -94,20 +100,22 @@ with sync_playwright() as p:
         page.locator('body.game-ready').wait_for(state='attached',timeout=30000)
         page.locator('#farm-load-status').wait_for(state='hidden',timeout=30000)
         page.locator('#start-screen').wait_for(state='hidden')
-        expect(page.locator('#header-level')).to_contain_text('999',timeout=15000)
-        check('999' in page.locator('#header-level').inner_text(),'saved farm gold restored correctly')
+        expect(page.locator('#header-level')).to_contain_text('100000',timeout=15000)
+        check('100000' in page.locator('#header-level').inner_text(),'saved farm gold restored correctly')
         page.wait_for_timeout(1800)
         os.makedirs('work/factory-screens',exist_ok=True)
         # Factory opens from the actual menu. Dynamic values come from existing animal settings.
         click_farm_menu(page,'factory')
         panel=page.locator('#shop-panel[data-mode=factory]')
         expect(panel).to_be_visible()
-        expect(panel.locator('.factory-overview-count')).to_contain_text('2 / 3')
+        expect(panel.locator('.factory-overview-count')).to_contain_text('1 / 1')
         expect(panel.locator('[data-factory-recipe=chicken]')).to_contain_text('7 ชิ้น')
         expect(panel.locator('[data-factory-input=chicken]')).to_contain_text('14 ชิ้น')
         expect(panel.locator('[data-factory-output=chicken]')).to_contain_text('1 ถุง')
-        expect(panel.locator('[data-factory-recipe=cow]')).to_contain_text('ขาดอีก 2 ชิ้น')
-        check(panel.locator('[data-make-feed=cow]').is_disabled(),'insufficient cow input recipe disabled')
+        expect(panel.locator('[data-factory-recipe]')).to_have_count(1)
+        expect(panel.locator('[data-factory-recipe=pig]')).to_have_count(0)
+        expect(panel.locator('[data-factory-recipe=cow]')).to_have_count(0)
+        check(panel.locator('[data-make-feed]').count()==1,'only unlocked chicken recipe shown')
         page.screenshot(path=f'work/factory-screens/factory-{width}.png')
         # Produce chicken twice and pig once, verify exact local counters and final saved inventory.
         reads_before=len([1 for _,path,_ in reqs if path=='/rest/v1/animal_settings'])
@@ -116,16 +124,40 @@ with sync_playwright() as p:
             expect(panel.locator('[data-factory-input=chicken]')).to_contain_text(str(expected_input)+' ชิ้น')
             expect(panel.locator('[data-factory-output=chicken]')).to_contain_text(str(expected_output)+' ถุง')
         check(panel.locator('[data-make-feed=chicken]').is_disabled(),'exact stock exhausted, button disabled')
+        expect(panel.locator('.factory-overview-count')).to_contain_text('0 / 1')
+        page.wait_for_timeout(1500)
+        check(saved['harvestInventory']['carrot']==5 and saved['harvestInventory']['cow-feed']==2,'locked recipes leave stock unchanged')
+        check(saved['queue']==[{'item':'cow-feed','startedAt':1000,'durationMs':45000}],'legacy queue preserved unchanged')
+        page.locator('#shop-close').click()
+        click_farm_menu(page,'shop');page.locator('[data-shop-tab=animals]').click()
+        page.locator('[data-unlock-zone=pig]').click()
+        expect(page.locator('[data-buy-animal=pig]')).to_be_visible(timeout=10000)
+        page.locator('#shop-close').click();click_farm_menu(page,'factory')
+        expect(panel.locator('[data-factory-recipe]')).to_have_count(2)
+        expect(panel.locator('[data-factory-recipe=pig]')).to_be_visible()
+        expect(panel.locator('[data-factory-recipe=cow]')).to_have_count(0)
+        expect(panel.locator('.factory-overview-count')).to_contain_text('1 / 2')
+        page.screenshot(path=f'work/factory-screens/factory-two-{width}.png')
         panel.locator('[data-make-feed=pig]').click()
         expect(panel.locator('[data-factory-input=pig]')).to_contain_text('0 ชิ้น')
         expect(panel.locator('[data-factory-output=pig]')).to_contain_text('1 ถุง')
-        expect(panel.locator('.factory-overview-count')).to_contain_text('0 / 3')
+        expect(panel.locator('.factory-overview-count')).to_contain_text('0 / 2')
         page.wait_for_timeout(1800)
         check(saved['harvestInventory']['potato']==0 and saved['harvestInventory']['chicken-feed']==3,'two chicken production actions exact saved quantities')
         check(saved['harvestInventory']['carrot']==0 and saved['harvestInventory']['pig-feed']==1,'pig recipe unchanged and saved')
-        check(saved['harvestInventory']['turnip']==4 and saved['gold']==999 and saved['seedInventory']=={'turnip-lv1':4},'insufficient input, gold and seed inventory unchanged')
+        check(saved['harvestInventory']['turnip']==4 and saved['gold']==80000 and saved['seedInventory']=={'turnip-lv1':4},'insufficient input, gold and seed inventory unchanged')
         check(len([1 for _,path,_ in reqs if path=='/rest/v1/animal_settings'])==reads_before,'no extra settings request during factory actions')
         page.screenshot(path=f'work/factory-screens/factory-empty-{width}.png')
+        page.locator('#shop-close').click()
+        click_farm_menu(page,'shop');page.locator('[data-shop-tab=animals]').click()
+        page.locator('[data-unlock-zone=cow]').click()
+        expect(page.locator('[data-buy-animal=cow]')).to_be_visible(timeout=10000)
+        page.locator('#shop-close').click();click_farm_menu(page,'factory')
+        expect(panel.locator('[data-factory-recipe]')).to_have_count(3)
+        expect(panel.locator('.factory-overview-count')).to_contain_text('0 / 3')
+        expect(panel.locator('[data-make-feed=cow]')).to_be_disabled()
+        check(saved['gold']==30000 and saved['harvestInventory']['cow-feed']==2,'cow unlock retains legacy inventory and exact purchase cost')
+        page.screenshot(path=f'work/factory-screens/factory-three-{width}.png')
         page.locator('#shop-close').click()
         # Existing rank list API/refresh behavior remains untouched.
         click_farm_menu(page,'leaderboard')

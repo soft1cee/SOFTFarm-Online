@@ -95,6 +95,10 @@ with sync_playwright() as p:
         expect(page.locator('#header-level')).to_contain_text('999',timeout=15000)
         check('999' in page.locator('#header-level').inner_text(),'saved farm gold restored correctly')
         page.wait_for_timeout(2200)
+        def open_menu(action):
+            target=page.locator('[data-action='+action+']')
+            if not target.is_visible():page.locator('#farm-menu-toggle').click()
+            target.click()
         # Assets are visible only when owned; switch/equip and save using the real UI.
         click_farm_menu(page,'inventory')
         check(page.locator('[data-wing-toggle]').count()==len(owned)+2,'owned-only fashion listing, legacy wings retained')
@@ -103,14 +107,20 @@ with sync_playwright() as p:
         # camera y is clamped near north edge; sprite feet at y304.
         center_x=width//2
         crop={'x':center_x-75,'y':195,'width':150,'height':135}
+        slot_by={'firefly-aura':'other','sakura-wings':'back','star-halo':'head'}
+        equipped={'head':None,'back':None,'other':None}
         for effect in owned:
             click_farm_menu(page,'inventory')
             page.locator(f'[data-wing-toggle={effect}]').click()
             expect(page.locator(f'[data-wing-toggle={effect}]')).to_have_attribute('aria-pressed','true')
-            check(page.locator('[data-wing-toggle][aria-pressed=true]').count()==1,'exclusive fashion slot '+effect)
+            equipped[slot_by[effect]]=effect
+            check(page.locator('[data-wing-toggle][aria-pressed=true]').count()==sum(v is not None for v in equipped.values()),'independent fashion slots '+effect)
             page.locator('#shop-close').click()
             page.wait_for_timeout(1300)
-            check(saved.get('equippedWing')==effect and saved['harvestInventory'][effect]==1,'save keeps equipment and authoritative count '+effect)
+            for _ in range(100):
+                if saved.get('equippedFashion')==equipped:break
+                page.wait_for_timeout(50)
+            check(saved.get('equippedFashion')==equipped and saved['harvestInventory'][effect]==1,'save keeps equipment and authoritative count '+effect)
             before=page.screenshot(clip=crop,path=f'work/fashion-screens/{effect}-{width}-a.png')
             page.wait_for_timeout(230)
             after=page.screenshot(clip=crop,path=f'work/fashion-screens/{effect}-{width}-b.png')
@@ -136,7 +146,11 @@ with sync_playwright() as p:
         page.locator(f'[data-wing-toggle={owned[-1]}]').click()
         expect(page.locator(f'[data-wing-toggle={owned[-1]}]')).to_have_attribute('aria-pressed','false')
         page.locator('#shop-close').click();page.wait_for_timeout(1300)
-        check(saved.get('equippedWing') is None,'unequip persists')
+        equipped[slot_by[owned[-1]]]=None
+        for _ in range(100):
+            if saved.get('equippedFashion')==equipped:break
+            page.wait_for_timeout(50)
+        check(saved.get('equippedFashion')==equipped,'unequip one slot preserves other slots')
         check(saved['gold']==999 and saved['seedInventory']=={'turnip-lv1':4} and saved['level']==3,'cosmetics leave economy, level and seed inventory unchanged')
         check(not any(path.endswith('/admin_farm_item') or path.endswith('/farm_buy_bulk') or path.endswith('/farm_adjust_item') for _,path,_ in reqs),'equip never grants or purchases')
         check(not errors,'no browser errors '+str(errors))

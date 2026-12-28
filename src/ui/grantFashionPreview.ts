@@ -3,8 +3,8 @@ import {FASHION_EFFECTS,GACHA_FASHION_ART,isGachaFashion} from '../simulation/fa
 export function grantFashionPreview(id:string,fallback:string):string{
   if(isGachaFashion(id)){
     const category=FASHION_EFFECTS[id].category;
-    const viewport=category==='head'?'-26 -30 52 42':category==='back'?'-44 -33 88 64':
-      id==='farm-fashion-clover-charm'||id==='farm-fashion-tiny-lantern'?'7 -22 30 45':id==='farm-fashion-rain-cloud'?'-25 -22 50 48':'-42 -32 84 64';
+    const viewport=category==='head'?'-26 -30 52 42':category==='back'?'-48 -36 96 68':
+      ['farm-fashion-clover-charm','farm-fashion-tiny-lantern','farm-fashion-floating-bee','farm-fashion-mini-duck','farm-fashion-daisy-charm'].includes(id)?'5 -28 38 52':id==='farm-fashion-rain-cloud'?'-25 -22 50 48':'-42 -32 84 64';
     const body=GACHA_FASHION_ART[id].map(m=>{
       const color='#'+m.c.toString(16).padStart(6,'0');
       if(m.kind==='rect')return `<rect x="${m.x}" y="${m.y}" width="${m.w}" height="${m.h}" fill="${color}"/>`;

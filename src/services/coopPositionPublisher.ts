@@ -1,7 +1,7 @@
-import type { FashionEffectId } from '../simulation/fashionEffects';
+import type { FashionEffectId,EquippedFashion } from '../simulation/fashionEffects';
 // Position broadcasts are lossy snapshots, not authoritative farm actions.
 export type CoopPosition = {id:string;hidden:true} | {
-  id:string;name:string;wing:FashionEffectId|null;hat:boolean;fishing:boolean;outfit:string;x:number;y:number
+  id:string;name:string;wing:FashionEffectId|null;hat:boolean;fashion?:Readonly<EquippedFashion>;fishing:boolean;outfit:string;x:number;y:number
 };
 
 const POSITION_INTERVAL_MS=120;

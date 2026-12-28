@@ -72,7 +72,8 @@ async function enterGame(generation:number): Promise<void> {
     // Keep the status readable while the first (cold-cache) game bundle loads.
     runtime ??= await withEntryDeadline(import('./startGame'));
     if(generation!==authGeneration)return;
-    runtime.startGame();
+    if(!await withEntryDeadline(runtime.startGame(()=>generation===authGeneration)))return;
+    if(generation!==authGeneration)return;
     gate.classList.add('is-leaving');
     gameRoot.classList.remove('game-fade-in');
     void gameRoot.offsetWidth;
@@ -280,13 +281,13 @@ function renderUpgradeAdmin(prices:Record<string,number>,repository:import('./se
   document.querySelector('#admin-fishing-gear')?.replaceChildren();
   const fashionHost=document.querySelector<HTMLElement>('#admin-fashion-gacha')!;fashionHost.replaceChildren();
   const fashionForm=document.createElement('form');fashionForm.className='admin-crop-row';fashionForm.dataset.sale='gear:fashion-gacha';
-  const fashionTitle=document.createElement('strong');fashionTitle.textContent='กล่องสุ่ม · 20 ชิ้น';
+  const fashionTitle=document.createElement('strong');fashionTitle.textContent='กล่องสุ่ม · 50 ชิ้น';
   const fashionField=document.createElement('label');fashionField.textContent='ราคาต่อกล่อง (เหรียญ)';
   const fashionInput=document.createElement('input');fashionInput.type='number';fashionInput.min='1';fashionInput.step='1';fashionInput.required=true;fashionInput.max='1000000000';fashionInput.placeholder='ยังไม่ได้ตั้งราคา';
   const configured=Number.isSafeInteger(prices['fashion-gacha'])&&prices['fashion-gacha']!>0;
   fashionInput.value=configured?String(prices['fashion-gacha']):'';fashionForm.dataset.priceConfigured=String(configured);fashionField.append(fashionInput);
   const fashionSave=document.createElement('button');fashionSave.type='submit';fashionSave.textContent='บันทึก';
-  const fashionNote=document.createElement('p');fashionNote.className='admin-fine-print';fashionNote.textContent='ปิดขาย: เฉพาะแอดมินที่เป็นผู้เล่นเท่านั้นที่เปิดกล่องทดสอบได้หลังตั้งราคา · เปิดขาย: ผู้เล่นทุกคนที่มีเหรียญพอ';
+  const fashionNote=document.createElement('p');fashionNote.className='admin-fine-print';fashionNote.textContent='ปิดขาย: เฉพาะแอดมินในเกมหรือแอดมินแดชบอร์ดเท่านั้นที่เปิดกล่องทดสอบได้หลังตั้งราคา · เปิดขาย: ผู้เล่นทุกคนที่มีเหรียญพอ';
   fashionForm.append(fashionTitle,fashionField,fashionSave);bindSettingForm(fashionForm,async()=>{await repository.updateUpgradePrice('fashion-gacha',Number(fashionInput.value));fashionForm.dataset.priceConfigured='true';const sale=fashionForm.querySelector<HTMLInputElement>('input[type=checkbox]');if(sale)sale.disabled=false;});
   fashionHost.append(fashionNote,fashionForm);
 

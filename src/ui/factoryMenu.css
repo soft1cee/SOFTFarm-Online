@@ -37,3 +37,10 @@
 @media(max-width:850px){#shop-panel[data-mode=factory] .factory-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){#shop-panel[data-mode=factory] .factory-menu{gap:10px}#shop-panel[data-mode=factory] .factory-list{grid-template-columns:1fr}#shop-panel[data-mode=factory] .factory-overview{padding:12px;gap:8px}#shop-panel[data-mode=factory] .factory-overview h3{font-size:15px}#shop-panel[data-mode=factory] .factory-overview p{font-size:11px}#shop-panel[data-mode=factory] .factory-overview-count{padding:7px}#shop-panel[data-mode=factory] .factory-overview-count strong{font-size:13px}#shop-panel[data-mode=factory] .factory-recipe{padding:12px;gap:8px}#shop-panel[data-mode=factory] .factory-flow>div{grid-template-columns:34px 1fr;align-items:center;justify-items:start;text-align:left;padding:7px;gap:2px 6px}#shop-panel[data-mode=factory] .factory-flow small{grid-column:1/-1}#shop-panel[data-mode=factory] .factory-flow>div>span{grid-area:2/1/4/2}#shop-panel[data-mode=factory] .factory-flow .item-art{width:33px;height:33px}}
 @media(min-width:1000px){#shop-panel[data-mode=factory]{height:auto}}
+
+#shop-panel[data-mode=factory] .factory-list[data-recipe-count="1"]{grid-template-columns:minmax(0,1fr);max-width:420px;width:100%;justify-self:center}
+@media(min-width:601px){#shop-panel[data-mode=factory] .factory-list[data-recipe-count="2"]{grid-template-columns:repeat(2,minmax(0,1fr));max-width:760px;width:100%;justify-self:center}}
+@media(min-width:721px){
+  #shop-panel[data-mode=factory]:has(.factory-list[data-recipe-count="1"]){width:min(540px,calc(100vw - 36px))}
+  #shop-panel[data-mode=factory]:has(.factory-list[data-recipe-count="2"]){width:min(790px,calc(100vw - 36px))}
+}

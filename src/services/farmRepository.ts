@@ -1,4 +1,4 @@
-import type { FashionEffectId } from '../simulation/fashionEffects';
+import type { FashionEffectId,EquippedFashion } from '../simulation/fashionEffects';
 import { supabase } from './supabase';
 import { isNewPremiumOutfit } from '../simulation/outfits';
 import type { HarvestIntent } from '../simulation/harvestInput';
@@ -13,6 +13,7 @@ export interface HoeSettingRow { hoe_id: HoeId; price: number }
 export interface AnimalSettingRow { animal_id:AnimalKind; price:number; production_minutes:number; sell_price:number; feed_crop_cost:number }
 export interface FarmSnapshot {
   fashionCatalogVersion?:number;
+  equippedFashion?:EquippedFashion;
   wingEquipped?: boolean;
   santaHatEquipped?: boolean;
   fishingReadyAt?:number|null;

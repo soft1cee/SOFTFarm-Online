@@ -1,6 +1,6 @@
 """Actual SOFTFarm wooden fashion crate, inventory and idempotent draw QA.
 Only local mock.invalid Vite server; no production access."""
-import base64,copy,json,os,time
+import base64,copy,json,os,time,re
 from pathlib import Path
 from urllib.parse import urlparse
 from farm_menu_test import click_farm_menu, aclick_farm_menu
@@ -11,12 +11,13 @@ user={'id':ME,'aud':'authenticated','role':'authenticated','email':'tester@accou
 def b64(x):return base64.urlsafe_b64encode(json.dumps(x).encode()).decode().rstrip('=')
 jwt=b64({'alg':'HS256','typ':'JWT'})+'.'+b64({'sub':ME,'role':'authenticated','aud':'authenticated','exp':int(time.time())+3600,'iat':int(time.time())})+'.fake'
 session={'access_token':jwt,'refresh_token':'fake-refresh','expires_in':3600,'expires_at':int(time.time())+3600,'token_type':'bearer','user':user}
-groups={
- 'common':['straw-hat','leaf-cap','berry-beret','flower-crown','mushroom-cap','woven-basket','blue-scarf','sprout-pack','clover-charm','tiny-lantern'],
- 'rare':['moon-clip','fox-ears','butterfly-cape','ladybug-shell','rain-cloud'],
- 'epic':['frost-crown','crystal-orbit','comet-trail'],
- 'legendary':['sun-wings','galaxy-halo']}
-groups={r:['farm-fashion-'+id for id in ids] for r,ids in groups.items()}
+# Read catalog IDs and rarity from checked-out source, so new item editions
+# exercise the actual collection (not a stale 20-item fixture).
+catalog=Path(__file__).resolve().parents[1]/'src/simulation/fashionEffects.ts'
+groups={r:[] for r in ('common','rare','epic','legendary')}
+for id,rarity in re.findall(r"'(farm-fashion-[^']+)'\s*:\s*\{[^}]*?rarity:\s*'(common|rare|epic|legendary)'",catalog.read_text(encoding='utf-8')):
+ groups[rarity].append(id)
+assert all(groups.values()),groups
 ids=sum(groups.values(),[])
 out=Path(os.environ['TEMP'])/'softfarm-fashion-crate-shots';out.mkdir(exist_ok=True)
 def check(cond,label):
@@ -24,9 +25,9 @@ def check(cond,label):
  print('PASS:',label,flush=True)
 with sync_playwright() as p:
  browser=p.chromium.launch(executable_path=os.environ['ADMIN_TEST_CHROMIUM'],headless=True,args=['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader'])
- for mode,width,height in [('normal',1280,800),('odds',390,844),('full',1280,800),('low',1280,800),('server-low',1280,800),('server-full',1280,800),('lost',1280,800),('stale',1280,800),('guest',1280,800),('staff',1280,800),('unset',1280,800),('closed',1280,800),('quote-mismatch',1280,800),('admin',1280,800),('admin-unset',1280,800)]:
+ for mode,width,height in [('normal',1280,800),('odds',390,844),('mobile-crate',390,844),('mobile-animation',390,844),('landscape-animation',844,390),('full',1280,800),('low',1280,800),('server-low',1280,800),('server-full',1280,800),('lost',1280,800),('stale',1280,800),('guest',1280,800),('staff',1280,800),('unset',1280,800),('closed',1280,800),('quote-mismatch',1280,800),('admin',1280,800),('admin-unset',1280,800),('staff-closed',1280,800),('staff-unset',1280,800)]:
   if os.environ.get('GACHA_TEST_MODES') and mode not in os.environ['GACHA_TEST_MODES'].split(','):continue
-  page=browser.new_page(viewport={'width':width,'height':height},has_touch=width<500,reduced_motion='reduce' if mode=='odds' else 'no-preference')
+  page=browser.new_page(viewport={'width':width,'height':height},has_touch=width<500 or height<500,reduced_motion='reduce' if mode=='odds' else 'no-preference')
   state={'version':1,'plotLayoutVersion':2,'plotRevision':1,'resetToken':'r1','gold':30 if mode=='low' else 500,'level':3,'exp':0,'seeds':4,'turnips':0,'seedInventory':{'turnip-lv1':4},'harvestInventory':{'wing01':1,'santa-hat':1,'shop-coupon':1},'player':{'x':816 if mode=='normal' else 748,'y':304},'animals':[],'queue':[],'plots':[],'houseLevel':1,'adminRevision':0,'animalZoneUnlocked':False,'animalZonesUnlocked':{'chicken':False,'pig':False,'cow':False}}
   if mode=='odds':state['harvestInventory'].update({id:1 for id in groups['common']+groups['epic']})
   if mode=='full':state['harvestInventory'].update({id:1 for id in ids})
@@ -43,10 +44,10 @@ with sync_playwright() as p:
    elif path=='/rest/v1/farms':body={'snapshot':copy.deepcopy(state)}
    elif path=='/rest/v1/rpc/save_game_farm':
     snap=json.loads(req.post_data)['state'];saves.append(copy.deepcopy(snap))
-    assert snap.get('fashionCatalogVersion')==1
+    assert snap.get('fashionCatalogVersion')==2 and set(snap.get('equippedFashion',{}))=={'head','back','other'}
     state=copy.deepcopy(snap)
-   elif path=='/rest/v1/farm_upgrade_settings':body=[] if mode in ('unset','admin-unset') else [{'key':'fashion-gacha','price':100}]
-   elif path=='/rest/v1/item_sale_settings':body=[{'item_id':'gear:fashion-gacha','enabled':mode not in ('closed','admin','admin-unset')}]
+   elif path=='/rest/v1/farm_upgrade_settings':body=[] if mode in ('unset','admin-unset','staff-unset') else [{'key':'fashion-gacha','price':100}]
+   elif path=='/rest/v1/item_sale_settings':body=[{'item_id':'gear:fashion-gacha','enabled':mode not in ('closed','admin','admin-unset','staff-closed','staff-unset')}]
    elif path=='/rest/v1/rpc/admin_farm_dashboard':body={'total':0,'gold':0,'levelled':0,'days':[],'players':[]}
    elif path=='/rest/v1/rpc/farm_online_snapshot':body={'online':[],'events':[]}
    elif path=='/rest/v1/rpc/farm_draw_fashion':
@@ -65,7 +66,7 @@ with sync_playwright() as p:
      return route.fulfill(status=503,headers=headers,body=json.dumps({'message':'Reply lost','code':'08006'}))
     body={'state':copy.deepcopy(state),'item':item,'rarity':rarity,'cost':100,'replayed':len(calls)>1}
    elif path=='/rest/v1/rpc/farm_plot_quota':body={'limit':18,'otherTilled':0,'otherPlanted':0}
-   elif path=='/rest/v1/rpc/farm_is_staff':body=mode=='staff'
+   elif path=='/rest/v1/rpc/farm_is_staff':body=mode in ('staff','staff-closed','staff-unset')
    elif path=='/rest/v1/coop_rooms':body=[{'owner_id':FRIEND}] if 'in.' in req.url else None
    elif path=='/rest/v1/friend_requests':body=[] if 'pending' in req.url else [{'id':'33333333-3333-4333-8333-333333333333','sender_id':ME,'recipient_id':FRIEND,'status':'accepted'}]
    elif path=='/rest/v1/rpc/farm_staff_roster':body=[{'id':FRIEND,'name':'friend','online':True,'warpable':True}]
@@ -102,9 +103,26 @@ with sync_playwright() as p:
   page.locator('body.game-ready').wait_for(state='attached',timeout=30000);page.locator('#farm-load-status').wait_for(state='hidden',timeout=30000);page.locator('#start-screen').wait_for(state='hidden',timeout=30000)
   page.wait_for_function("window.crateTestScene?.fashionCrate",timeout=15000)
   page.wait_for_timeout(900)
+  if mode in ('normal','odds','mobile-crate'):
+   read_crate=lambda:page.evaluate('''()=>{const c=crateTestScene.fashionCrate;return {lift:c.list[2].y,glow:c.list[1].alpha,size:c.list[1].scaleY,count:c.length,lengths:c.list.slice(0,3).map(g=>g.commandBuffer.length)}}''')
+   samples=[]
+   shots=Path(os.environ['TEMP'])/'softfarm-world-crate';shots.mkdir(exist_ok=True)
+   for i in range(6):
+    samples.append(read_crate())
+    if i in (0,2,4):
+     page.screenshot(path=str(shots/f'{mode}-{i}.png'))
+    page.wait_for_timeout(450)
+   check(all(s['count']==4 and s['lengths']==samples[0]['lengths'] for s in samples),'static graphics command buffers, only transforms animate')
+   if mode=='odds':
+    check(all(s==samples[0] for s in samples),'reduced motion static ajar lid and quiet glow')
+   else:
+    check(max(s['lift'] for s in samples)-min(s['lift'] for s in samples)>2,'subtle crate lid movement')
+    check(all(abs(s['glow']-(.2+.5*(-s['lift']-2)/4))<.001 for s in samples),'opening and light strength synced exactly')
+    check(all(abs(s['size']-(.55+.45*(-s['lift']-2)/4))<.001 for s in samples),'opening and light size synced exactly')
+
   def crate_click():
    point=page.evaluate("""()=>{const s=crateTestScene,c=s.cameras.main;return {x:(744-c.worldView.x)*c.zoom,y:(270-c.worldView.y)*c.zoom}}""")
-   (page.touchscreen.tap if width<500 else page.mouse.click)(point['x'],point['y'])
+   (page.touchscreen.tap if width<500 or height<500 else page.mouse.click)(point['x'],point['y'])
   click_farm_menu(page,'inventory')
   expect(page.locator('[data-wing-toggle=wing01]')).to_have_attribute('data-rarity','rare')
   check(page.locator('.inventory-card').filter(has_text='Santa hat').get_attribute('data-rarity')=='rare','legacy Santa hat shown Rare')
@@ -129,18 +147,18 @@ with sync_playwright() as p:
   before=len([x for x in reqs if x.endswith('/farms') or x.endswith('/farm_draw_fashion')])
   crate_click()
   expect(page.locator('#shop-panel[data-mode=gacha]')).to_be_visible()
-  expect(page.locator('[data-gacha-id]')).to_have_count(20)
-  check(page.locator('[data-gacha-id] svg').count()==20,'all 20 real art previews present')
+  expect(page.locator('[data-gacha-id]')).to_have_count(len(ids))
+  check(page.locator('[data-gacha-id] svg').count()==len(ids),f'all {len(ids)} real art previews present')
   check(len([x for x in reqs if x.endswith('/farms') or x.endswith('/farm_draw_fashion')])==before,'opening crate catalog does not query or draw')
   draw=page.locator('[data-gacha-draw]')
   page.screenshot(path=str(out/f'catalog-{mode}.png'))
   if mode in ('guest','staff'):
    expect(draw).to_be_disabled();check(not calls,'nearby guest/staff may inspect but cannot draw')
-  elif mode in ('full','low','unset','closed','admin-unset'):
+  elif mode in ('full','low','unset','closed','admin-unset','staff-unset'):
    expect(draw).to_be_disabled();check(not calls,'complete/low gold/unset/closed disables draw locally')
-   if mode in ('unset','admin-unset'):expect(draw).to_have_text('ยังไม่เปิดให้สุ่ม')
+   if mode in ('unset','admin-unset','staff-unset'):expect(draw).to_have_text('ยังไม่เปิดให้สุ่ม')
    if mode=='closed':expect(draw).to_have_text('ปิดให้สุ่มชั่วคราว')
-  elif mode=='admin':
+  elif mode in ('admin','staff-closed'):
    expect(draw).to_be_enabled(timeout=10000);expect(page.locator('.gacha-confirm')).to_contain_text('โหมดทดสอบผู้ดูแล');draw.click();expect(page.locator('.gacha-reveal')).to_be_visible(timeout=10000);check(len(calls)==1 and state['gold']==400,'actual admin dashboard test entry can draw while closed with configured price')
   elif mode=='odds':
    expect(page.locator('[data-tier-odds=common] b')).to_have_text('0%')
@@ -148,11 +166,30 @@ with sync_playwright() as p:
    expect(page.locator('[data-tier-odds=legendary] b')).to_have_text('6.67%')
    draw.click();expect(page.locator('.gacha-reveal')).to_be_visible(timeout=10000)
    check(page.locator('.gacha-mystery').count()==0,'reduced motion directly reveals server result')
+  elif mode in ('mobile-animation','landscape-animation','mobile-crate'):
+   draw.click();expect(page.locator('.gacha-mystery')).to_be_visible(timeout=10000)
+   popup=page.locator('dialog.fashion-reveal-dialog')
+   check(popup.evaluate('(el)=>el.matches(":modal")'),'top-layer popup')
+   bounds=popup.bounding_box()
+   check(abs(bounds['x']+bounds['width']/2-width/2)<3 and abs(bounds['y']+bounds['height']/2-height/2)<3,'centered in actual viewport')
+   check(bounds['height']<=height-10 and bounds['width']<=width-10,'popup fits viewport')
+   expect(page.locator('[data-gacha-id=farm-fashion-straw-hat]')).to_have_attribute('data-owned','false')
+   check(page.locator('.gacha-reveal-art').count()==0,'reward art not rendered during anticipation')
+   page.wait_for_timeout(1700);page.screenshot(path=str(out/f'{mode}-rarity-flash.png'))
+   expect(page.locator('.gacha-reveal')).to_be_visible(timeout=5000)
+   expect(page.locator('[data-gacha-id=farm-fashion-straw-hat]')).to_have_attribute('data-owned','true')
+   page.screenshot(path=str(out/f'{mode}-reveal.png'))
+   page.locator('[data-gacha-dismiss]').click();expect(popup).to_have_count(0)
+   expect(page.locator('#shop-panel')).to_be_visible();page.locator('#shop-close').click();crate_click()
+   page.locator('[data-gacha-latest]').click();expect(page.locator('.gacha-reveal')).to_be_visible()
+   check(len(calls)==1 and state['gold']==400,'dismiss/reopen reveals latest without draw')
+   page.keyboard.press('Escape');expect(popup).to_have_count(0);expect(page.locator('#shop-panel')).to_be_visible()
   elif mode=='normal':
    draw.click()
    expect(page.locator('.gacha-mystery .fashion-crate.opening')).to_be_visible(timeout=10000)
    expect(draw).to_be_disabled()
    expect(page.locator('[data-gacha-id=farm-fashion-straw-hat]')).to_have_attribute('data-owned','false')
+   check(page.locator('dialog.fashion-reveal-dialog').evaluate('(el)=>el.matches(":modal")'),'true top-layer modal')
    page.screenshot(path=str(out/'crate-opening.png'))
    page.locator('[data-gacha-skip]').click()
    expect(page.locator('.gacha-reveal')).to_be_visible(timeout=10000)
@@ -162,8 +199,8 @@ with sync_playwright() as p:
    page.locator('[data-gacha-inventory]').click()
    item=page.locator('[data-wing-toggle=farm-fashion-straw-hat]');expect(item).to_have_attribute('data-rarity','common');item.click();expect(item).to_have_attribute('aria-pressed','true')
    page.wait_for_timeout(1500)
-   check(state.get('equippedWing')=='farm-fashion-straw-hat' and state['harvestInventory']['farm-fashion-straw-hat']==1,'equip and authoritative ownership preserved in save')
-   page.locator('#shop-close').click();crate_click();expect(page.locator('.gacha-reveal')).to_be_visible()
+   check(state.get('equippedFashion',{}).get('head')=='farm-fashion-straw-hat' and state['harvestInventory']['farm-fashion-straw-hat']==1,'equip and authoritative ownership preserved in save')
+   page.locator('#shop-close').click();crate_click();page.locator('[data-gacha-latest]').click();expect(page.locator('.gacha-reveal')).to_be_visible()
    check(len(calls)==2,'reopen preserves displayed reward without another draw')
    page.screenshot(path=str(out/'reopen.png'))
   elif mode in ('server-low','server-full','quote-mismatch'):
