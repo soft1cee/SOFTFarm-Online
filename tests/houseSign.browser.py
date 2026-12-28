@@ -1,4 +1,4 @@
-"""Local mock-only farm owner signs: actual Phaser scene, own/Co-op/staff map.
+"""Local mock-only farm owner signs: actual Phaser scene, own/Co-op/staff nonfriend join.
 No extra production data or network. Run against mock Vite server."""
 import base64,json,os,time
 from pathlib import Path
@@ -34,7 +34,8 @@ with sync_playwright() as p:
    elif path=='/rest/v1/friend_requests':body=[] if 'pending' in req.url else [{'id':'44444444-4444-4444-8444-444444444444','sender_id':me,'recipient_id':friend,'status':'accepted'}]
    elif path=='/rest/v1/rpc/coop_join':body=state
    elif path=='/rest/v1/rpc/farm_is_staff':body=mode=='staff'
-   elif path=='/rest/v1/rpc/farm_staff_roster':body=[{'id':friend,'name':'visiting_player','online':True,'warpable':True},{'id':owner,'name':'เจ้าของฟาร์ม','online':False,'warpable':False}]
+   elif path=='/rest/v1/rpc/farm_staff_roster':body=[{'id':friend,'name':'visiting_player','online':True,'warpable':True,'coopWarpable':True},{'id':owner,'name':'เจ้าของฟาร์ม','online':False,'warpable':False}]
+   elif path=='/rest/v1/rpc/farm_staff_coop_target':body={'map':owner,'name':'เจ้าของฟาร์ม','x':816,'y':304}
    elif path=='/rest/v1/rpc/farm_observe':body=[{'id':friend,'name':'visiting_player','online':True,'gold':100,'items':{},'seeds':{},'hoes':{}}]
    elif path=='/rest/v1/rpc/farm_staff_walk':
     args=json.loads(req.post_data or '{}');body={'id':friend,'name':'visiting_player','map':owner,'x':816,'y':304,'revision':'r1','state':None if args.get('p_revision')=='r1' else {'plots':[],'houseLevel':1},'peers':[{'id':friend,'name':'visiting_player','x':816,'y':304}]}
@@ -95,13 +96,13 @@ with sync_playwright() as p:
   if mode=='staff':
    click_farm_menu(page,'staff')
    page.locator('[data-staff-player="'+friend+'"]').click()
-   page.get_by_role('button',name='วาร์ปไปหา',exact=True).click()
-   page.locator('body.staff-visiting').wait_for(state='attached',timeout=15000)
+   page.get_by_role('button',name='เข้าร่วม Co-op',exact=True).click()
+   page.locator('#coop-location').wait_for(state='visible',timeout=15000)
    page.wait_for_function("signTestScene.houseSignText.text==='เจ้าของฟาร์ม'")
    check(True,'staff visiting guest target shows actual remote map owner Thai name from existing roster')
    page.screenshot(path=str(out/'staff.png'))
-   page.locator('#staff-follow button').click()
-   page.locator('body.staff-visiting').wait_for(state='detached',timeout=15000)
+   page.locator('#coop-location button').click()
+   page.locator('#coop-location').wait_for(state='hidden',timeout=15000)
    page.wait_for_function("signTestScene.houseSignText.text==='testowner'")
    check(True,'staff return restores own sign')
   check(not errors,'no browser errors '+str(errors))
