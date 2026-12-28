@@ -63,9 +63,12 @@ with sync_playwright() as p:
   seconds=int(time.time());noon=seconds-seconds%1440+720
   while noon%3600 not in (2160,2880):noon-=1440
   page.clock.set_fixed_time(datetime.fromtimestamp(noon,tz=timezone.utc))
+  # Expose the actual Vite-loaded scene without importing a second module instance.
+  def expose_scene(route):
+   response=route.fetch()
+   route.fulfill(response=response,body=response.text()+"\nObject.defineProperty(window,'signTestScene',{get:()=>game?.scene.getScene('farm')});")
+  page.route('**/src/startGame.ts*',expose_scene)
   page.goto(url)
-  # Observe actual running scene without changing any of its logic.
-  page.evaluate("""async()=>{const {FarmScene}=await import('/src/scenes/FarmScene.ts');const original=FarmScene.prototype.create;FarmScene.prototype.create=function(...args){window.signTestScene=this;return original.apply(this,args)}}""")
   page.locator('#gate-username').fill('testowner');page.locator('#gate-password').fill('fakepass123');page.locator('#login-submit').click()
   page.locator('body.game-ready').wait_for(state='attached',timeout=30000)
   page.locator('#farm-load-status').wait_for(state='hidden',timeout=30000)
