@@ -203,11 +203,18 @@ export class FarmRepository {
     if(!supabase)throw new Error('Supabase is not configured.');const name=usernameEmail(username).split('@')[0]!;
     const {data,error}=await supabase.from('profiles').select('id,username').eq('username',name).maybeSingle();if(error)throw error;return data;
   }
-  async requestFriend(username:string):Promise<{username:string;status:'sent'|'pending'|'accepted'|'incoming'}>{
+  async searchFriendUsernames(query:string,signal:AbortSignal):Promise<string[]>{
+    if(!supabase||!/^[a-z0-9_]{3,20}$/.test(query))return [];
+    const {data,error}=await supabase.rpc('farm_search_friend_usernames',{p_query:query}).abortSignal(signal);
+    if(error)throw error;
+    return Array.isArray(data)?data.map(row=>row.username).filter((name):name is string=>typeof name==='string').slice(0,8):[];
+  }
+  async requestFriend(username:string,expectedId?:string):Promise<{username:string;status:'sent'|'pending'|'accepted'|'incoming'}>{
     if(!supabase)throw new Error('ยังไม่ได้เชื่อมต่อระบบเพื่อน');
     const {data:{user},error:authError}=await supabase.auth.getUser();
     if(authError||!user)throw new Error('กรุณาเข้าสู่ระบบก่อนเพิ่มเพื่อน');
     const friend=await this.findUser(username);
+    if(expectedId&&friend?.id!==expectedId)throw new Error("ไม่พบผู้เล่นรายนี้ กรุณาลองใหม่");
     if(!friend)throw new Error('ไม่พบชื่อผู้ใช้นี้ กรุณาตรวจสอบอีกครั้ง');
     if(friend.id===user.id)throw new Error('ไม่สามารถเพิ่มตัวเองเป็นเพื่อนได้');
     const me=user.id,other=friend.id;

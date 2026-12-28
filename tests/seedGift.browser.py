@@ -18,7 +18,7 @@ async def main():
  async with async_playwright() as p:
   browser=await p.chromium.launch(executable_path=os.environ['ADMIN_TEST_CHROMIUM'],headless=True,args=['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader'])
   states={HOST:farm(HOST,10,496),GUEST:farm(GUEST,2,560)}
-  prefs={HOST:False,GUEST:False};offers={};sockets={};pages={};logs=[];errors=[];lost=True
+  prefs={HOST:False,GUEST:False};offers={};sockets={};pages={};logs=[];errors=[];lost=True;direct_relation='accepted'
   def gift_result(o,me):
    return dict(o,state=copy.deepcopy(states[me]) if o['status']=='accepted' else None)
   def emit_presence():
@@ -31,7 +31,7 @@ async def main():
    nonlocal lost
    page=await browser.new_page(viewport={'width':390 if touch else 1280,'height':844 if touch else 800},has_touch=touch);pages[me]=page
    async def handler(route):
-    nonlocal lost
+    nonlocal lost,direct_relation
     req=route.request;method=req.method;parsed=urlparse(req.url);path=parsed.path;q=parse_qs(parsed.query)
     headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'*','content-type':'application/json'}
     if method=='OPTIONS':return await route.fulfill(status=204,headers=headers)
@@ -39,7 +39,8 @@ async def main():
     if path=='/auth/v1/token':body=session(me)
     elif path=='/auth/v1/user':body=session(me)['user']
     elif path=='/rest/v1/profiles':
-     if q.get('id',[''])[0].startswith('in.'):body=[{'id':id,'username':n} for id,n in names.items() if id!=me]
+     if 'username' in q:body=next(({'id':id,'username':n} for id,n in names.items() if q['username'][0]=='eq.'+n),None)
+     elif q.get('id',[''])[0].startswith('in.'):body=[{'id':id,'username':n} for id,n in names.items() if id!=me]
      else:body={'id':me,'username':names[me],'is_admin':False}
     elif path=='/rest/v1/farms':
      id=q.get('owner_id',['eq.'+me])[0].removeprefix('eq.');body={'snapshot':copy.deepcopy(states.get(id,states[me]))}
@@ -48,7 +49,11 @@ async def main():
      elif me==HOST:body={'owner_id':HOST}
     elif path=='/rest/v1/farm_removed_accounts':body=None
     elif path=='/rest/v1/friend_requests':
-     body=[] if 'pending' in q.get('status',[''])[0] else [{'sender_id':HOST,'recipient_id':GUEST,'status':'accepted'}]
+     if method=='POST':
+      logs.append(('friend-post',me,data));status=201;direct_relation='pending';body=None
+     elif q.get('or',[''])[0].startswith('(and('):
+      body=[] if direct_relation is None else [{'sender_id':me,'recipient_id':GUEST if me==HOST else HOST,'status':direct_relation}]
+     else:body=[] if 'pending' in q.get('status',[''])[0] else [{'sender_id':HOST,'recipient_id':GUEST,'status':'accepted'}]
     elif path=='/rest/v1/rpc/save_game_farm':
      incoming=data['state'];logs.append(('save',me,copy.deepcopy(incoming)))
      if incoming.get('adminRevision',0)!=states[me].get('adminRevision',0) or incoming.get('seedGiftRevision',0)!=states[me].get('seedGiftRevision',0):
@@ -89,6 +94,10 @@ async def main():
     elif path.startswith('/rest/v1/'):body=[]
     await route.fulfill(status=status,headers=headers,body=json.dumps(body))
    await page.route('https://mock.invalid/**',handler)
+   async def expose_scene(route):
+    response=await route.fetch()
+    await route.fulfill(response=response,body=(await response.text())+"\nwindow.testFarm=()=>game?.scene.getScene('farm');")
+   await page.route('**/src/startGame.ts*',expose_scene)
    def ws(socket):
     def incoming(raw):
      if not isinstance(raw,str):
@@ -133,15 +142,21 @@ async def main():
   await host.wait_for_timeout(500)
   emit_presence()
   await host.wait_for_timeout(2000)
+  async def peer_point(page,other):
+   await page.wait_for_function("(id)=>window.testFarm?.()?.peers.get(id)?.visible",arg=other,timeout=10000)
+   return await page.evaluate("id=>{const s=window.testFarm(),c=s.cameras.main,b=s.peers.get(id).getBounds();return [(b.centerX-c.worldView.x)*c.zoom,(b.centerY-c.worldView.y)*c.zoom]}",other)
+  async def right_peer():
+   x,y=await peer_point(host,GUEST);await host.mouse.click(x,y,button='right')
   # Actual host sprite right click. Invalid ground retains native context menu.
   assert await host.evaluate("()=>document.querySelector('#game canvas').dispatchEvent(new MouseEvent('contextmenu',{clientX:100,clientY:350,bubbles:true,cancelable:true}))")
-  await host.mouse.click(560,277,button='right');popup=host.locator('#seed-gift-popup');await expect(popup).to_be_visible(timeout=10000)
+  await right_peer();popup=host.locator('#seed-gift-popup');await expect(popup).to_be_visible(timeout=10000)
+  await popup.locator('#peer-add-friend').click();await expect(popup.locator('#peer-friend-status')).to_have_text('เป็นเพื่อนกันแล้ว');await expect(popup.locator('#peer-add-friend')).to_be_disabled();assert not any(a=='friend-post' for a,_,_ in logs)
   await popup.locator('input').fill('3');await popup.get_by_text('ยืนยันส่งคำขอ').click()
   await expect(popup).to_contain_text('ปิดรับของขวัญ');await popup.get_by_text('ปิด',exact=True).click()
   await aclick_farm_menu(guest,'account');await guest.locator('[data-tab=coop]').click()
   await guest.locator('#seed-gift-toggle').click();await expect(guest.locator('#seed-gift-toggle')).to_have_attribute('aria-checked','true')
   await guest.locator('#account-close').click()
-  await host.mouse.click(560,277,button='right');await expect(popup).to_be_visible();await popup.locator('input').fill('3');await popup.get_by_text('ยืนยันส่งคำขอ').click()
+  await right_peer();await expect(popup).to_be_visible();await popup.locator('input').fill('3');await popup.get_by_text('ยืนยันส่งคำขอ').click()
   await expect(popup).to_contain_text('กำลังรอ')
   incoming=guest.locator('#seed-gift-popup');await expect(incoming).to_contain_text('host ส่งเมล็ด')
   await host.mouse.click(528,432);await host.wait_for_timeout(200)
@@ -156,8 +171,16 @@ async def main():
   # Mobile touch long-press actual peer sprite. Host enables receiving.
   await aclick_farm_menu(host,'account');await host.locator('[data-tab=coop]').click();await host.locator('#seed-gift-toggle').click();await expect(host.locator('#seed-gift-toggle')).to_have_attribute('aria-checked','true');await host.locator('#account-close').click()
   cdp=await guest.context.new_cdp_session(guest)
-  await cdp.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':131,'y':277}]});await guest.wait_for_timeout(650);await cdp.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
-  await expect(incoming).to_be_visible();await incoming.locator('input').fill('2');await incoming.get_by_text('ยืนยันส่งคำขอ').click()
+  x,y=await peer_point(guest,HOST)
+  await cdp.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':x,'y':y}]});await guest.wait_for_timeout(650);await cdp.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
+  await expect(incoming).to_be_visible()
+  direct_relation=None
+  await incoming.locator('#peer-add-friend').tap()
+  await expect(incoming.locator('#peer-friend-status')).to_have_text('ส่งคำขอเป็นเพื่อนแล้ว')
+  await incoming.locator('#peer-add-friend').evaluate('(button)=>button.click()')
+  assert [data for action,me,data in logs if action=='friend-post']==[{'sender_id':GUEST,'recipient_id':HOST}]
+  print('PASS peer add: existing friendship checked, mobile explicit exact-ID new request, disabled duplicate, no extra sends',flush=True)
+  await incoming.locator('input').fill('2');await incoming.get_by_text('ยืนยันส่งคำขอ').click()
   await expect(popup).to_contain_text('guest ส่งเมล็ด');await popup.get_by_text('ปฏิเสธ',exact=True).click()
   await expect(incoming).to_contain_text('ถูกปฏิเสธ')
   assert states[HOST]['seedInventory']['turnip-lv1']==7 and states[GUEST]['seedInventory']['turnip-lv1']==5

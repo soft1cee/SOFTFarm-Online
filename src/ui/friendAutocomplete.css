@@ -1,0 +1,4 @@
+#friend-suggestions{display:grid;gap:4px;max-height:230px;overflow:auto;padding:5px;border:1px solid #d5be83;border-radius:10px;background:#20382e}
+#friend-suggestions[hidden]{display:none}
+#friend-suggestions button{min-height:44px;border:1px solid transparent;border-radius:8px;background:#304f3b;color:#fff2d0;text-align:left;padding:8px 12px;font:800 14px Nunito,sans-serif;overflow-wrap:anywhere;cursor:pointer}
+#friend-suggestions button:hover,#friend-suggestions button[aria-selected=true]{background:#547447;border-color:#e5d194}

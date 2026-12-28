@@ -18,7 +18,7 @@ async def main():
         browser=await p.chromium.launch(executable_path=os.environ['ADMIN_TEST_CHROMIUM'],headless=True,args=['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader'])
         for width,height in [(1280,800),(390,844)]:
             relations=[record(me,ids['accepted'],'accepted'),record(ids['incoming'],me)]
-            posts=[];errors=[]
+            posts=[];errors=[];searches=[]
             saved={'version':1,'gold':999,'level':3,'exp':25,'seeds':4,'turnips':0,'seedInventory':{'turnip-lv1':4},'harvestInventory':{},'player':{'x':496,'y':304},'animals':[],'queue':[],'plots':[],'houseLevel':1,'activeTool':'harvest','adminRevision':0,'animalZoneUnlocked':False,'animalZonesUnlocked':{'chicken':False,'pig':False,'cow':False}}
             page=await browser.new_page(viewport={'width':width,'height':height},has_touch=width<500)
             async def handler(route):
@@ -53,6 +53,10 @@ async def main():
                     elif 'status' in query:
                         body=[r for r in relations if r['status']==query['status'][0].removeprefix('eq.')]
                     else:body=relations
+                elif path=='/rest/v1/rpc/farm_search_friend_usernames':
+                    query=json.loads(req.post_data)['p_query'];searches.append(query)
+                    if query=='fri':await asyncio.sleep(.7)
+                    body=[{'username':n} for n in ids if query in n]
                 elif path=='/rest/v1/rpc/farm_plot_quota':body={'limit':18,'otherTilled':0,'otherPlanted':0}
                 elif path=='/rest/v1/rpc/farm_is_staff':body=False
                 elif path=='/rest/v1/rpc/farm_santa_rewards_draw':body={'status':'complete','awards':[]}
@@ -86,6 +90,21 @@ async def main():
             await aclick_farm_menu(page,'account')
             await page.locator('.account-tabs [data-tab="friends"]').click()
             button=page.locator('#friend-request');field=page.locator('#friend-username');pop=page.locator('#friend-feedback')
+            await field.fill('f');await field.fill('fr');await page.wait_for_timeout(400);assert searches==[]
+            await field.fill('FRI');await page.wait_for_timeout(400);assert searches==['fri']
+            await field.fill('acc');await expect(page.locator('#friend-suggestions')).to_contain_text('accepted',timeout=4000)
+            await page.wait_for_timeout(800);assert await page.locator('#friend-suggestions').inner_text()=='accepted'
+            assert searches==['fri','acc'] and not posts
+            if width<500:await page.locator('#friend-suggestions [role=option]').tap()
+            else:
+                await field.press('ArrowDown');await field.press('Enter')
+            await expect(field).to_have_value('accepted');await expect(page.locator('#friend-suggestions')).to_be_hidden();assert not posts
+            await field.fill('in');await page.wait_for_timeout(400);assert len(searches)==2
+            await field.fill('inc');await expect(page.locator('#friend-suggestions')).to_contain_text('incoming')
+            await field.press('Escape');await expect(page.locator('#friend-suggestions')).to_be_hidden()
+            await expect(page.locator('#account-modal')).to_be_visible()
+            assert not posts
+            print(f'PASS {width} autocomplete debounce/min length/stale response/keyboard-touch/select not send/Escape',flush=True)
             async def add(name,title,kind):
                 await field.fill(name);await button.click()
                 await expect(pop.locator('strong')).to_have_text(title,timeout=10000)

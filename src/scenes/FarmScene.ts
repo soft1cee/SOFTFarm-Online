@@ -40,6 +40,7 @@ import { shrubArt,tilledArt } from '../world/meadowArt';
 import Phaser from 'phaser';
 import { MAP_COLUMNS, MAP_HEIGHT, MAP_ROWS, MAP_WIDTH, MAP_VISUAL_TOP, MAP_VISUAL_HEIGHT, TILE_SIZE, tileToWorld, worldToTile } from '../world/topDown';
 import { move, type Rect } from '../simulation/movement';
+import { bindFriendAutocomplete } from '../ui/friendAutocomplete';
 import { bindBulkQuantity } from '../ui/bulkQuantity';
 import { CanvasTouchGestures, type TouchPoint } from '../simulation/canvasTouchGestures';
 import { CROPS, HOES, SEEDS, FarmingState, growthRate, ownsTilledPlot, cropName, plotCapacity, type PlotQuota, type Plot, type CropId, type Tool } from '../simulation/farming';
@@ -997,12 +998,15 @@ export class FarmScene extends Phaser.Scene {
       (target.isContentEditable || !!target.closest('input, textarea, select, [contenteditable="true"]'));
     // Keep Phaser's global key captures away from text fields, including
     // Space and arrows. Leave the browser's default text editing intact.
+    let friendEscapeHandled=false;
     const protectTextInput = (event:KeyboardEvent):void => {
+      if(event.key==='Escape'&&friendEscapeHandled){if(event.type==='keyup')friendEscapeHandled=false;event.preventDefault();event.stopPropagation();return;}
       if(event.key==='Escape'&&this.gachaEscapeHandled){if(event.type==='keyup')this.gachaEscapeHandled=false;event.preventDefault();event.stopPropagation();return;}
       if(this.gachaPopup?.dialog.open){
         if(event.key==='Escape'&&event.type==='keydown'){this.gachaEscapeHandled=true;event.preventDefault();if(this.gachaAnimating)this.gachaSkip?.();else this.closeGachaPopup();}
         event.stopPropagation();return;
       }
+      if(event.type==='keydown'&&event.target instanceof HTMLInputElement&&event.target.id==='friend-username'&&event.key==='Escape'&&event.target.getAttribute('aria-expanded')==='true'){friendEscapeHandled=true;event.target.onkeydown?.(event);event.stopPropagation();return;}
       if(event.key==='Escape'&&this.isGameMenuOpen()){
         if(this.gachaBusy){if(this.gachaAnimating)this.gachaSkip?.();event.stopPropagation();return;}
         document.querySelector<HTMLElement>('#account-modal')!.hidden=true;
@@ -1015,6 +1019,7 @@ export class FarmScene extends Phaser.Scene {
         if(event.type==='keydown'&&event.key==='Enter'&&event.target instanceof HTMLInputElement&&event.target.id==='shop-buy-number'){
           event.preventDefault();event.target.blur();
         }
+        if(event.type==='keydown'&&event.target instanceof HTMLInputElement&&event.target.id==='friend-username')event.target.onkeydown?.(event);
         resetKeyboard();event.stopPropagation();return;
       }
       if(event.type!=='keydown'||event.repeat||event.isComposing||event.ctrlKey||event.altKey||event.metaKey||
@@ -1237,6 +1242,7 @@ export class FarmScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>cloudButtons.forEach(button=>button.onclick=null));
     const friendButton=document.querySelector<HTMLButtonElement>('#friend-request')!;
     const friendInput=document.querySelector<HTMLInputElement>('#friend-username')!;
+    const autocomplete=bindFriendAutocomplete(friendInput,(query,signal)=>this.repository.searchFriendUsernames(query,signal));
     let friendUiAlive=true;
     const feedback=(title:string,detail:string,kind:'success'|'info'|'error')=>{
       if(friendUiAlive)this.showAccountFeedback(title,detail,kind);
@@ -1245,7 +1251,7 @@ export class FarmScene extends Phaser.Scene {
       if(friendButton.disabled||!friendUiAlive)return;
       const value=friendInput.value.trim();
       if(!value){feedback('กรอกชื่อเพื่อนก่อน','ระบุ Username ของเพื่อนที่ต้องการเพิ่ม','error');return;}
-      friendButton.disabled=true;
+      autocomplete.clear();friendButton.disabled=true;
       friendButton.textContent='กำลังส่ง…';
       feedback('กำลังส่งคำขอ…','กรุณารอสักครู่','info');
       try{
@@ -1265,9 +1271,9 @@ export class FarmScene extends Phaser.Scene {
     friendButton.disabled=false;
     friendButton.textContent='ส่งคำขอ';
     friendButton.onclick=()=>void sendFriend();
-    friendInput.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();void sendFriend();}};
+
     document.querySelector<HTMLButtonElement>('#friend-refresh')!.onclick=()=>void run(async()=>{await this.refreshFriends();});
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{friendUiAlive=false;this.socialAlive=false;window.clearTimeout(this.accountFeedbackTimer);document.querySelector<HTMLElement>('#friend-feedback')!.hidden=true;friendButton.onclick=null;friendInput.onkeydown=null;});
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>{friendUiAlive=false;this.socialAlive=false;window.clearTimeout(this.accountFeedbackTimer);document.querySelector<HTMLElement>('#friend-feedback')!.hidden=true;friendButton.onclick=null;autocomplete.destroy();});
     const passwordForm=document.querySelector<HTMLFormElement>('#password-change-form')!;
     const current=document.querySelector<HTMLInputElement>('#current-password')!,next=document.querySelector<HTMLInputElement>('#new-password')!,confirm=document.querySelector<HTMLInputElement>('#confirm-password')!;
     const passwordFields=[current,next,confirm],passwordButton=document.querySelector<HTMLButtonElement>('#password-submit')!;
@@ -1728,6 +1734,7 @@ export class FarmScene extends Phaser.Scene {
     if(this.seedGiftUi||!supabase)return;
     this.seedGiftUi=new SeedGiftUi({
       context:()=>this.giftContext(),peer:id=>this.giftPeerName(id),
+      addFriend:async(id,name)=>{if(!this.giftContext()||this.giftPeerName(id)!==name)throw Error('ผู้เล่นไม่ได้อยู่ในฟาร์มแล้ว');const result=await this.repository.requestFriend(name,id);this.queueFriendRefresh();return result.status;},
       seeds:()=>this.farm.seedVariants().map(s=>({id:s.id,name:cropName(s.cropId)+' Lv.'+s.level,count:this.farm.seedCount(s.id)})),
       acquire:()=>this.acquireSeedGift(),release:()=>this.releaseSeedGift(),reconcile:s=>this.reconcileSeedGift(s),
       uncertain:()=>this.requireFreshFarmState('ยังยืนยันการส่งเมล็ดไม่ได้ กรุณาโหลดเกมใหม่เพื่อดูข้อมูลจริง'),

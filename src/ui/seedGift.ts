@@ -8,6 +8,7 @@ type Revision={p_revision:number;p_gift_revision:number;p_reset:string|null};
 type Options={
  context:()=>Context|null;
  peer:(id:string)=>string|null;
+ addFriend:(id:string,name:string)=>Promise<'sent'|'pending'|'accepted'|'incoming'>;
  seeds:()=>Seed[];
  acquire:()=>Promise<Revision>;
  release:()=>void;
@@ -33,6 +34,7 @@ export class SeedGiftUi {
  private enabled=false;
  private disposed=false;
  private busy=false;
+ private friendBusy=false;
  private outgoing:Gift|null=null;
  private incoming:Gift|null=null;
  private timer:number|undefined;
@@ -75,7 +77,7 @@ export class SeedGiftUi {
  private button(label:string,action:()=>void){const button=document.createElement('button');button.type='button';button.textContent=label;button.onclick=action;this.popup.append(button);return button;}
  private dismiss(message:string){this.show('🎁 ของขวัญเมล็ด',message);this.button('ปิด',()=>{this.popup.hidden=true;});this.clearTimer();}
  open(id:string){
-  const ctx=this.options.context(),name=this.options.peer(id);if(!ctx||!name||this.outgoing||this.incoming||this.busy)return;
+  const ctx=this.options.context(),name=this.options.peer(id);if(!ctx||!name||this.outgoing||this.incoming||this.busy||this.friendBusy)return;
   const available=this.options.seeds().filter(s=>s.count>0);
   this.show('🎁 ให้เมล็ดแก่ '+name,'เลือกเมล็ดและจำนวนที่ต้องการให้');
   const select=document.createElement('select');select.setAttribute('aria-label','ชนิดเมล็ด');
@@ -86,7 +88,20 @@ export class SeedGiftUi {
   select.onchange=refresh;refresh();
   this.popup.append(select,amount,stock);
   const send=this.button('ยืนยันส่งคำขอ',()=>{const quantity=Number(amount.value);if(Number.isSafeInteger(quantity)&&quantity>0&&quantity<=Math.min(99,Number(amount.max)))void this.offer(id,select.value,quantity);});
-  send.disabled=!available.length;this.button('ยกเลิก',()=>{this.popup.hidden=true;});
+  send.disabled=!available.length;
+  const friendStatus=document.createElement('small');friendStatus.id='peer-friend-status';friendStatus.setAttribute('role','status');
+  const add=this.button('เพิ่มเพื่อน',()=>{
+   if(this.friendBusy||add.disabled)return;
+   this.friendBusy=true;add.disabled=true;friendStatus.textContent='กำลังตรวจสอบ…';
+   void this.options.addFriend(id,name).then(status=>{
+    if(this.disposed||!add.isConnected)return;
+    const labels={sent:'ส่งคำขอเป็นเพื่อนแล้ว',pending:'ส่งคำขอไว้แล้ว รอตอบรับ',accepted:'เป็นเพื่อนกันแล้ว',incoming:'มีคำขอจากผู้เล่นนี้ ตรวจสอบในเมนูเพื่อน'};
+    friendStatus.textContent=labels[status];add.textContent=status==='accepted'?'เป็นเพื่อนแล้ว':status==='incoming'?'มีคำขอรออยู่':'ส่งคำขอแล้ว';
+   }).catch(()=>{
+    if(!this.disposed&&add.isConnected){friendStatus.textContent='ส่งคำขอไม่สำเร็จ กรุณาลองใหม่';add.disabled=false;}
+   }).finally(()=>{this.friendBusy=false;});
+  });add.id='peer-add-friend';add.disabled=this.friendBusy;
+  this.popup.append(friendStatus);this.button('ยกเลิก',()=>{this.popup.hidden=true;});
  }
  private async offer(recipient:string,seed:string,quantity:number){
   if(this.busy)return;const ctx=this.options.context();if(!ctx||!this.options.peer(recipient))return;
