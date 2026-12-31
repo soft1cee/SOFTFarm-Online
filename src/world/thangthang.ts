@@ -28,7 +28,7 @@ export class KittenIdentity{
   }
 }
 export function preloadThangThang(scene:Phaser.Scene):void{
-  scene.load.spritesheet(CAT_KEY,'/assets/characters/thangthang.png',{frameWidth:64,frameHeight:64});
+  scene.load.spritesheet(CAT_KEY,'/assets/characters/thangthang.png?v=1.1.3',{frameWidth:64,frameHeight:64});
 }
 /** Purely local visual companion. Everyone has one near their cottage;
  * existing co-op player positions let it recognize the verified owner on visits. */
