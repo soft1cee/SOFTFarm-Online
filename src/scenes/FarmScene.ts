@@ -66,6 +66,8 @@ import {pens as ANIMAL_PENS,isGardenTile,isVisualGardenTile,GARDEN_FENCE_SEGMENT
 import {penBarnArtwork,penFenceArtwork,penGateArtwork,penTroughArtwork,PEN_BARN_W,PEN_BARN_H,PEN_BARN_PAD_X,PEN_BARN_PAD_TOP} from '../world/penArt';
 import {paintNorthernMeadow} from '../world/meadowArt';
 import {cottageSpan,type CottageMark} from '../world/houseArt';
+import {ThangThangNpc,preloadThangThang} from '../world/thangthang';
+import type {KittenFocus} from '../simulation/kittenMotion';
 
 export class FarmScene extends Phaser.Scene {
   private santaDrawRound=-1;
@@ -111,6 +113,7 @@ export class FarmScene extends Phaser.Scene {
   private player!: Phaser.GameObjects.Sprite;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
   private blockers: Rect[] = [];
+  private thangThang?:ThangThangNpc;
   private animalLocks:Partial<Record<AnimalKind,Phaser.GameObjects.Container>>={};
   private animalGateViews:Partial<Record<AnimalKind,Phaser.GameObjects.Graphics>>={};
   private animalGateBlockers:Partial<Record<AnimalKind,Rect>>={};
@@ -264,6 +267,7 @@ export class FarmScene extends Phaser.Scene {
 
   preload(): void {
     preloadHoliday(this);
+    preloadThangThang(this);
     for(const id of Object.keys(OUTFITS))if(id!=='gardener-man')this.load.spritesheet(id,'/assets/characters/'+id+'.png',{frameWidth:isDetailedOutfit(id)?64:32,frameHeight:isDetailedOutfit(id)?96:48});
     this.load.spritesheet('farmer', '/assets/characters/farmer.png', { frameWidth: 32, frameHeight: 48 });
   }
@@ -959,6 +963,7 @@ export class FarmScene extends Phaser.Scene {
     });
     this.cameras.main.setBackgroundColor('#25452e');
     this.drawGround(); this.drawDecor(); this.drawHouse(); this.drawFashionCrate(); this.createPlayer();
+    this.thangThang=new ThangThangNpc(this);
     this.chat=new FarmChat(this,message=>this.sendFarmChat(message));
     this.nature=farmNature(this,this.trees);
     this.winterEffect = winter(this);
@@ -4057,6 +4062,18 @@ export class FarmScene extends Phaser.Scene {
     this.player.setFrame(outfitFrame(this.player.texture.key,facingRow[this.direction],frame,(this.outfitActions.get(this.player)??0)>_time));
     this.player.setDepth(this.position.y);
     this.chat.position(CHAT_SELF,this.player);
+    // The kitten only observes existing local/Co-op avatar positions.
+    // A non-owner never receives owner behaviour. No network or persistence.
+    let kittenFocus:KittenFocus|null=null;
+    const kitten=this.thangThang;
+    if(kitten&&this.farmReady&&!this.observingId){
+      if(kitten.identity.verified(this.accountId,this.ownFarmUsername))kittenFocus={id:this.accountId!,x:this.position.x,y:this.position.y};
+      else for(const [id,peer] of this.peers){
+        const name=this.peerLabels.get(id)?.text??'';
+        if(kitten.identity.verified(id,name)){kittenFocus={id,x:peer.x,y:peer.y};break;}
+      }
+    }
+    kitten?.update(_time,delta,this.blockers,kittenFocus,this.coopOwner??this.accountId??'local',this.farmReady&&!this.staffVisit&&!this.observingId,!blocked);
     if(input.x||input.y){const currentTile=worldToTile(this.position.x,this.position.y);if(currentTile.x!==previousTile.x||currentTile.y!==previousTile.y)this.scheduleAutoSave(5000);}
   }
 }
